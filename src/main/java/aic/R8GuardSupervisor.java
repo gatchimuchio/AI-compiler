@@ -1743,6 +1743,24 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
                 "state",actual?"PASS":"UNKNOWN","reason",reason);
         schema(GUARD,"AdmissionEvent",event);admissionEvents.add(Map.copyOf(event));
     }
+    /** First denial comes from the accepted native settlement's independently retained ring and gate winner. */
+    private record NativeTrap(String operation,R8GuardChannel.Ref source,long detected,Map<String,Object> event){
+        Map<String,Object> forBinding(Map<String,Object> binding){Map<String,Object> actual=new LinkedHashMap<>(event);actual.put("binding_id",binding.get("binding_id"));R8Schema.ofAsset(GUARD).validate("StepChargeEvent",actual);return R8GuardChannel.known(actual);}
+    }
+    private NativeTrap nativeTrap(String operation,ChildCompileGuard child,R8ProtectedNativeManagedPlan.TerminalProof terminal){
+        if(!terminal.gateClosed())return null;
+        Map<String,Object> steps=readNativeAdmissionContent(terminal.stepEvidence());Map<String,Object> stepLease=Json.object(steps.get("lease"));
+        same(terminal.snapshot().wire(),steps.get("after_snapshot_ref"),"First denial step receipt snapshot");same(operation,stepLease.get("operation_id"),"First denial operation");same(terminal.leaseId(),stepLease.get("lease_id"),"First denial lease");
+        R8GuardChannel.Ref outcomeRef=R8GuardChannel.Ref.read(steps.get("actual_outcome_terminal_ref"));verifyControllerNativeProof(outcomeRef);Map<String,Object> outcome=readNativeAdmissionContent(outcomeRef);
+        same("ACTUAL_LINUX_NATIVE_OUTCOME_TERMINAL",outcome.get("kind"),"Actual first denial outcome kind");same(controller.identity(),outcome.get("identity"),"Actual first denial run identity");same(operation,outcome.get("operation_id"),"Actual first denial outcome operation");same(terminal.leaseId(),outcome.get("lease_id"),"Actual first denial outcome lease");same(true,outcome.get("actual_complete_prefix"),"Actual first denial terminal outcome prefix");same(Long.toString(terminal.admittedSteps()),outcome.get("actual_admitted_steps"),"First denial actual admitted steps");same(Long.toString(terminal.remainingSteps()),outcome.get("actual_remaining_steps"),"First denial actual remaining steps");same(terminal.resourceDenial(),outcome.get("actual_managed_resource_denial"),"First denial resource classification");
+        R8GuardChannel.Ref source=R8GuardChannel.Ref.read(outcome.get("actual_first_denial_source_ref"));verifyControllerNativeProof(source);Map<String,Object> actual=readNativeAdmissionContent(source);
+        same("ACTUAL_LINUX_NATIVE_FIRST_DENIAL_SOURCE",actual.get("kind"),"Actual first denial source kind");same(controller.identity(),actual.get("identity"),"Actual first denial source run");same(operation,actual.get("operation_id"),"Actual first denial source operation");same(terminal.leaseId(),actual.get("lease_id"),"Actual first denial source lease");same(outcome.get("actual_root_birth_ref"),actual.get("actual_root_birth_ref"),"Actual first denial root generation");same(outcome.get("actual_retention_ref"),actual.get("actual_retention_ref"),"Actual first denial retained outcome population");same(outcome.get("actual_first_denial_cell_ref"),actual.get("actual_denial_cell_ref"),"Actual first denial winning cell");same(outcome.get("actual_first_denied_row_ref"),actual.get("actual_denied_row_ref"),"Actual first denied outcome row");same(terminal.denialWinner(),actual.get("actual_denial_winner"),"Actual terminal gate denial winner");same(outcome.get("actual_step_gate_word"),actual.get("actual_gate_word"),"Actual winning denial gate word");same(terminal.resourceDenial(),actual.get("actual_denial_resource"),"Actual first denial source classification");same("CLOCK_BOOTTIME",actual.get("actual_clock"),"Actual first denial clock");same(outcome.get("actual_first_denial_detected_mono_ns"),actual.get("actual_detected_mono_ns"),"Actual first denial detection time");
+        for(String key:List.of("actual_denial_cell_ref","actual_denied_row_ref","actual_retention_ref"))verifyControllerNativeProof(R8GuardChannel.Ref.read(actual.get(key)));
+        long detected=R8Budget.unsigned(actual.get("actual_detected_mono_ns"));String reason=R8NativeSidecars.enumValue("ENUM_GATE_REASON",java.math.BigInteger.valueOf(terminal.gateReason()));same(reason,actual.get("actual_gate_reason"),"Actual first denial reason");
+        same(Long.toString(terminal.remainingSteps()),actual.get("actual_remaining_before"),"Actual denied step remaining before");same(Long.toString(terminal.remainingSteps()),actual.get("actual_remaining_after"),"Actual denied step remaining after");same("0",actual.get("actual_admission_ordinal"),"A denied semantic occurrence was never admitted");
+        Map<String,Object> event=Json.obj("binding_id",childArmed.get(operation).binding().get("binding_id"),"site_id",actual.get("actual_site_id"),"actor_id",actual.get("actual_actor_id"),"global_admission_seq",actual.get("actual_admission_ordinal"),"thread_order_seq",actual.get("actual_thread_order_seq"),"remaining_before",actual.get("actual_remaining_before"),"remaining_after",actual.get("actual_remaining_after"),"edge_id",actual.get("actual_edge_id"),"state",terminal.resourceDenial()?"DENIED_RESOURCE_TRAP":"DENIED_GATE_CLOSED","trap_reason",R8GuardChannel.known(reason),"effect_observation_ref",R8GuardChannel.known(source.wire()));
+        schema(GUARD,"StepChargeEvent",event);return new NativeTrap(operation,source,detected,event);
+    }
     private Reply finalizeWorker(R8GuardChannel.Request q,long deadline) {
         if(finalResource!=null||monitor==null)throw blocked("Guard terminal observation unavailable");
         R8ExecutionGuard.Outcome result=await(terminal,deadline);
@@ -1762,6 +1780,7 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         admission.settleWorkerStreams(result);
         List<R8ExecutionGuard.Outcome> all=new ArrayList<>(externalOutcomes.values());all.add(result);
         Map<String,R8ProtectedNativeManagedPlan.TerminalProof> nativeManaged=new LinkedHashMap<>();
+        Map<String,NativeTrap> nativeTraps=new LinkedHashMap<>();
         Set<String> nativeStarts=new HashSet<>();
         boolean managedDenial=false;
         for(R8ExecutionGuard.Outcome outcome:all){
@@ -1773,8 +1792,15 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
                 R8ProtectedNativeManagedPlan.TerminalProof proof=child.managed().terminalProof(child.lease());
                 for(R8GuardChannel.Ref source:List.of(proof.settlement(),proof.snapshot(),proof.stepEvidence()))verifyControllerNativeProof(source);
                 managedDenial|=proof.resourceDenial();
-                if(!proof.liveLeaseResourcesRemain())nativeManaged.put(outcome.operationId(),proof);
+                if(!proof.liveLeaseResourcesRemain()){
+                    nativeManaged.put(outcome.operationId(),proof);
+                    NativeTrap trap=nativeTrap(outcome.operationId(),child,proof);if(trap!=null)nativeTraps.put(outcome.operationId(),trap);
+                }
             }catch(RuntimeException incomplete){/* Missing verified settlement keeps native finalization ineligible. */}
+        }
+        NativeTrap runTrap=null;
+        if(nativeManaged.values().stream().filter(R8ProtectedNativeManagedPlan.TerminalProof::gateClosed).count()==nativeTraps.size()&&!nativeTraps.isEmpty()){
+            runTrap=nativeTraps.values().stream().min(Comparator.comparingLong(NativeTrap::detected)).orElseThrow();firstTrap=runTrap.forBinding(metadata(binding,GUARD,"GuardBinding"));
         }
         if(managedLedger==null&&!nativeStarts.isEmpty()&&nativeManaged.keySet().equals(nativeStarts)&&workerTerminal!=null&&broker.allSettled()&&budget.evidenceComplete()){
             managedLedger=retainMetadata("actual-run-managed-ledger",Json.obj("kind","ACTUAL_RUN_MANAGED_LEDGER","identity",controller.identity(),
@@ -1810,27 +1836,29 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
                 Map<String,Object> term=metadata(terminalRef,null,null),settled=metadata(settlement,null,null);
                 same(operation,term.get("operation_id"),"Native terminal operation");same(operation,settled.get("operation_id"),"Native settlement operation");
                 same(child.lease().id,term.get("lease_id"),"Native terminal lease");same(child.lease().id,settled.get("lease_id"),"Native settled lease");
-                if(!"COMPLETED".equals(term.get("effect"))||!"COMPLETE".equals(term.get("guard_status"))||!"SETTLED".equals(settled.get("state"))
-                        ||!Boolean.FALSE.equals(settled.get("unknown"))||!Boolean.FALSE.equals(settled.get("known_violation"))
-                        ||!R8GuardChannel.known("COMPLETED").equals(settled.get("terminal_effect"))||!R8GuardChannel.known(true).equals(settled.get("unused_reservation_proved")))
+                R8ProtectedNativeManagedPlan.TerminalProof childManaged=nativeManaged.get(operation);NativeTrap trap=nativeTraps.get(operation);
+                boolean knownManagedDenial=childManaged!=null&&childManaged.resourceDenial()&&trap!=null&&"LIMIT_EXCEEDED".equals(term.get("guard_status"))&&"PARTIAL".equals(term.get("effect"));
+                String terminalEffect=knownManagedDenial?"PARTIAL":"COMPLETED";
+                if(!terminalEffect.equals(term.get("effect"))||!(knownManagedDenial?"LIMIT_EXCEEDED":"COMPLETE").equals(term.get("guard_status"))||!"SETTLED".equals(settled.get("state"))
+                        ||!Boolean.FALSE.equals(settled.get("unknown"))||(!knownManagedDenial&&!Boolean.FALSE.equals(settled.get("known_violation")))
+                        ||!R8GuardChannel.known(terminalEffect).equals(settled.get("terminal_effect"))||!R8GuardChannel.known(true).equals(settled.get("unused_reservation_proved")))
                     throw blocked("Actual native compile terminal effect or settlement incomplete");
                 childEvent(child,Json.object(outcome.evidence().get("armed")),"TERM_OBSERVED",List.of(terminalRef,settlement),text(term,"observed_end_at"));
                 Set<R8ExecutionGuard.Sample> actualSamples=Collections.newSetFromMap(new IdentityHashMap<>());actualSamples.addAll(outcome.samples());
                 List<StageSample> selected=actualStageSamples().stream().filter(sample->actualSamples.contains(sample.sample())).toList();
-                R8ProtectedNativeManagedPlan.TerminalProof childManaged=nativeManaged.get(operation);
                 if(child.managed()!=null&&childManaged==null)throw blocked("Actual protected native terminal receipt missing");
                 Map<String,Object> childTrap=child.managed()==null?na("Compiler tool has no native semantic trap"):
-                        childManaged.gateClosed()?unknown("Actual closed native step gate requires binding-specific denial evidence"):na("Actual native terminal step gate is open");
+                        childManaged.gateClosed()?trap==null?unknown("Actual closed native step gate requires binding-specific denial evidence"):trap.forBinding(childArmed.get(operation).binding()):na("Actual native terminal step gate is open");
                 R8GuardEvidence.Final segment=R8GuardEvidence.finish(this::retainMetadata,childArmed.get(operation).binding(),childBindings.get(operation),childMeasurements.get(operation),
                         budget,broker,selected,List.of(outcome),publicationProof,terminalRef,managedLedger,actorLifecycle,actors.reference(),actors.complete(),actors.violation(),
-                        child.events(),childTrap,stopRequested,childManaged!=null&&childManaged.resourceDenial());
+                        child.events(),childTrap,stopRequested,childManaged!=null&&childManaged.resourceDenial(),trap==null?null:trap.operation(),trap==null?-1:trap.detected());
                 childGuardFinals.put(operation,segment);completeChildGuards&=segment.complete();
             }catch(RuntimeException incomplete){completeChildGuards=false;}
         }
         if(!childGuardFinals.keySet().equals(requiredOperations)||!nativeManaged.keySet().equals(nativeStarts))completeChildGuards=false;
         R8GuardEvidence.Final actual=R8GuardEvidence.finish(this::retainMetadata,metadata(binding,GUARD,"GuardBinding"),
                 binding,measurement,budget,broker,actualStageSamples(),all,publicationProof,workerTerminal,managedLedger,
-                actorLifecycle,actors.reference(),actors.complete()&&completeChildGuards,actors.violation(),admissionEvents,firstTrap,stopRequested,managedDenial);
+                actorLifecycle,actors.reference(),actors.complete()&&completeChildGuards,actors.violation(),admissionEvents,firstTrap,stopRequested,managedDenial,runTrap==null?null:runTrap.operation(),runTrap==null?-1:runTrap.detected());
         finalResource=actual.resourceRef();finalGuardObservation=actual.observationRef();finalEligible=actual.eligible()&&childGuardFinals.values().stream().allMatch(R8GuardEvidence.Final::eligible);
         if(finalEligible)evidence.retireSharedAccess(publicationProof);
         return ack(q,Json.obj("execution_guard_observation_ref",actual.observationRef().wire(),"final_resource_evidence_ref",finalResource.wire()),finalResource);

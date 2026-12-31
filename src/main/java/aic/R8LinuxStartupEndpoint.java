@@ -6,6 +6,7 @@ import aic.R8NativeLedgerBootstrap.Region;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -64,7 +65,7 @@ final class R8LinuxStartupEndpoint {
                 long h=sh+i*64,kind=in.u32(h+4);if(kind!=2&&kind!=11)continue;
                 long off=in.u64(h+24),bytes=in.u64(h+32),str=in.u32(h+40),stride=in.u64(h+56);require(str<count&&stride==24&&bytes%24==0,"Actual ELF symbol table geometry differs");in.range(off,bytes);
                 long strings=sh+str*64,stringOff=in.u64(strings+24),stringBytes=in.u64(strings+32);in.range(stringOff,stringBytes);
-                for(long at=off;at<off+bytes;at+=24){in.step();long name=in.u32(at);int section=in.u16(at+6),type=in.u8(at+4)&15;if(name==0||section==0||type!=2&&type!=6)continue;require(name<stringBytes,"Actual symbol name outside linked strings");String n=in.string(stringOff+name,stringOff+stringBytes);symbols.computeIfAbsent(n,k->new LinkedHashSet<>()).add(new Symbol(in.u64(at+8),in.u64(at+16),type,section));}
+                for(long at=off;at<off+bytes;at+=24){in.step();long name=in.u32(at);int section=in.u16(at+6),type=in.u8(at+4)&15;if(name==0||section==0||type!=1&&type!=2&&type!=6)continue;require(name<stringBytes,"Actual symbol name outside linked strings");String n=in.string(stringOff+name,stringOff+stringBytes);symbols.computeIfAbsent(n,k->new LinkedHashSet<>()).add(new Symbol(in.u64(at+8),in.u64(at+16),type,section));}
             }
         }
         private void addCallbacks(long addressTag,long extentTag,R8Product.Target target){
@@ -164,7 +165,7 @@ final class R8LinuxStartupEndpoint {
         }return List.copyOf(observations);
     }
     static Ref publish(R8LinuxStartupCoordinator.Target target,R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,
-                       Region scratch,long stackGrant,long stackObservation,Ref inputMapping,Map<String,Ids> ids,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+                       Region scratch,long stackGrant,long stackObservation,Ref inputMapping,Map<String,Ids> ids,List<R8LinuxServiceTerminalBootstrap.Installation> serviceInstallations,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         var local=target.local();var s=local.supervisor();var binding=local.binding();var gate=target.gate();var profile=binding.grant().target();
         try{
             check.check();s.nativeActorAuthority().verifyNativeGate(local.lease().operationId(),gate.proof());
@@ -199,8 +200,31 @@ final class R8LinuxStartupEndpoint {
                 byte[] readback=gate.publishLoaderAnchor(actualAddress,directory,new byte[R8NativeLoaderRoot.BYTES],readonly.line());require(Arrays.equals(directory,readback),"Actual sealed loader directory readback differs");
                 published.add(Json.obj("symbol_id",anchor.row().get("symbol_id"),"actual_image_ref",anchor.image().ref.wire(),"actual_address",Long.toString(actualAddress),"actual_sha256",Archive.sha256(readback),"actual_vma",readonly.line(),"actual_worker_observation_ref",workerObservation.wire(),"publication_observation_id",Long.toString(anchor.ids().publication())));
             }
-            check.check();require(published.size()==anchors.size(),"Actual loader anchor readback population incomplete");return s.retainMetadata("linux-native-runtime-startup-endpoint",Json.obj("kind","ACTUAL_LINUX_NATIVE_RUNTIME_STARTUP_ENDPOINT","identity",binding.plan().identity(),"lease_id",local.lease().leaseId(),"actual_root_gate_ref",gate.proof().evidence().wire(),"actual_loaded_barrier_ref",loadedBarrier.wire(),"actual_runtime_publication_ref",runtime.publication().observed().wire(),"actual_memory_publication_ref",memory.publication().observed().wire(),"actual_root_accounting_ref",target.rootAccounting().completion().wire(),"runtime_loader_admissions",published,"actual_complete_target_byte_readback",true,"payload_unstarted",true));
+            check.check();require(published.size()==anchors.size(),"Actual loader anchor readback population incomplete");
+            Ref callbacks=bindServiceCallbacks(target,generated,page,linkMaps,root,serviceInstallations,check);
+            return s.retainMetadata("linux-native-runtime-startup-endpoint",Json.obj("kind","ACTUAL_LINUX_NATIVE_RUNTIME_STARTUP_ENDPOINT","identity",binding.plan().identity(),"lease_id",local.lease().leaseId(),"actual_root_gate_ref",gate.proof().evidence().wire(),"actual_loaded_barrier_ref",loadedBarrier.wire(),"actual_runtime_publication_ref",runtime.publication().observed().wire(),"actual_memory_publication_ref",memory.publication().observed().wire(),"actual_root_accounting_ref",target.rootAccounting().completion().wire(),"runtime_loader_admissions",published,"actual_service_callback_installation_ref",callbacks.wire(),"actual_complete_target_byte_readback",true,"payload_unstarted",true));
         }catch(IOException|RuntimeException failure){var error=new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Linux loaded TLS, stack or runtime directory publication unresolved",true);error.addSuppressed(failure);throw error;}
     }
+    private static Ref bindServiceCallbacks(R8LinuxStartupCoordinator.Target target,List<Image> generated,long page,Map<Long,Long> linkMaps,R8NativeRuntimeTablesBootstrap.WorkerRoot root,List<R8LinuxServiceTerminalBootstrap.Installation> installations,R8SymbolJson.Checkpoint check)throws IOException{
+        var local=target.local();var supervisor=local.supervisor();var gate=target.gate();var profile=local.binding().grant().target();Set<Long> sites=new HashSet<>();
+        for(var installation:installations){
+            check.check();var site=installation.site().source();require(sites.add(site.numericId())&&site.equals(local.startupSources().services().get(site.numericId())),"Actual callback installation differs from retained service population");
+            var callback=Objects.requireNonNull(installation.callback());supervisor.verifyControllerNativeProof(installation.physicalRegistration());
+            List<Image> matching=generated.stream().filter(image->image.symbols.getOrDefault(callback.symbolName(),Set.of()).stream().anyMatch(symbol->symbol.type()==2)).toList();require(matching.size()==1,"Actual retained service callback function is absent or repeated across linked images");
+            Image image=matching.get(0);List<Vma> current=maps(gate.mappings());Loaded loaded=loaded(image,current,page,linkMaps);Symbol function=image.symbol(callback.symbolName(),2);
+            long address=Math.addExact(loaded.bias(),function.value());byte[] original=image.instructions(function.value(),profile);Vma callbackMap=image.fileMapping(current,loaded.bias(),function.value(),original.length,"r-xp");require(Arrays.equals(original,gate.read(address,original.length)),"Actual linked service callback first instruction differs");
+            String planId="native-service-adapter-plan-"+Archive.sha256((profile.id+"/"+site.module().moduleId()+"/"+callback.registration().artifactId()).getBytes(StandardCharsets.UTF_8));
+            String nativePlan="aic_immutable_"+Archive.sha256(planId.getBytes(StandardCharsets.UTF_8));Symbol plan=image.symbol(nativePlan,1);require(plan.size()==160,"Actual immutable service adapter plan symbol extent differs");long planAddress=Math.addExact(loaded.bias(),plan.value());
+            image.fileMapping(current,loaded.bias(),plan.value(),plan.size(),"r--p");supervisor.verifyNativeAdmissionReference(callback.immutablePlan());require(Arrays.equals(gate.read(planAddress,160),supervisor.readNativeAdmissionBytes(callback.immutablePlan())),"Actual mapped immutable service adapter HelperPlan differs");
+            var regions=installation.site().regions();
+            var placement=new R8LinuxServiceCallback.Placement(address,new R8LinuxServiceCallback.Region(root.context().longValueExact(),112),new R8LinuxServiceCallback.Region(planAddress,160),callbackRegion(regions,R8LinuxServiceRuntimeRoot.Role.ADAPTER_ARGUMENTS),callbackRegion(regions,R8LinuxServiceRuntimeRoot.Role.ADAPTER_ARGUMENT_BITMAP),callbackRegion(regions,R8LinuxServiceRuntimeRoot.Role.ADAPTER_RESULT),callbackRegion(regions,R8LinuxServiceRuntimeRoot.Role.ADAPTER_RESULT_BITMAP),local.binding().runtime().runtimeInstance());
+            R8LinuxServiceCallback.Bound bound=R8LinuxServiceCallback.bind(supervisor,site,callback.symbolId(),address,placement,profile);
+            supervisor.retainMetadata("linux-native-service-callback-linked-binding",Json.obj("kind","ACTUAL_LINUX_NATIVE_SERVICE_CALLBACK_LINKED_BINDING","identity",local.binding().plan().identity(),"lease_id",local.lease().leaseId(),"actual_physical_registration_ref",installation.physicalRegistration().wire(),"source_site",Long.toString(site.numericId()),"actual_loaded_image_ref",image.ref.wire(),"actual_callback_symbol",bound.symbol(),"actual_callback_address",Long.toString(address),"actual_callback_mapping",callbackMap.line(),"actual_immutable_plan_address",Long.toString(planAddress),"actual_immutable_plan_ref",callback.immutablePlan().wire(),"actual_callback_frames_verified",true,"dispatch_state","HANDLER_UNAVAILABLE","payload_unstarted",true));
+        }
+        require(sites.equals(local.startupSources().services().keySet()),"Actual service callback installation population incomplete");
+        require(installations.isEmpty(),"Actual protected service ticket issuance and typed result settlement handler are unavailable");
+        return supervisor.retainMetadata("linux-native-service-callback-installation",gate.installServiceCallbacks(List.of()));
+    }
+    private static R8LinuxServiceCallback.Region callbackRegion(Map<R8LinuxServiceRuntimeRoot.Role,R8LinuxServiceRuntimeRoot.Backing> regions,R8LinuxServiceRuntimeRoot.Role role){var backing=regions.get(role);require(backing!=null,"Actual service callback protected frame or bitmap absent: "+role);var region=backing.region();return new R8LinuxServiceCallback.Region(region.address().longValueExact(),region.bytes());}
     private static void require(boolean ok,String why){if(!ok)throw new AicException("E_ENFORCEMENT_UNAVAILABLE",why);}
 }

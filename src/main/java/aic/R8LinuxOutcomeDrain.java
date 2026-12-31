@@ -12,6 +12,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Drain actual stopped native rows in sequence, acknowledging only independently retained bytes. */
@@ -28,6 +29,8 @@ final class R8LinuxOutcomeDrain {
     private final Map<Long,Long> sequences=new HashMap<>();
     private long retained,receipt,admitted;
     private byte[] firstDeniedRow;
+    private long firstDenialDetected=-1;
+    private int firstDenialReason;
     private Ref prefix,terminalEvidence;
 
     R8LinuxOutcomeDrain(R8LinuxStartupCoordinator.Local local,R8LinuxInstalledRuntimeTables.Material tables,R8LinuxStartupCoordinator.Target target){
@@ -77,7 +80,16 @@ final class R8LinuxOutcomeDrain {
                 long selectedLimit=sidecar(ledgerBytes,LEDGER,"semantic_step_limit");
                 long expectedOrdinal=Math.addExact(Math.subtractExact(selectedLimit,local.binding().stepAllowance()),Math.addExact(admitted,batchAdmitted)+1);
                 require(state==5?ordinal==0:ordinal==expectedOrdinal&&ordinal<=selectedLimit,"Native outcome admission ordinal differs");
-                if(state==5&&firstDeniedRow==null)firstDeniedRow=row.clone();
+                if(state==5&&firstDeniedRow==null){
+                    // The actual stopped row names the winning gate. A losing attempt may
+                    // only be evidence of that earlier denial, never its source occurrence.
+                    long observedGate=sidecar(ledgerBytes,LEDGER,"step_gate");
+                    require(observedGate<0&&field(row,ROW,"observed_gate_word")==observedGate,"Actual first unstarted occurrence has no closed gate");
+                    byte[] cell=denialCell(reader,row,observedGate);
+                    require(sidecar(cell,"DenialCellRecord","owner_actor")==field(row,ROW,"actor_id")&&sidecar(cell,"DenialCellRecord","actor_generation")==field(row,ROW,"actor_generation")&&sidecar(cell,"DenialCellRecord","semantic_site")==field(row,ROW,"semantic_site")&&sidecar(cell,"DenialCellRecord","event_sequence")==field(row,ROW,"semantic_sequence"),"Actual first unstarted occurrence is not the winning denial");
+                    firstDeniedRow=row.clone();firstDenialReason=(int)sidecar(cell,"DenialCellRecord","gate_reason");
+                    try{firstDenialDetected=R8LinuxTime.now(true);}catch(Exception unavailable){throw new IOException("Actual first-denial boot clock unavailable",unavailable);}
+                }
                 if(ordinal!=0)batchAdmitted++;
                 rows.writeBytes(row);count++;
             }
@@ -100,19 +112,48 @@ final class R8LinuxOutcomeDrain {
             require(validateHeader(header)==retained+1,"Native terminal outcome history incomplete");
             byte[] actualLedger=reader.read(address(ledger),R8NativeSidecars.stride(LEDGER));long gate=sidecar(actualLedger,LEDGER,"step_gate"),remaining=gate&0xffffffffL;
             require(sidecar(actualLedger,LEDGER,"ledger_lock")==0&&remaining<=local.binding().stepAllowance()&&admitted==local.binding().stepAllowance()-remaining,"Native observed steps do not reconcile to actual gate");
-            Ref denial=null;
+            Ref denial=null,deniedRow=null,denialSource=null;
             if(gate<0){
-                var denials=local.ledger().result().admission().denials();int encoded=(int)((gate>>>32)&0xffffffL);int stride=R8NativeSidecars.stride("DenialCellRecord");
-                require(encoded>0&&encoded<=denials.capacity()&&firstDeniedRow!=null,"Actual closed native gate lacks retained denial occurrence");
-                byte[] cell=reader.read(Math.addExact(address(denials.backing()),Math.multiplyExact(encoded-1L,stride)),stride);
-                require(sidecar(cell,"DenialCellRecord","evidence_state")==3&&sidecar(cell,"DenialCellRecord","observed_gate_word")==gate&&field(firstDeniedRow,ROW,"observed_gate_word")==gate&&sidecar(cell,"DenialCellRecord","slot_id")==field(firstDeniedRow,ROW,"winner_denial_slot_id")&&sidecar(cell,"DenialCellRecord","owner_actor")==field(firstDeniedRow,ROW,"actor_id")&&sidecar(cell,"DenialCellRecord","actor_generation")==field(firstDeniedRow,ROW,"actor_generation")&&sidecar(cell,"DenialCellRecord","semantic_site")==field(firstDeniedRow,ROW,"semantic_site")&&sidecar(cell,"DenialCellRecord","event_sequence")==field(firstDeniedRow,ROW,"semantic_sequence"),"Actual first native denial and gate winner differ");
+                require(firstDeniedRow!=null&&firstDenialDetected>=0,"Actual closed native gate lacks retained denial occurrence");
+                byte[] cell=denialCell(reader,firstDeniedRow,gate);
+                require(sidecar(cell,"DenialCellRecord","gate_reason")==firstDenialReason&&sidecar(cell,"DenialCellRecord","owner_actor")==field(firstDeniedRow,ROW,"actor_id")&&sidecar(cell,"DenialCellRecord","actor_generation")==field(firstDeniedRow,ROW,"actor_generation")&&sidecar(cell,"DenialCellRecord","semantic_site")==field(firstDeniedRow,ROW,"semantic_site")&&sidecar(cell,"DenialCellRecord","event_sequence")==field(firstDeniedRow,ROW,"semantic_sequence"),"Actual first native denial and gate winner differ");
+                byte[] durable=evidenceFor(BigInteger.valueOf(field(firstDeniedRow,ROW,"outcome_id")));require(Arrays.equals(firstDeniedRow,durable),"Actual gate winner lacks matching durable outcome row");
                 denial=local.supervisor().retainNativeWitnessBytes("linux-native-first-denial-cell","application/octet-stream",cell);
+                deniedRow=local.supervisor().retainNativeWitnessBytes("linux-native-first-denied-row","application/octet-stream",firstDeniedRow);
+                denialSource=retainDenialSource(gate,cell,denial,deniedRow);
             }else require(firstDeniedRow==null,"Unstarted step outcome has no closed native gate");
-            terminalEvidence=local.supervisor().retainMetadata("linux-native-outcome-terminal",Json.obj("kind","ACTUAL_LINUX_NATIVE_OUTCOME_TERMINAL","identity",local.binding().plan().identity(),"lease_id",local.lease().leaseId(),"actual_root_birth_ref",target.root().birth().observation().wire(),"actual_retained_through",Long.toString(retained),"actual_retention_receipt_id",Long.toString(receipt),"actual_retention_ref",prefix==null?null:prefix.wire(),"actual_admitted_steps",Long.toString(admitted),"actual_remaining_steps",Long.toString(remaining),"actual_step_gate_word",Long.toUnsignedString(gate),"actual_first_denial_cell_ref",denial==null?null:denial.wire(),"actual_complete_prefix",true));
+            terminalEvidence=local.supervisor().retainMetadata("linux-native-outcome-terminal",Json.obj("kind","ACTUAL_LINUX_NATIVE_OUTCOME_TERMINAL","identity",local.binding().plan().identity(),"operation_id",local.lease().operationId(),"lease_id",local.lease().leaseId(),"actual_root_birth_ref",target.root().birth().observation().wire(),"actual_retained_through",Long.toString(retained),"actual_retention_receipt_id",Long.toString(receipt),"actual_retention_ref",prefix==null?null:prefix.wire(),"actual_admitted_steps",Long.toString(admitted),"actual_remaining_steps",Long.toString(remaining),"actual_step_gate_word",Long.toUnsignedString(gate),"actual_first_denial_cell_ref",denial==null?null:denial.wire(),"actual_first_denied_row_ref",deniedRow==null?null:deniedRow.wire(),"actual_first_denial_source_ref",denialSource==null?null:denialSource.wire(),"actual_first_denial_detected_mono_ns",denialSource==null?null:Long.toString(firstDenialDetected),"actual_managed_resource_denial",resourceDenial(),"actual_complete_prefix",true));
             local.supervisor().verifyControllerNativeProof(terminalEvidence);
         }
         return result;
     }
+
+    private byte[] denialCell(R8LinuxRuntimeTransactions.LiveExitReader reader,byte[] row,long gate)throws IOException{
+        var denials=local.ledger().result().admission().denials();int encoded=(int)((gate>>>32)&0xffffffL);int stride=R8NativeSidecars.stride("DenialCellRecord");
+        require(encoded>0&&encoded<=denials.capacity(),"Actual closed native gate denial ordinal differs");
+        byte[] cell=reader.read(Math.addExact(address(denials.backing()),Math.multiplyExact(encoded-1L,stride)),stride);
+        require(sidecar(cell,"DenialCellRecord","evidence_state")==3&&sidecar(cell,"DenialCellRecord","observed_gate_word")==gate&&field(row,ROW,"observed_gate_word")==gate&&sidecar(cell,"DenialCellRecord","slot_id")==field(row,ROW,"winner_denial_slot_id")&&sidecar(cell,"DenialCellRecord","gate_reason")==((gate>>>56)&0x7f)&&sidecar(cell,"DenialCellRecord","diagnostic_code")>0,"Actual first native denial and gate winner differ");
+        return cell;
+    }
+    private Ref retainDenialSource(long gate,byte[] cell,Ref cellRef,Ref rowRef)throws IOException{
+        var s=local.supervisor();Ref catalogRef=local.startupSources().catalog();s.verifyNativeAdmissionReference(catalogRef);Map<String,Object> catalog=s.readNativeAdmissionContent(catalogRef);
+        require("NativeSemanticSiteCatalog".equals(catalog.get("kind")),"Actual denied semantic catalog differs");
+        long numericSite=sidecar(cell,"DenialCellRecord","semantic_site"),diagnostic=sidecar(cell,"DenialCellRecord","diagnostic_code");
+        var sites=Json.array(catalog.get("sites")).stream().map(Json::object).filter(v->R8Budget.unsigned(v.get("numeric_id"))==numericSite).toList();
+        var codes=Json.array(catalog.get("diagnostics")).stream().map(Json::object).filter(v->R8Budget.unsigned(v.get("numeric_id"))==diagnostic).toList();
+        require(sites.size()==1&&codes.size()==1,"Actual denied semantic site or diagnostic absent from catalog");
+        var site=sites.get(0);var charges=Json.array(site.get("charges")).stream().map(Json::object).filter(c->"ORIGINAL_AIC_STEP".equals(c.get("kind"))).toList();
+        require(charges.size()==1&&Boolean.TRUE.equals(charges.get(0).get("before_action"))&&site.get("source").equals(charges.get(0).get("source")),"Actual denied charge site ambiguous or not pre-effect");
+        String code=Json.text(codes.get(0).get("code")),reason=R8NativeSidecars.enumValue("ENUM_GATE_REASON",BigInteger.valueOf(firstDenialReason));
+        require(!resourceDenial()||"E_LIMIT".equals(code),"Actual managed denial diagnostic differs");
+        if(firstDenialReason==R8ManagedMeter.GateReason.STEP_LIMIT.code)require((gate&0xffffffffL)==0,"Actual exhausted step gate retains nonzero steps");
+        String sourceKind=Json.text(Json.object(site.get("source")).get("source_kind"));
+        // The protected row currently carries the selected Phi site, but not its incoming edge.
+        Map<String,Object> edge="PHI".equals(sourceKind)?R8GuardChannel.unknown("Actual denied Phi incoming edge is absent from the protected outcome row"):R8GuardChannel.na("Actual denied site is not a Phi occurrence");
+        return s.retainMetadata("linux-native-first-denial-source",Json.obj("kind","ACTUAL_LINUX_NATIVE_FIRST_DENIAL_SOURCE","identity",local.binding().plan().identity(),"operation_id",local.lease().operationId(),"lease_id",local.lease().leaseId(),"actual_root_birth_ref",target.root().birth().observation().wire(),"actual_retention_ref",prefix.wire(),"actual_denial_cell_ref",cellRef.wire(),"actual_denied_row_ref",rowRef.wire(),"actual_semantic_site_catalog_ref",catalogRef.wire(),"actual_semantic_site",site,"actual_gate_reason",reason,"actual_diagnostic_code",code,"actual_gate_word",Long.toUnsignedString(gate),"actual_outcome_sequence",Long.toString(field(firstDeniedRow,ROW,"sequence")),"actual_denial_winner",Long.toString(sidecar(cell,"DenialCellRecord","slot_id")),"actual_source_actor_generation",Long.toString(field(firstDeniedRow,ROW,"actor_generation")),"actual_detected_mono_ns",Long.toString(firstDenialDetected),"actual_clock","CLOCK_BOOTTIME","actual_site_id",Json.text(charges.get(0).get("charge_site_id")),"actual_actor_id",Long.toString(field(firstDeniedRow,ROW,"actor_id")),"actual_admission_ordinal",Long.toString(field(firstDeniedRow,ROW,"admission_ordinal")),"actual_thread_order_seq",Long.toString(field(firstDeniedRow,ROW,"semantic_sequence")),"actual_remaining_before",Long.toString(gate&0xffffffffL),"actual_remaining_after",Long.toString(gate&0xffffffffL),"actual_edge_id",edge,"actual_denial_resource",resourceDenial()));
+    }
+    boolean resourceDenial(){return firstDeniedRow!=null&&List.of(R8ManagedMeter.GateReason.STEP_LIMIT.code,R8ManagedMeter.GateReason.CPU_LIMIT.code,R8ManagedMeter.GateReason.RSS_LIMIT.code,R8ManagedMeter.GateReason.HEAP_LIMIT.code,R8ManagedMeter.GateReason.THREAD_LIMIT.code).contains(firstDenialReason);}
+    long denialDetectedMonoNs(){return firstDenialDetected;}
 
     Ref terminalEvidence(){if(terminalEvidence==null)throw new IllegalStateException("Actual terminal native outcome prefix unavailable");return terminalEvidence;}
     byte[] evidenceFor(BigInteger id)throws IOException{

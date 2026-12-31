@@ -452,7 +452,8 @@ final class R8GuardEvidence {
     private record StopEvidence(Ref ref,boolean complete,boolean violation,Map<String,Object> utcObserved,Ref membership){}
     private static StopEvidence stopEvidence(Retainer retain,Map<String,Object> binding,List<TerminalStop> stops,
                                              List<SampleResult> samples,Ref finalGroup,Ref effects,
-                                             boolean explicit,boolean violation,boolean quiet,Map<String,Object> trap){
+                                             boolean explicit,boolean violation,boolean quiet,Map<String,Object> trap,
+                                             String managedDenialOperation,long managedDetected){
         List<Ref> raw=stops.stream().map(TerminalStop::raw).filter(Objects::nonNull).toList();
         Ref membership=quiet?retain.retain("guard-final-membership",Json.obj("raw_terminal_refs",raw.stream().map(Ref::wire).toList(),
                 "all_terminal_scopes_quiescent",true,"remaining_members",List.of())):null;
@@ -470,15 +471,19 @@ final class R8GuardEvidence {
         SampleResult first=samples.stream().filter(SampleResult::violation).filter(v->v.completed()>=0)
                 .min(java.util.Comparator.comparingLong(SampleResult::completed)).orElse(null);
         if(first!=null){cause="OBSERVED_LIMIT";detected=first.completed();causeRef=first.rawRef();}
-        if(cause==null&&"KNOWN".equals(trap.get("state"))){
+        if("KNOWN".equals(trap.get("state"))&&(cause==null||managedDetected>=0&&managedDetected<detected)){
             Map<String,Object> nativeTrap=object(trap.get("value"));
-            if("DENIED_RESOURCE_TRAP".equals(nativeTrap.get("state"))){cause="MANAGED_LIMIT";causeRef=retain.retain("guard-actual-step-trap",nativeTrap);}
+            if("DENIED_RESOURCE_TRAP".equals(nativeTrap.get("state"))){cause="MANAGED_LIMIT";detected=managedDetected;causeRef=retain.retain("guard-actual-step-trap",nativeTrap);}
         }
         if(cause==null&&stops.stream().anyMatch(t->t.outcome().status()==R8ExecutionGuard.Status.TIMEOUT))cause="DEADLINE";
         if(cause==null&&stops.stream().anyMatch(t->t.outcome().status()==R8ExecutionGuard.Status.UNKNOWN))cause="EVIDENCE_MISSING";
         if(cause==null)return new StopEvidence(null,false,false,utc,membership);
         long gate=-1,request=-1,returned=-1,quietAt=-1;boolean timingKnown=true,actionsKnown=true;
-        for(TerminalStop t:stops){
+        // Completed prior compiler scopes have their own earlier stop observations.
+        // The managed trap's stop latency uses its actual native operation scope.
+        List<TerminalStop> selected="MANAGED_LIMIT".equals(cause)?stops.stream().filter(t->t.outcome().operationId().equals(managedDenialOperation)).toList():stops;
+        if(selected.isEmpty())timingKnown=false;
+        for(TerminalStop t:selected){
             if(t.gate()<0||t.requested()<0||t.returned()<0||t.quietAt()<0)timingKnown=false;
             else{
                 if(gate<0||t.gate()<gate)gate=t.gate();
@@ -528,7 +533,8 @@ final class R8GuardEvidence {
                         List<R8ExecutionGuard.Outcome> outcomes,R8ExecutionGuard.PublicationProof wholeProof,
                         Ref workerTerminal,Ref managedLedger,Ref actorLifecycle,Ref commonActorLedger,
                         boolean commonActorComplete,boolean commonActorViolation,List<Map<String,Object>> admissionEvents,
-                        Map<String,Object> firstTrapValue,boolean explicitlyStopped,boolean actualManagedDenial){
+                        Map<String,Object> firstTrapValue,boolean explicitlyStopped,boolean actualManagedDenial,
+                        String managedDenialOperation,long managedDetected){
         R8Schema.ofAsset(GUARD).validate("GuardBinding",binding);
         require("ARMED".equals(binding.get("state"))&&wholeProof.runId().equals(binding.get("run_id"))
                 &&known(measurementRef).equals(binding.get("measurement_plan_ref")),"Final evidence scope mismatch");
@@ -609,6 +615,7 @@ final class R8GuardEvidence {
                 R8Schema.ofAsset(GUARD).validate("StepChargeEvent",actual);
                 require(binding.get("binding_id").equals(actual.get("binding_id")),"Actual step trap from different binding");
                 violation|="DENIED_RESOURCE_TRAP".equals(actual.get("state"));
+                if("UNKNOWN".equals(object(actual.get("edge_id")).get("state")))complete=false;
             }catch(RuntimeException invalid){
                 retain.retain("guard-unbound-actual-step-trap",trap);
                 trap=unknown("Actual trap proof absent or from another binding");complete=false;
@@ -619,7 +626,7 @@ final class R8GuardEvidence {
         }
         if(!nativeStarted&&"UNKNOWN".equals(trap.get("state")))trap=na("No actual native operation started");
         if(nativeStarted&&"UNKNOWN".equals(trap.get("state")))complete=false;
-        StopEvidence stopped=stopEvidence(retain,binding,stops,samples,group,effects,explicitlyStopped,violation,quiet,trap);
+        StopEvidence stopped=stopEvidence(retain,binding,stops,samples,group,effects,explicitlyStopped,violation,quiet,trap,managedDenialOperation,managedDetected);
         complete&=stopped.complete();violation|=stopped.violation();
 
         long seq=-1;Set<String> kinds=new HashSet<>();

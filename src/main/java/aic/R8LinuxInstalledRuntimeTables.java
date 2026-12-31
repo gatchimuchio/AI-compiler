@@ -17,7 +17,7 @@ final class R8LinuxInstalledRuntimeTables {
     record Material(R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,
                     R8NativeReceiptBootstrap.Prepared receiptPrepared,Map<R8NativeReceiptBootstrap.Role,R8NativeReceiptBootstrap.Mapped> receiptMappings,
                     R8NativeReceiptRetention retention,long stackGrant,long stackObservation,Ref arenaPublication,Ref servicePublication,
-                    R8NativeReceiptBootstrap.TargetGrant targetGrant,Ref ledgerCustody){Material{receiptMappings=Map.copyOf(receiptMappings);}}
+                    R8NativeReceiptBootstrap.TargetGrant targetGrant,Ref ledgerCustody,List<R8LinuxServiceTerminalBootstrap.Installation> serviceInstallations){Material{receiptMappings=Map.copyOf(receiptMappings);serviceInstallations=List.copyOf(serviceInstallations);}}
     private final Binding binding;
     private final R8GuardSupervisor supervisor;
     private R8NativeBootstrapHeap heap;
@@ -26,7 +26,9 @@ final class R8LinuxInstalledRuntimeTables {
     private R8LinuxRuntimeRegistry registry;
     private R8LinuxStartupCoordinator.Target actual;
     private R8SymbolJson.Checkpoint check;
-    private Region directory,workers,actors,workerContext,context,occurrences,outcomeDirectory,outcomeRows,arenaDirectory,arenaTable,arena,guard,eventBacking,serviceBacking,serviceDirectory,serviceTable;
+    private Region directory,workers,actors,workerContext,context,occurrences,outcomeDirectory,outcomeRows,arenaDirectory,arenaTable,arena,guard,eventBacking;
+    private R8LinuxServiceTerminalBootstrap services;
+    private R8LinuxServiceTerminalBootstrap.Result installedServices;
     private R8NativeOperationGuardRoot.EventLayout eventLayout;
     private final Map<String,Region> tables=new LinkedHashMap<>();
     private final Map<String,Integer> capacities=new LinkedHashMap<>();
@@ -38,7 +40,6 @@ final class R8LinuxInstalledRuntimeTables {
     private Ref workerSeedProof,preallocation;
     private int workerCapacity,actorCapacity,outcomeCapacity;
     private long processScope,domainGeneration,actorIdentity,actorGeneration,ownerScope,scopeIdentity,lifetime,regionContract,contextReceipt,admissionIdentity,lifetimeIdentity,lifecycleIdentity,rootObservation,drainAuthority,arenaId,arenaAuthority,arenaFree,arenaGeneration,stackGrant,stackObservation;
-    private long serviceDirectoryIdentity,serviceDirectoryGeneration,servicePublicationIdentity,serviceTableIdentity,serviceTableGeneration,serviceTableReceipt;
     private List<R8NativeRuntimeTablesBootstrap.Slot> slots;
     private Endpoint serviceEndpoint,guardEndpoint;
     private Ref arenaPublication,servicePublication;
@@ -64,8 +65,9 @@ final class R8LinuxInstalledRuntimeTables {
                                   R8NativeStartupSources.Retained retained,R8SymbolJson.Checkpoint checkpoint)throws R8ExecutionGuard.GuardFailure{
         require(heap==null&&binding.equals(actualHeap.binding())&&plan.workers().size()==1,"Actual Linux table startup scope differs");
         heap=actualHeap;physical=backings;sources=retained;check=checkpoint;
-        // A provider registration requires an actual independently installed effect endpoint.
-        require(sources.services().isEmpty(),"Actual installed Linux service provider population is not supplied for the selected operations");
+        // Missing emitted callback registration is an admission failure before
+        // the native process is created or any provider state is published.
+        R8LinuxServiceTerminalBootstrap.verifySelected(binding,sources);
         worker=plan.workers().get(0).worker();workerSeedProof=plan.workers().get(0).actual();
         registry=new R8LinuxRuntimeRegistry(binding,supervisor,heap);
         var profile=binding.grant().profile();registry.readTypes(sources,check);
@@ -73,7 +75,6 @@ final class R8LinuxInstalledRuntimeTables {
         scopeIdentity=registry.name("NATIVE_WORKER",0,0,0,0,s(worker.id())+"/"+s(worker.generation()));
         lifetime=id();regionContract=id();contextReceipt=id();admissionIdentity=id();lifetimeIdentity=id();lifecycleIdentity=id();rootObservation=id();drainAuthority=id();
         stackGrant=id();stackObservation=id();arenaId=id();arenaAuthority=id();arenaFree=id();arenaGeneration=id();
-        serviceDirectoryIdentity=id();serviceDirectoryGeneration=id();servicePublicationIdentity=id();serviceTableIdentity=id();serviceTableGeneration=id();serviceTableReceipt=id();
         workerCapacity=Math.toIntExact(profile.cap("native_threads"));actorCapacity=Math.toIntExact(Math.max(workerCapacity,Math.min(profile.cap("record_count"),binding.stepAllowance()+1)));
         long depth=profile.cap("native_stack_depth");require(depth>0&&workerCapacity>0,"Actual admitted native worker/frame capacity absent");
         long records=profile.cap("record_count");long outcomeLimit=Math.min(Math.max(1,binding.stepAllowance()),Math.min(records,Math.max(1,profile.cap("native_heap")/Math.multiplyExact(8,stride(R8NativeActorLowering.OUTCOME)))));
@@ -88,11 +89,7 @@ final class R8LinuxInstalledRuntimeTables {
         slots=ids.stream().map(v->new R8NativeRuntimeTablesBootstrap.Slot(v,slotProof)).toList();
         registry.add("OwnerScopeRecord",ownerScope,actorIdentity,code("ENUM_SCOPE_KIND","THREAD"),scopeIdentity,lifetime);
         registerBacking(context,regionContract);
-        long header=R8NativeServiceTerminalGeometry.layout("directory").bytes(),providerStride=R8NativeServiceTerminalGeometry.layout("provider_row").stride();
-        serviceBacking=allocate("SERVICE_TERMINAL_DIRECTORY_AND_TABLES",Math.addExact(header,providerStride));serviceDirectory=new Region(serviceBacking.allocation(),serviceBacking.address(),header);serviceTable=new Region(serviceBacking.allocation(),serviceBacking.address().add(n(header)),providerStride);
-        // The native terminal registry independently checks the AllocationHeader
-        // and owning scope of the directory and each of its table subranges.
-        registerBacking(serviceBacking,id());
+        services=new R8LinuxServiceTerminalBootstrap(binding,heap,supervisor,physical,registry,sources,actorIdentity,ownerScope,scopeIdentity,lifetime,processScope,this::registerBacking,check);
         long tableRows=Math.max(1,Math.min(records,Math.max(depth,Math.max(1,profile.cap("native_heap")/32768))));
         directory=allocate("MEMORY_DIRECTORY",1600);registry.allocate(physical,check);Map<String,List<RecordImage>> immutable=registry.rows();
         for(var g:R8NativeSidecars.geometries().stream().filter(x->x.tableOrdinal()!=null).sorted(Comparator.comparingInt(Geometry::tableOrdinal)).toList()){
@@ -134,7 +131,7 @@ final class R8LinuxInstalledRuntimeTables {
             Ref serviceRegistry=evidence("linux-native-service-registry-binding","ACTUAL_NATIVE_RUNTIME_SERVICE_REGISTRY_BINDING","adopted_asset_sha256",Archive.sha256(R8Product.current().asset(R8ServiceRegistry.ASSET)),"actual_source_catalog_ref",sources.catalog().wire(),"actual_service_publication_ref",servicePublication.wire());
             var first=sources.modules().get(0).inputs();Sources runtimeSources=new Sources(sources,first.get("runtime_profile_ref"),serviceRegistry,first.get("guard_ref"));
             runtime=R8NativeRuntimeTablesBootstrap.initialize(binding,target.local().ledger().result(),memory,runtimeSources,new RuntimeController(),check);
-            return new Material(memory,runtime,receiptPrepared,mapped,retention,stackGrant,stackObservation,arenaPublication,servicePublication,null,null);
+            return new Material(memory,runtime,receiptPrepared,mapped,retention,stackGrant,stackObservation,arenaPublication,servicePublication,null,null,installedServices.installations());
         }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){physical.hold();retention.holdUnknown();throw failure;}
     }
     synchronized Material finishCustody(R8LinuxStartupCoordinator.Target target,Material material,R8SymbolJson.Checkpoint checkpoint){
@@ -144,7 +141,7 @@ final class R8LinuxInstalledRuntimeTables {
         Ref endpoint=evidence("linux-native-receipt-retention-endpoint","ACTUAL_NATIVE_PRIVATE_CALL_RETENTION_ENDPOINT","bootstrap_reservation_ref",receiptPrepared.reservation().wire(),"retention_reservation_ref",retention.reservation().wire(),"retention_mapping_observation_ref",mapped.get(R8NativeReceiptBootstrap.Role.RETENTION).observed().wire(),"retention_authority",s(receiptPrepared.retentionAuthority()),"retention_charge",s(receiptPrepared.retention().allocation().charge()),"native_process_birth_ref",target.root().birth().observation().wire(),"actual_memory_publication_ref",memory.publication().observed().wire(),"process_scope",s(processScope),"actual_reserved_evidence_slots",reservation.get("actual_reserved_evidence_slots"),"actual_ledger_custody_ref",custody.wire());
         Ref admission=retention.admit(receiptPrepared,mapped.get(R8NativeReceiptBootstrap.Role.RETENTION),target.root(),memory,endpoint);
         var grant=R8NativeReceiptBootstrap.bindTarget(receiptPrepared,heap,supervisor,accounting,target.local().ledger().result(),memory,runtime,worker,mapped.get(R8NativeReceiptBootstrap.Role.DIRECTORY),mapped.get(R8NativeReceiptBootstrap.Role.RECORDS),mapped.get(R8NativeReceiptBootstrap.Role.RETENTION),custody,admission,check);
-        retention.attach(grant);return new Material(memory,runtime,receiptPrepared,mapped,retention,stackGrant,stackObservation,arenaPublication,servicePublication,grant,custody);
+        retention.attach(grant);return new Material(memory,runtime,receiptPrepared,mapped,retention,stackGrant,stackObservation,arenaPublication,servicePublication,grant,custody,material.serviceInstallations());
     }
     private Map<R8NativeReceiptBootstrap.Role,R8NativeReceiptBootstrap.Mapped> mapReceipts(){
         Map<R8NativeReceiptBootstrap.Role,R8NativeReceiptBootstrap.Mapped> result=new EnumMap<>(R8NativeReceiptBootstrap.Role.class);
@@ -177,18 +174,7 @@ final class R8LinuxInstalledRuntimeTables {
         guardEndpoint=new Endpoint(EndpointKind.GUARD,guard,layout,arenaPublication,Archive.sha256(rootImage),List.of());
     }
     private void publishServices()throws R8ExecutionGuard.GuardFailure{
-        require(sources.services().isEmpty(),"Actual service source population requires independently installed provider material");
-        var layout=R8NativeServiceTerminalGeometry.layout("directory");ByteBuffer header=ByteBuffer.allocate(Math.toIntExact(layout.bytes())).order(ByteOrder.LITTLE_ENDIAN);
-        Map<String,Long> fields=new LinkedHashMap<>();var run=binding.runtime();fields.put("magic",magic("AICSTE2\0"));fields.put("version",2L);fields.put("header_bytes",serviceDirectory.bytes());fields.put("runtime_instance",run.runtimeInstance());fields.put("run_ledger_identity",run.ledgerId());fields.put("ledger_generation",run.generation());fields.put("authority_id",run.authorityId());fields.put("process_scope",processScope);
-        fields.put("directory_identity",serviceDirectoryIdentity);fields.put("directory_generation",serviceDirectoryGeneration);fields.put("provider_table_identity",serviceTableIdentity);fields.put("provider_table_generation",serviceTableGeneration);fields.put("provider_base",serviceTable.address().longValueExact());fields.put("provider_used",0L);fields.put("provider_capacity",1L);fields.put("provider_extent",serviceTable.bytes());fields.put("provider_charge_id",serviceTable.charge());fields.put("provider_backing_receipt_id",serviceTableReceipt);
-        fields.put("directory_gate",memory.publication().directoryAddress().add(n(R8NativeSidecars.fieldOffset("MemoryDirectoryPrefix","directory_lock"))).longValueExact());fields.put("root_publication_receipt_id",servicePublicationIdentity);
-        // Reserved lock fields are zero until genuine service reservations are made.
-        require(layout.fields().keySet().containsAll(fields.keySet()),"Actual service directory geometry differs");fields.forEach((key,value)->header.putLong(Math.toIntExact(layout.offset(key)),value));
-        byte[] image=Arrays.copyOf(header.array(),Math.toIntExact(serviceBacking.bytes()));
-        Ref actualPublication=publishWholeBacking(serviceBacking,image,"linux-service-terminal-directory");
-        Ref layoutRef=evidence("linux-service-terminal-layout","ACTUAL_NATIVE_SERVICE_TERMINAL_LAYOUT","supplement_sha256",R8Product.DP15_SERVICE_TERMINAL_TRANSPORT_SUPPLEMENT_SHA256,"directory_bytes",s(serviceDirectory.bytes()),"provider_stride",s(serviceTable.bytes()));
-        servicePublication=evidence("linux-service-terminal-publication","ACTUAL_NATIVE_SERVICE_TERMINAL_DIRECTORY_PUBLICATION","actual_root_gate_ref",actual.gate().proof().evidence().wire(),"actual_root_birth_ref",actual.root().birth().observation().wire(),"actual_memory_publication_ref",memory.publication().observed().wire(),"actual_initialization_ref",actualPublication.wire(),"actual_layout_ref",layoutRef.wire(),"actual_source_catalog_ref",sources.catalog().wire(),"provider_registration_refs",List.of(),"directory_address",serviceDirectory.address().toString(),"directory_identity",s(serviceDirectoryIdentity),"directory_generation",s(serviceDirectoryGeneration),"root_publication_receipt_id",s(servicePublicationIdentity),"actual_full_backing_sha256",Archive.sha256(image));
-        serviceEndpoint=new Endpoint(EndpointKind.EFFECTS_SERVICES,serviceDirectory,layoutRef,servicePublication,Archive.sha256(header.array()),List.of());
+        installedServices=services.publish(actual,memory,preallocation,check);serviceEndpoint=installedServices.endpoint();servicePublication=installedServices.publication();
     }
     private static long magic(String text){return ByteBuffer.wrap(text.getBytes(StandardCharsets.US_ASCII)).order(ByteOrder.LITTLE_ENDIAN).getLong();}
     private static byte[] words(long... values){ByteBuffer result=ByteBuffer.allocate(values.length*8).order(ByteOrder.LITTLE_ENDIAN);for(long v:values)result.putLong(v);return result.array();}

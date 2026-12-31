@@ -8,8 +8,13 @@ import java.util.function.Function;
 
 /** The supervisor's immutable per-occurrence selection, independently read from linked compiler evidence. */
 record R8NativeRetainedServicePlan(Ref plan,Ref helper,Ref provider,Ref runtimeRegistration,Ref observer,Ref layout,
-                                  Ref installation,Map<String,Ref> pinned,Ref guard,long countUnit){
+                                  Ref installation,Map<String,Ref> pinned,Ref guard,long countUnit,
+                                  boolean normalProjection,boolean partialProjection,Callback callback){
     R8NativeRetainedServicePlan{pinned=Map.copyOf(pinned);}
+    record Frame(Ref layout,long bytes,long alignment,long bitmapBytes){
+        Frame{require(bytes>=64&&alignment>0&&(alignment&(alignment-1))==0&&bitmapBytes>=0,"Actual retained callback frame geometry differs");}
+    }
+    record Callback(String symbolId,String symbolName,Ref registration,Ref transport,Ref immutablePlan,Frame arguments,Frame result){}
 
     static R8NativeRetainedServicePlan read(Map<String,Object> site,Map<String,Object> operation,Map<String,Ref> module,
             R8Product.Target target,Function<ContentRef,Map<String,Object>> read,Consumer<Ref> verify){
@@ -58,8 +63,25 @@ record R8NativeRetainedServicePlan(Ref plan,Ref helper,Ref provider,Ref runtimeR
         for(String field:List.of("request_frame_ref","control_frame_ref","evidence_frame_ref"))content(l,field,verify);
         for(String field:List.of("resource_plan_ref","guard_plan_ref","observability_plan_ref","continuation_plan_ref"))content(p,field,verify);
         Map<String,Ref> actualPins=new LinkedHashMap<>();pinned.forEach((key,value)->{if(value.present())actualPins.put(key,guarded(value));});
-        return new R8NativeRetainedServicePlan(guarded(plan),guarded(helper),guarded(provider),guarded(runtime),guarded(observer),guarded(layout),guarded(installation),actualPins,module.get("guard_ref"),unit);
+        Callback callback=callback(read.apply(pinned.get("endpoint_registry_ref")),t,binding,recipe,helper,module,read,verify);
+        boolean normal=ContentRef.read(Json.object(l.get("normal_projection")).get("frame_ref")).present(),partial=ContentRef.read(Json.object(l.get("partial_projection")).get("frame_ref")).present();
+        return new R8NativeRetainedServicePlan(guarded(plan),guarded(helper),guarded(provider),guarded(runtime),guarded(observer),guarded(layout),guarded(installation),actualPins,module.get("guard_ref"),unit,normal,partial,callback);
     }
+
+    private static Callback callback(Map<String,Object> endpoints,Map<String,Object> bound,ContentRef binding,ContentRef recipe,ContentRef helper,Map<String,Ref> module,Function<ContentRef,Map<String,Object>> read,Consumer<Ref> verify){
+        if(endpoints.get("callbacks")==null)return null;
+        same(endpoints,"service_binding_ref",binding.wire());same(endpoints,"source_helper_ref",helper.wire());
+        var selected=Json.array(endpoints.get("callbacks"));require(selected.size()==1,"Actual installed Linux source requires its exact single registered callback");var row=Json.object(selected.get(0));
+        ContentRef registration=content(row,"actual_callback_registration_ref",verify),transport=content(row,"actual_transport_ref",verify),immutable=content(row,"immutable_plan_ref",verify),argument=content(row,"argument_layout_ref",verify),result=content(row,"result_layout_ref",verify);
+        var s=read.apply(registration);same(s,"schema","AIC.NativeRegisteredServiceSymbol/1");same(s,"state","REGISTERED");same(s,"role","ENDPOINT_ADAPTER");same(s,"selected_route_ref",recipe.wire());same(s,"service_binding_ref",binding.wire());same(s,"helper_ref",helper.wire());same(s,"symbol_id",row.get("callback_symbol_id"));same(s,"native_name",row.get("callback_symbol_name"));content(s,"actual_definition_ref",verify);content(s,"signature_ref",verify);
+        boolean selectedAdapter=false;for(Object ref:Json.array(bound.get("endpoint_registration_refs"))){ContentRef registered=ContentRef.read(ref);verify.accept(guarded(registered));var endpoint=read.apply(registered);if(registration.wire().equals(endpoint.get("actual_adapter_registration_ref")))selectedAdapter=true;}
+        require(selectedAdapter,"Actual retained callback is not a selected endpoint adapter");
+        var t=read.apply(transport);same(t,"schema","AIC.NativeServiceAdapterTransport/1");same(t,"state","REGISTERED");same(t,"private_abi","DP09-PRIVATE-CALL");same(t,"service_binding_ref",binding.wire());same(t,"source_helper_ref",helper.wire());same(t,"callable_registration_ref",registration.wire());same(t,"immutable_plan_ref",immutable.wire());same(t,"argument_layout_ref",argument.wire());same(t,"result_layout_ref",result.wire());same(t,"runtime_profile_ref",wire(module.get("runtime_profile_ref")));content(t,"guard_plan_ref",verify);
+        require(immutable.sizeBytes()==R8NativeHelperPlans.PLAN_BYTES&&"application/octet-stream".equals(immutable.mediaType()),"Actual retained callback immutable HelperPlan geometry differs");
+        String symbol=Json.text(s.get("symbol_id")),name=Json.text(s.get("native_name"));require(symbol.startsWith("native-service-callback-")&&name.startsWith("aic_d20_service_callback_"),"Actual Linux service callback symbol identity differs");
+        return new Callback(symbol,name,guarded(registration),guarded(transport),guarded(immutable),frame(argument,read),frame(result,read));
+    }
+    private static Frame frame(ContentRef ref,Function<ContentRef,Map<String,Object>> read){var doc=read.apply(ref);same(doc,"schema","AIC.ValueFrameLayout/1");require(doc.get("private_completion_packet")==null,"Actual Linux callback frame contains unrelated private-completion envelope");return new Frame(guarded(ref),R8Budget.unsigned(doc.get("total_bytes")),R8Budget.unsigned(doc.get("alignment_bytes")),R8Budget.unsigned(doc.get("init_bitmap_bytes")));}
 
     private static void verifyRoute(Map<String,Object> route,ContentRef ref,Map<String,Object> plan,Map<String,Object> binding,Map<String,Object> op,String service,R8Product.Target target,Consumer<Ref> verify){
         same(route,"kind","StandardServiceRouteDescriptor");same(route,"version","1");same(route,"service_id",service);same(route,"target",target.id);same(route,"entry_opcode",op.get("op_id"));

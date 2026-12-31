@@ -17,9 +17,10 @@ final class R8NativeConsumerCaller {
     }
     private record Export(R8NativeLinkBindings.ObjectEvidence owner,R8NativeSectionProducer.ExportBinding binding,
                           R8ObjectWriter.SymbolInput symbol,ContentRef physical,Map<String,Object> placement){ }
-    private record RegisterValue(String name,String bank,int width,BigInteger bits){ }
-    private record StackValue(long offset,int bytes,BigInteger bits){ }
-    private record Arguments(List<RegisterValue> registers,List<StackValue> stack,boolean hasFp,List<Map<String,Object>> evidence){ }
+    private record RegisterValue(String name,String bank,int width,BigInteger bits,String pointerSlot){ }
+    private record StackValue(long offset,int bytes,BigInteger bits,String pointerSlot){ }
+    private record CopyValue(String parameter,String slot,int bytes,long alignment,BigInteger bits,boolean returned,ContentRef layout){ }
+    private record Arguments(List<RegisterValue> registers,List<StackValue> stack,List<CopyValue> copies,boolean hasFp,List<Map<String,Object>> evidence){ }
     private static final BigInteger MASK64=BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
     private final R8EvidenceStore store;private final R8Budget.Profile budget;private final R8SymbolJson.Checkpoint check;
     private final Target target;private final Map<String,Object> profile;private final String prefix;private int next;
@@ -78,17 +79,18 @@ final class R8NativeConsumerCaller {
     private Built build(ContentRef original,List<R8NativeObjectPipeline.Written> originalObjects,R8TypedCore.Function function,String exportId,
                         R8RequestOracle.Input input,List<R8LogicalValue.Value> values,String dependencyId,String dependencyVersion,ContentRef dependencyLock){
         Export export=select(originalObjects,function,exportId);Map<String,Object> placement=export.placement();
-        require("ForeignNativePlacement/2".equals(placement.get("kind"))&&target.id.equals(placement.get("target"))&&!Boolean.TRUE.equals(placement.get("variadic"))
-                &&placement.get("hidden_return")==null&&Json.array(placement.get("copies")).isEmpty(),"Actual variadic or indirect-custody caller provider unavailable");
+        require("ForeignNativePlacement/2".equals(placement.get("kind"))&&target.id.equals(placement.get("target"))&&!Boolean.TRUE.equals(placement.get("variadic")),"Actual independent variadic caller requires explicit promoted argument population");
         require(function.signature().parameters().size()==values.size()&&values.size()==input.arguments().size(),"Actual caller input argument population differs from the public signature");
         byte[] signature=Json.canonicalBytes(R8ForeignBinding.wire(function.signature().syntax()),budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check);
         require(input.signature().sha256().equals(Archive.sha256(signature)),"Fixed typed input signature differs from original export declaration");
-        Arguments arguments=arguments(placement,function,input,values);source=evidence("caller-source",Json.obj("kind","ACTUAL_NATIVE_CONSUMER_SOURCE","state","COMPILE_PLAN","identity",store.identity().wire(),
+        var context=originalObjects.stream().filter(o->o.actual()==export.owner()).findFirst().orElseThrow().encoded().lower().context();
+        Arguments arguments=arguments(placement,context.accepted().graph(),function,input,values);source=evidence("caller-source",Json.obj("kind","ACTUAL_NATIVE_CONSUMER_SOURCE","state","COMPILE_PLAN","identity",store.identity().wire(),
                 "original_artifact_ref",original.wire(),"actual_original_object_ref",export.owner().emitted().objectRef().wire(),"actual_export_ref",export.binding().proof().wire(),"native_export_name",export.binding().nativeName(),
                 "physical_signature_ref",export.physical().wire(),"fixed_input_id",input.inputId(),"entry_id",input.entryId(),"signature_ref",input.signature().wire(),"actual_argument_sources",arguments.evidence(),"dependency_lock_ref",dependencyLock.wire(),"dependency_id",dependencyId));
-        var context=originalObjects.stream().filter(o->o.actual()==export.owner()).findFirst().orElseThrow().encoded().lower().context();
         var installation=context.actualPlatform().compilerInstallation();Map<String,Object> stack=store.readJson(installation.stack().installedTargetRuntime());
-        List<R8AbiFramePlan.SlotDemand> slots=arguments.hasFp()?List.of(new R8AbiFramePlan.SlotDemand("consumer-abi-carrier",R8AbiFramePlan.SlotKind.LOCAL,16,16,null,source.artifactId())):List.of();
+        List<R8AbiFramePlan.SlotDemand> slots=new ArrayList<>();
+        if(arguments.hasFp())slots.add(new R8AbiFramePlan.SlotDemand("consumer-abi-carrier",R8AbiFramePlan.SlotKind.LOCAL,16,16,null,source.artifactId()));
+        for(CopyValue copy:arguments.copies())slots.add(new R8AbiFramePlan.SlotDemand(copy.slot(),copy.returned()?R8AbiFramePlan.SlotKind.SRET:R8AbiFramePlan.SlotKind.NATIVE_COPY,copy.bytes(),copy.alignment(),null,source.artifactId()));
         long outgoing=R8Budget.unsigned(placement.get("stack_bytes")),alignment=R8Budget.unsigned(placement.get("stack_alignment"));
         physicalFrame=R8AbiFramePlan.plan(new R8AbiFramePlan.Request(target,Json.text(profile.get("sha256")),main,export.physical().sha256(),source.artifactId(),main+"-begin",main+"-end",List.of(main+"-epilogue"),
                 new R8AbiFramePlan.EntryAlignment(R8Budget.unsigned(stack.get("entry_modulus")),R8Budget.unsigned(stack.get("entry_residue")),installation.stack().installedTargetRuntime().artifactId()),slots,List.of(),true,false,false,outgoing,alignment,
@@ -124,7 +126,7 @@ final class R8NativeConsumerCaller {
         ContentRef object=store.putBytes(prefix+"-caller-object","application/octet-stream",written.bytes());byte[] actual=store.readVerified(object);
         Map<String,Object> observation=R8ObjectWriter.read(target,actual,budget.cap("artifact_bytes"),check);require(Arrays.equals(Json.canonicalBytes(written.expectedObservation(),budget.cap("per_file_bytes")),Json.canonicalBytes(observation,budget.cap("per_file_bytes"))),"Independent native consumer object readback differs");
         ContentRef machineRef=evidence("caller-machine",Json.obj("kind","ACTUAL_NATIVE_CONSUMER_MACHINE","source_ref",source.wire(),"frame_ref",frameRef.wire(),"instructions",body.stream().map(Instruction::wire).toList(),"relocation_intents",relocations.stream().map(R8ObjectModel.Relocation::intent).toList(),"machine_bytes_sha256",Archive.sha256(bytes),"before_call_offset",Long.toString(beforeAddress),"after_call_offset",Long.toString(afterAddress)));
-        ContentRef abiPlan=evidence("caller-abi",Json.obj("kind","ACTUAL_NATIVE_CONSUMER_WITNESS_PLAN","target_id",target.id,"abi",R8Product.current().target(target).abi(),"signature_ref",input.signature().wire(),"result_type_id",function.signature().resultType()==null?"void":function.signature().resultType().id(),"required_checks",List.of("ARGUMENT_CLASS","RETURN_CLASS","LAYOUT","STACK_ALIGNMENT","NONVOLATILE_GP","NONVOLATILE_FP_CONTROL","CALL_CONVENTION"),"actual_caller_source_ref",source.wire(),"actual_caller_machine_ref",machineRef.wire(),"actual_caller_object_ref",object.wire(),"before_call_symbol",nativeName("aic_consumer_before_call"),"after_call_symbol",nativeName("aic_consumer_after_call"),"actual_argument_registers",arguments.registers().stream().map(a->Json.obj("register_id",a.name(),"bank",a.bank(),"width_bits",Integer.toString(a.width()),"bits_hex",a.bits().toString(16))).toList(),"actual_argument_stack",arguments.stack().stream().map(a->Json.obj("offset",Long.toString(a.offset()),"size",Integer.toString(a.bytes()),"bits_hex",a.bits().toString(16))).toList(),"actual_return_placement",placement.get("returns")));
+        ContentRef abiPlan=evidence("caller-abi",Json.obj("kind","ACTUAL_NATIVE_CONSUMER_WITNESS_PLAN","target_id",target.id,"abi",R8Product.current().target(target).abi(),"signature_ref",input.signature().wire(),"result_type_id",function.signature().resultType()==null?"void":function.signature().resultType().id(),"required_checks",List.of("ARGUMENT_CLASS","RETURN_CLASS","LAYOUT","STACK_ALIGNMENT","NONVOLATILE_GP","NONVOLATILE_FP_CONTROL","CALL_CONVENTION"),"actual_caller_source_ref",source.wire(),"actual_caller_machine_ref",machineRef.wire(),"actual_caller_object_ref",object.wire(),"before_call_symbol",nativeName("aic_consumer_before_call"),"after_call_symbol",nativeName("aic_consumer_after_call"),"actual_argument_registers",arguments.registers().stream().map(a->carrierEvidence(Json.obj("register_id",a.name(),"bank",a.bank(),"width_bits",Integer.toString(a.width())),a.bits(),a.pointerSlot())).toList(),"actual_argument_stack",arguments.stack().stream().map(a->carrierEvidence(Json.obj("offset",Long.toString(a.offset()),"size",Integer.toString(a.bytes())),a.bits(),a.pointerSlot())).toList(),"actual_return_placement",placement.get("returns"),"actual_hidden_return_placement",placement.get("hidden_return"),"actual_copy_regions",arguments.copies().stream().map(c->Json.obj("parameter_id",c.parameter(),"offset",Long.toString(physicalFrame.slot(c.slot()).offset()),"size",Integer.toString(c.bytes()),"alignment",Long.toString(c.alignment()),"return_buffer",c.returned(),"native_layout_ref",c.layout().wire(),"initial_bits_hex",c.bits().toString(16))).toList()));
         Map<String,R8StaticLinker.Linkage> linkage=new LinkedHashMap<>();for(var symbol:symbols)if(!symbol.binding().equals("LOCAL"))linkage.put(symbol.id(),new R8StaticLinker.Linkage(symbol.id().equals(callee)?dependencyVersion:"1",installation.abi().sha256(),symbol.id().equals(callee)?input.signature().sha256():export.physical().sha256(),symbol.id().equals(callee),false,symbol.id().equals(callee)?dependencyId:null));
         ContentRef format=retainFormat(object,actual,written,observation,machineRef,frameRef,installation.abiProfile(),
                 Json.object(store.readJson(export.owner().emitted().formatRef()).get("format_profile")),dependencyLock,input.signature());
@@ -166,30 +168,106 @@ final class R8NativeConsumerCaller {
     private static List<Map<String,Object>> indices(Map<String,Integer> values){return values.entrySet().stream().map(e->Json.obj("id",e.getKey(),"index",Integer.toString(e.getValue()))).toList();}
     private static Map<String,Object> range(R8ObjectModel.Range value){return value==null?R8EvidenceStore.na("No object virtual placement"):Json.obj("state","KNOWN","range",value.wire());}
 
-    private Arguments arguments(Map<String,Object> placement,R8TypedCore.Function function,R8RequestOracle.Input input,List<R8LogicalValue.Value> values){
+    private Arguments arguments(Map<String,Object> placement,R8TypedCore.Graph graph,R8TypedCore.Function function,R8RequestOracle.Input input,List<R8LogicalValue.Value> values){
         List<Object> placed=Json.array(placement.get("arguments"));require(placed.size()==values.size(),"Actual physical caller argument count differs");
-        Map<String,RegisterValue> registers=new LinkedHashMap<>();List<StackValue> stack=new ArrayList<>();List<Map<String,Object>> evidence=new ArrayList<>();
+        Map<String,RegisterValue> registers=new LinkedHashMap<>();List<StackValue> stack=new ArrayList<>();List<Map<String,Object>> evidence=new ArrayList<>();List<CopyValue> copies=new ArrayList<>();
+        Map<String,Map<String,Object>> copyPlans=new LinkedHashMap<>();for(Object raw:Json.array(placement.get("copies"))){Map<String,Object> copy=Json.object(raw);require(copyPlans.putIfAbsent(Json.text(copy.get("parameter_id")),copy)==null,"Duplicate actual ABI copy plan");}
+        if(placement.get("hidden_return")!=null){
+            Map<String,Object> hidden=Json.object(placement.get("hidden_return"));String parameter=Json.text(hidden.get("param_id"));ContentRef layout=ContentRef.read(hidden.get("native_layout_ref"));
+            require(function.signature().resultType()!=null&&function.signature().resultType().id().equals(hidden.get("type_id")),"Actual hidden return type differs");
+            CopyValue copy=copyValue(parameter,copyPlans.remove(parameter),layout,BigInteger.ZERO,true,copies.size());copies.add(copy);
+            pointerCarrier(hidden,copy.slot(),registers,stack,placement);
+        }
         for(int i=0;i<values.size();i++){
             check.check();var parameter=function.signature().parameters().get(i);Map<String,Object> slot=Json.object(placed.get(i)),declared=input.arguments().get(i);var value=values.get(i);
-            require(parameter.id().equals(slot.get("parameter_id"))&&parameter.id().equals(declared.get("parameter_id"))&&parameter.type()==value.type()&&parameter.type().id().equals(slot.get("type_id"))&&!Boolean.TRUE.equals(slot.get("indirect")),"Actual caller parameter identity or custody differs");
-            ContentRef layout=ContentRef.read(slot.get("layout_ref"));Map<String,Object> nativeLayout=store.readJson(layout);BigInteger bits=scalarBits(value,nativeLayout);
+            require(parameter.id().equals(slot.get("parameter_id"))&&parameter.id().equals(declared.get("parameter_id"))&&parameter.type()==value.type()&&parameter.type().id().equals(slot.get("type_id")),"Actual caller parameter identity differs");
+            ContentRef layout=ContentRef.read(slot.get("layout_ref"));Map<String,Object> nativeLayout=store.readJson(layout);BigInteger bits=nativeBits(graph,value,nativeLayout);
             evidence.add(Json.obj("parameter_id",parameter.id(),"actual_value_ref",declared.get("typed_value_ref"),"native_layout_ref",layout.wire(),"native_bits_hex",bits.toString(16)));
-            for(Object raw:Json.array(slot.get("pieces"))){Map<String,Object> piece=Json.object(raw),location=Json.object(piece.get("location"));int width=number(piece.get("bit_width")).intValueExact(),offset=number(piece.get("byte_offset")).intValueExact()*8+number(piece.get("bit_offset")).intValueExact();require(width>0&&width<=128&&offset>=0&&offset+width<=number(Json.object(nativeLayout.get("native")).get("size")).intValueExact()*8,"Exact native argument piece escapes typed layout");BigInteger field=bits.shiftRight(offset).and(mask(width));int extWidth=width;
-                String extension=Json.text(piece.get("extension"));switch(extension){case "NONE"->{}case "ZERO_EXTEND_32","SIGN_EXTEND_32"->extWidth=32;case "SIGN_EXTEND_32_TO_64","ZERO_EXTEND_32_SIGN_EXTEND_64","NAN_BOX_F32"->extWidth=64;default->throw new AicException("E_ABI_MISMATCH","Actual argument extension unavailable");}
+            if(Boolean.TRUE.equals(slot.get("indirect"))){
+                CopyValue copy=copyValue(parameter.id(),copyPlans.remove(parameter.id()),layout,bits,false,copies.size());copies.add(copy);
+                List<Object> pieces=Json.array(slot.get("pieces"));require(pieces.size()==1,"Actual indirect argument must have one pointer carrier");pointerCarrier(Json.object(pieces.get(0)),copy.slot(),registers,stack,placement);continue;
+            }
+            require(!copyPlans.containsKey(parameter.id()),"Unexpected native copy for direct argument");
+            int imageWidth=Math.multiplyExact(nativeBytes(Json.object(nativeLayout.get("native"))),8);
+            for(Object raw:Json.array(slot.get("pieces"))){Map<String,Object> piece=Json.object(raw),location=Json.object(piece.get("location"));int width=number(piece.get("bit_width")).intValueExact(),offset=Math.addExact(Math.multiplyExact(number(piece.get("byte_offset")).intValueExact(),8),number(piece.get("bit_offset")).intValueExact());require(width>0&&offset>=0&&offset<=imageWidth-width,"Exact native argument piece escapes typed layout");BigInteger field=bits.shiftRight(offset).and(mask(width));int extWidth=width;
+                String extension=Json.text(piece.get("extension"));switch(extension){case "NONE"->{}case "ZERO_EXTEND_32","SIGN_EXTEND_32"->extWidth=Math.max(width,32);case "SIGN_EXTEND_32_TO_64","ZERO_EXTEND_32_SIGN_EXTEND_64","NAN_BOX_F32"->extWidth=Math.max(width,64);default->throw new AicException("E_ABI_MISMATCH","Actual argument extension unavailable");}
                 if(extension.equals("NAN_BOX_F32")||extension.startsWith("SIGN_EXTEND")&&field.testBit(width-1)||extension.equals("ZERO_EXTEND_32_SIGN_EXTEND_64")&&width==32&&field.testBit(31))field=field.or(mask(extWidth).xor(mask(width)));
-                if("REGISTER".equals(location.get("kind"))){String name=Json.text(location.get("register_id")),bank=Json.text(location.get("bank"));int low=number(location.get("bit_low")).intValueExact();int carrier=bank.equals("GP")||target==Target.T_LR?64:128;require(low>=0&&low+extWidth<=carrier,"Actual ABI register piece escapes carrier");RegisterValue prior=registers.get(name);require(prior==null||prior.bank().equals(bank),"Conflicting ABI register carrier banks");BigInteger merged=(prior==null?BigInteger.ZERO:prior.bits()).or(field.shiftLeft(low));registers.put(name,new RegisterValue(name,bank,carrier,merged));}
-                else if("STACK".equals(location.get("kind"))){long at=R8Budget.unsigned(location.get("offset_bytes"));int size=number(location.get("size_bytes")).intValueExact();require(size>0&&size<=16&&at<=R8Budget.unsigned(placement.get("stack_bytes"))-size,"Actual stack argument exceeds caller frame");stack.add(new StackValue(at,size,field));}
+                if("REGISTER".equals(location.get("kind"))){String name=Json.text(location.get("register_id")),bank=Json.text(location.get("bank"));int low=number(location.get("bit_low")).intValueExact();int carrier=bank.equals("GP")||target==Target.T_LR?64:128;require(low>=0&&low+extWidth<=carrier,"Actual ABI register piece escapes carrier");RegisterValue prior=registers.get(name);require(prior==null||prior.bank().equals(bank)&&prior.pointerSlot()==null,"Conflicting ABI register carrier banks");BigInteger merged=(prior==null?BigInteger.ZERO:prior.bits()).or(field.shiftLeft(low));registers.put(name,new RegisterValue(name,bank,carrier,merged,null));}
+                else if("STACK".equals(location.get("kind"))){long at=R8Budget.unsigned(location.get("offset_bytes"));int size=number(location.get("size_bytes")).intValueExact();require(size>0&&extWidth<=Math.multiplyExact(size,8)&&at<=R8Budget.unsigned(placement.get("stack_bytes"))-size,"Actual stack argument exceeds caller frame");stack.add(new StackValue(at,size,field,null));}
                 else throw new AicException("E_ABI_MISMATCH","Actual fixed caller ABI carrier unavailable");
             }
         }
-        return new Arguments(List.copyOf(registers.values()),List.copyOf(stack),registers.values().stream().anyMatch(r->!r.bank().equals("GP")),List.copyOf(evidence));
+        require(copyPlans.isEmpty(),"Actual ABI copy plan has no caller value or return buffer");
+        return new Arguments(List.copyOf(registers.values()),List.copyOf(stack),List.copyOf(copies),registers.values().stream().anyMatch(r->!r.bank().equals("GP")),List.copyOf(evidence));
     }
 
-    private static BigInteger scalarBits(R8LogicalValue.Value value,Map<String,Object> layout){
-        require("NativeAbiLayout".equals(layout.get("kind"))&&value.type().id().equals(layout.get("logical_type_id"))&&value instanceof R8LogicalValue.Numeric,"Actual composite/managed native consumer conversion requires typed layout producer");
-        var numeric=(R8LogicalValue.Numeric)value;require(numeric.value() instanceof R8NumericValue.Scalar,"Actual vector native consumer conversion unavailable");var scalar=(R8NumericValue.Scalar)numeric.value();
-        Map<String,Object> nativeType=Json.object(layout.get("native")),conversion=Json.object(layout.get("conversion"));int width=number(nativeType.get("bits")).intValueExact();String method=Json.text(conversion.get("conversion"));
-        require(width>0&&width<=128&&Json.array(conversion.get("children")).isEmpty(),"Actual scalar native conversion extent differs");
+    private CopyValue copyValue(String parameter,Map<String,Object> copy,ContentRef layout,BigInteger bits,boolean returned,int index){
+        require(copy!=null&&parameter.equals(copy.get("parameter_id"))&&Boolean.valueOf(returned).equals(copy.get("return_buffer")),"Actual ABI copy role differs");
+        int extent=number(copy.get("extent")).intValueExact();long alignment=R8Budget.unsigned(copy.get("alignment"));
+        require(extent>0&&extent==nativeBytes(Json.object(store.readJson(layout).get("native")))&&alignment>0&&(alignment&(alignment-1))==0&&bits.signum()>=0&&bits.bitLength()<=Math.multiplyExact(extent,8),"Actual ABI copy extent or value differs");
+        return new CopyValue(parameter,"consumer-native-copy-"+index,extent,alignment,bits,returned,layout);
+    }
+    private void pointerCarrier(Map<String,Object> piece,String slot,Map<String,RegisterValue> registers,List<StackValue> stack,Map<String,Object> placement){
+        Map<String,Object> location=Json.object(piece.get("location"));
+        require(Set.of("INDIRECT","HIDDEN_RETURN").contains(piece.get("abi_class"))&&number(piece.get("byte_offset")).signum()==0&&number(piece.get("bit_offset")).signum()==0&&number(piece.get("bit_width")).intValueExact()==64&&"NONE".equals(piece.get("extension")),"Actual ABI pointer carrier differs");
+        if("REGISTER".equals(location.get("kind"))){String name=Json.text(location.get("register_id"));require("GP".equals(location.get("bank"))&&number(location.get("bit_low")).signum()==0&&number(location.get("width_bits")).intValueExact()==64&&registers.putIfAbsent(name,new RegisterValue(name,"GP",64,BigInteger.ZERO,slot))==null,"Actual ABI pointer register conflicts");}
+        else if("STACK".equals(location.get("kind"))){long at=R8Budget.unsigned(location.get("offset_bytes"));int size=number(location.get("size_bytes")).intValueExact();require(size==8&&at<=R8Budget.unsigned(placement.get("stack_bytes"))-8,"Actual indirect pointer stack extent differs");stack.add(new StackValue(at,size,BigInteger.ZERO,slot));}
+        else throw new AicException("E_ABI_MISMATCH","Actual indirect pointer location unavailable");
+    }
+    private Map<String,Object> carrierEvidence(Map<String,Object> row,BigInteger bits,String pointerSlot){Map<String,Object> actual=new LinkedHashMap<>(row);if(pointerSlot==null)actual.put("bits_hex",bits.toString(16));else actual.put("call_sp_relative_pointer",Long.toString(physicalFrame.slot(pointerSlot).offset()));return actual;}
+
+    private int nativeBytes(Map<String,Object> nativeType){long bytes=R8Budget.unsigned(nativeType.get("size"));require(bytes<=Math.min(budget.cap("native_memory"),budget.cap("per_file_bytes"))&&bytes<=Integer.MAX_VALUE/8,"Actual native consumer value extent exceeds bounded image");require("LE".equals(nativeType.get("endian")),"Actual native consumer byte order differs");return Math.toIntExact(bytes);}
+    private BigInteger nativeBits(R8TypedCore.Graph graph,R8LogicalValue.Value value,Map<String,Object> layout){
+        require("NativeAbiLayout".equals(layout.get("kind"))&&value.type().id().equals(layout.get("logical_type_id")),"Actual logical to native consumer layout differs");
+        Map<String,Object> nativeType=Json.object(layout.get("native"));byte[] image=new byte[nativeBytes(nativeType)];
+        writeValue(graph,value,nativeType,Json.object(layout.get("conversion")),0,image,new BitSet());
+        byte[] bigEndian=new byte[image.length];for(int i=0;i<image.length;i++)bigEndian[image.length-1-i]=image[i];return new BigInteger(1,bigEndian);
+    }
+    private record NativeSelection(Map<String,Object> type,int bitOffset,Integer width){}
+    private NativeSelection selectNative(Map<String,Object> root,List<Object> path,int base){
+        Map<String,Object> current=root;int offset=base;Integer width=null;
+        for(Object raw:path){String step=Json.text(raw);require(width==null,"Native consumer path traverses a bitfield");String kind=Json.text(current.get("kind"));
+            if(Set.of("STRUCT","UNION").contains(kind)){
+                List<Map<String,Object>> fields=Json.array(current.get("members")).stream().map(Json::object).filter(field->step.equals(field.get("id"))).toList();require(fields.size()==1,"Actual native consumer member identity differs");Map<String,Object> field=fields.get(0);
+                offset=Math.addExact(offset,Math.multiplyExact(number(field.get("offset")).intValueExact(),8));if(field.get("bit_low")!=null){offset=Math.addExact(offset,number(field.get("bit_low")).intValueExact());width=number(field.get("bit_width")).intValueExact();}current=Json.object(field.get("type"));
+            }else if(Set.of("ARRAY","VECTOR").contains(kind)){
+                int index=Integer.parseInt(step);require(step.equals(Integer.toString(index))&&index>=0&&BigInteger.valueOf(index).compareTo(number(current.get("count")))<0,"Actual native consumer element index differs");current=Json.object(current.get("element"));offset=Math.addExact(offset,Math.multiplyExact(index,strideBits(current)));
+            }else throw new AicException("E_ABI_MISMATCH","Actual native consumer path traverses a scalar");
+        }
+        return new NativeSelection(current,offset,width);
+    }
+    private int strideBits(Map<String,Object> type){long size=nativeBytes(type),alignment=R8Budget.unsigned(type.get("alignment"));require(alignment>0&&(alignment&(alignment-1))==0,"Actual native consumer alignment differs");return Math.toIntExact(Math.multiplyExact(Math.multiplyExact(Math.floorDiv(Math.addExact(size,alignment-1),alignment),alignment),8));}
+    private void writeValue(R8TypedCore.Graph graph,R8LogicalValue.Value value,Map<String,Object> nativeRoot,Map<String,Object> conversion,int base,byte[] image,BitSet written){
+        check.check();require(value.type().id().equals(conversion.get("logical_type_id")),"Actual native conversion logical identity differs");NativeSelection selected=selectNative(nativeRoot,Json.array(conversion.get("native_path")),base);
+        Map<String,Object> nativeType=selected.type();String method=Json.text(conversion.get("conversion"));Map<String,Map<String,Object>> children=new LinkedHashMap<>();for(Object raw:Json.array(conversion.get("children"))){Map<String,Object> child=Json.object(raw);require(children.putIfAbsent(Json.text(child.get("logical_id")),Json.object(child.get("mapped")))==null,"Duplicate native conversion child");}
+        if(value instanceof R8LogicalValue.Numeric numeric&&numeric.value() instanceof R8NumericValue.Scalar scalar){
+            int width=selected.width()==null?number(nativeType.get("bits")).intValueExact():selected.width();require(width>0&&width<=128&&children.isEmpty(),"Actual native scalar or bitfield extent differs");writeBits(image,written,selected.bitOffset(),width,scalarBits(scalar,nativeType,width,method));return;
+        }
+        if(value instanceof R8LogicalValue.Numeric numeric&&numeric.value() instanceof R8NumericValue.Vector vector){
+            var lane=graph.type(value.type().elementTypeId());List<R8LogicalValue.Value> lanes=vector.lanes().stream().map(v->(R8LogicalValue.Value)new R8LogicalValue.Numeric(lane,v)).toList();writeRepeated(graph,lanes,nativeType,children,method,selected.bitOffset(),image,written);return;
+        }
+        if(value instanceof R8LogicalValue.Sequence sequence){
+            if(value.type().kind()==R8TypedCore.TypeKind.ARRAY){writeRepeated(graph,sequence.values(),nativeType,children,method,selected.bitOffset(),image,written);return;}
+            require(method.equals("RECORD")&&children.size()==sequence.values().size(),"Actual native aggregate mapping differs");for(int i=0;i<sequence.values().size();i++)writeValue(graph,sequence.values().get(i),nativeType,requiredChild(children,value.type().components().get(i).id()),selected.bitOffset(),image,written);return;
+        }
+        if(value instanceof R8LogicalValue.Union union){require(method.equals("UNION")&&conversion.get("boundary_contract")!=null,"Actual native union active-member contract unavailable");store.verifyPresent(ContentRef.read(conversion.get("boundary_contract")));writeValue(graph,union.payload(),nativeType,requiredChild(children,union.member()),selected.bitOffset(),image,written);return;}
+        if(value instanceof R8LogicalValue.Variant variant){
+            require(method.equals("VARIANT")&&conversion.get("boundary_contract")!=null,"Actual native variant active-case contract unavailable");store.verifyPresent(ContentRef.read(conversion.get("boundary_contract")));
+            var tag=graph.type(value.type().field("tag_type"));var tagType=R8NumericValue.ScalarType.of(tag.id());var tagValue=new R8LogicalValue.Numeric(tag,R8NumericValue.Scalar.fromInteger(tagType,variant.tag()));
+            writeValue(graph,tagValue,nativeType,requiredChild(children,"tag"),selected.bitOffset(),image,written);if(variant.payload()!=null)writeValue(graph,variant.payload(),nativeType,requiredChild(children,R8LogicalValue.alternative(value.type(),variant.tag()).id()),selected.bitOffset(),image,written);return;
+        }
+        throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual protected consumer pointer, descriptor or external carrier authority unavailable");
+    }
+    private void writeRepeated(R8TypedCore.Graph graph,List<R8LogicalValue.Value> elements,Map<String,Object> nativeType,Map<String,Map<String,Object>> children,String method,int offset,byte[] image,BitSet written){
+        require("REPEAT".equals(method),"Actual native repeated conversion differs");String kind=Json.text(nativeType.get("kind"));
+        if(Set.of("ARRAY","VECTOR").contains(kind)){
+            require(number(nativeType.get("count")).intValueExact()==elements.size()&&children.keySet().equals(Set.of("$element")),"Actual native repeated population differs");Map<String,Object> element=Json.object(nativeType.get("element"));int stride=strideBits(element);
+            for(int i=0;i<elements.size();i++)writeValue(graph,elements.get(i),element,requiredChild(children,"$element"),Math.addExact(offset,Math.multiplyExact(i,stride)),image,written);
+        }else{require("STRUCT".equals(kind)&&children.size()==elements.size(),"Actual native record carrier population differs");for(int i=0;i<elements.size();i++)writeValue(graph,elements.get(i),nativeType,requiredChild(children,Integer.toString(i)),offset,image,written);}
+    }
+    private static Map<String,Object> requiredChild(Map<String,Map<String,Object>> children,String key){Map<String,Object> child=children.get(key);require(child!=null,"Actual native logical component mapping absent: "+key);return child;}
+    private static void writeBits(byte[] image,BitSet occupied,int offset,int width,BigInteger bits){int end=Math.addExact(offset,width);require(offset>=0&&width>0&&end<=Math.multiplyExact(image.length,8)&&bits.signum()>=0&&bits.bitLength()<=width,"Native consumer image bit extent differs");int overlap=occupied.nextSetBit(offset);require(overlap<0||overlap>=end,"Actual active native components overlap");occupied.set(offset,end);for(int i=0;i<width;i++)if(bits.testBit(i))image[(offset+i)/8]|=(byte)(1<<((offset+i)%8));}
+    private static BigInteger scalarBits(R8NumericValue.Scalar scalar,Map<String,Object> nativeType,int width,String method){
         return switch(method){
             case "EXACT_BITS","FLOAT_BITS"->{require(width==scalar.type().width(),"Actual scalar native bit conversion width differs");yield scalar.bits();}
             case "BOOL_01"->{require(scalar.type().kind()==R8NumericValue.Kind.BOOL,"Actual bool conversion type differs");yield scalar.bits();}
@@ -201,16 +279,42 @@ final class R8NativeConsumerCaller {
     private void word(String macro,Map<String,Operand> operands){body.addAll(R8MirForms.expand(target,macro,operands,this::id,List.of(source.artifactId()),List.of()));}
     private Instruction direct(String form,Map<String,Operand> operands){Instruction i=R8MirForms.direct(target,form,operands,id(),List.of(source.artifactId()),List.of());body.add(i);return i;}
     private void literal(Reg register,BigInteger bits){word("LITERAL",Map.of("d",register,"value",new Imm(bits.and(MASK64),64,"BIT_PATTERN")));}
-    private Mem stackAt(long offset,int width){return new Mem(sp().register(),null,1,BigInteger.valueOf(offset),width,width/8,"STACK","BASE_ONLY");}
+    private void stackAddress(Reg destination,long offset){
+        require(offset>=0,"Actual caller stack-relative address differs");
+        if(x86()){direct("lea/64",Map.of("dest",destination,"addr",new Mem(sp().register(),null,1,BigInteger.valueOf(offset),64,1,"STACK",offset==0?"BASE_ONLY":"DISPLACEMENT")));return;}
+        if(target==Target.T_LR){literal(destination,BigInteger.valueOf(offset));word("ADD",Map.of("d",destination,"a",sp(),"b",destination));return;}
+        Reg from=sp();long remaining=offset;
+        do{long amount=remaining>=4096?Math.min(4095,remaining/4096)*4096:remaining;boolean pages=amount>=4096;
+            direct("add.imm",Map.of("sf",new Imm(BigInteger.ONE,1,"UNSIGNED"),"sh",new Imm(pages?BigInteger.ONE:BigInteger.ZERO,1,"UNSIGNED"),"imm12",new Imm(BigInteger.valueOf(pages?amount/4096:amount),12,"UNSIGNED"),"rn",from,"rd",destination));remaining-=amount;from=destination;
+        }while(remaining>0);
+    }
+    private Mem stackAt(long offset,int width){
+        Reg base=sp();long displacement=offset;
+        boolean canOffset=x86()?offset<=Integer.MAX_VALUE:target==Target.T_LR?offset<=2047:offset%(width/8)==0&&offset/(width/8)<=4095;
+        if(!canOffset){base=gp(x86()?"r10":target==Target.T_LR?"x6":"x17");stackAddress(base,offset);displacement=0;}
+        return new Mem(base.register(),null,1,BigInteger.valueOf(displacement),width,width/8,"STACK",displacement==0?"BASE_ONLY":"DISPLACEMENT");
+    }
+    private void emitStackValue(long offset,int bytes,BigInteger bits){
+        Reg tmp=temporary();byte[] encoded=bits.toByteArray();
+        for(int i=0;i<bytes;){
+            check.check();int count=(offset+i)%8==0&&bytes-i>=8?8:1;long wordBits=0;
+            for(int j=0;j<count;j++){int index=encoded.length-1-i-j;if(index>=0)wordBits|=(long)(encoded[index]&255)<<(8*j);}
+            literal(tmp,new BigInteger(Long.toUnsignedString(wordBits)));word(count==8?"STORE_WORD":"STORE_BYTE",Map.of("address",stackAt(offset+i,count*8),"a",tmp));i+=count;
+        }
+    }
     private void emitArguments(Arguments arguments){
-        Reg temp=temporary();for(StackValue value:arguments.stack())for(int i=0;i<value.bytes();i++){literal(temp,value.bits().shiftRight(i*8).and(mask(8)));word("STORE_BYTE",Map.of("address",stackAt(value.offset()+i,8),"a",temp));}
+        Reg temp=temporary();for(CopyValue copy:arguments.copies())emitStackValue(physicalFrame.slot(copy.slot()).offset(),copy.bytes(),copy.bits());
+        for(StackValue value:arguments.stack()){
+            if(value.pointerSlot()==null)emitStackValue(value.offset(),value.bytes(),value.bits());
+            else{stackAddress(temp,physicalFrame.slot(value.pointerSlot()).offset());word("STORE_WORD",Map.of("address",stackAt(value.offset(),64),"a",temp));}
+        }
         for(RegisterValue register:arguments.registers())if(!register.bank().equals("GP")){
             long at=physicalFrame.slot("consumer-abi-carrier").offset();String name=register.name();if(target==Target.T_LR&&name.matches("fa[0-7]"))name="f"+(10+Integer.parseInt(name.substring(2)));literal(temp,register.bits());word("STORE_WORD",Map.of("address",stackAt(at,64),"a",temp));
             if(register.width()==128){literal(temp,register.bits().shiftRight(64));word("STORE_WORD",Map.of("address",stackAt(at+8,64),"a",temp));}
             Reg physical=new Reg(R8MirForms.physical(name,register.width(),x86()?"XMM":"FPR"));
             if(x86())direct("sse2.movdqu.load/128/RM",Map.of("dest",physical,"src",stackAt(at,128)));else if(target==Target.T_LR)direct("fld",Map.of("rd",physical,"address",stackAt(at,64)));else direct("ldr.q.unsignedoff",Map.of("rt",physical,"address",stackAt(at,128)));
         }
-        for(RegisterValue register:arguments.registers())if(register.bank().equals("GP")){String name=register.name();if(target==Target.T_LR&&name.matches("a[0-7]"))name="x"+(10+Integer.parseInt(name.substring(1)));literal(gp(name),register.bits());}
+        for(RegisterValue register:arguments.registers())if(register.bank().equals("GP")){String name=register.name();if(target==Target.T_LR&&name.matches("a[0-7]"))name="x"+(10+Integer.parseInt(name.substring(1)));Reg destination=gp(name);if(register.pointerSlot()==null)literal(destination,register.bits());else stackAddress(destination,physicalFrame.slot(register.pointerSlot()).offset());}
     }
 
     private void emitCall(){String kind=switch(target){case T_LX->"R_X86_64_PLT32";case T_LA->"R_AARCH64_CALL26";case T_LR->"R_RISCV_CALL_PLT";case T_WX->"IMAGE_REL_AMD64_REL32";case T_WA->"IMAGE_REL_ARM64_BRANCH26";case T_MX->"X86_64_RELOC_BRANCH";case T_MA->"ARM64_RELOC_BRANCH26";};

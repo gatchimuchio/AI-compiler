@@ -23,6 +23,26 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
     private static final LinkOption NOFOLLOW=LinkOption.NOFOLLOW_LINKS;
     private final Map<String,Entry> entries=new LinkedHashMap<>();
     private record Entry(R8ExecutionGuard.Spec spec,R8EffectBroker.Lease lease,Admission admission,Map<Path,Slot> slots,String rootIdentity){}
+    record CallbackRegion(long address,long bytes){
+        CallbackRegion{if(address<=0||bytes<=0||address>Long.MAX_VALUE-bytes)throw new IllegalArgumentException("Actual service callback region extent differs");}
+        boolean contains(long at,long length){return at>=address&&length>0&&length<=bytes&&at-address<=bytes-length;}
+    }
+    record CallbackEntry(long address,long returnAddress,long stackPointer,long context,long plan,long arguments,long result,Map<String,Object> registers){
+        CallbackEntry{registers=Map.copyOf(registers);}
+    }
+    record CallbackResult(int status,R8GuardChannel.Ref actualTerminal){
+        CallbackResult{if(status<0||status>2)throw new IllegalArgumentException("Actual private service callback status differs");Objects.requireNonNull(actualTerminal);}
+    }
+    interface CallbackAccess{
+        byte[] read(long address,int bytes)throws IOException;
+        void compareAndWrite(long address,byte[] expected,byte[] update)throws IOException;
+        String maps()throws IOException;
+    }
+    @FunctionalInterface interface CallbackHandler{CallbackResult invoke(CallbackEntry actual,CallbackAccess memory)throws IOException;}
+    record ServiceCallback(String symbol,long address,byte[] original,String mapping,List<CallbackRegion> writable,Set<String> effects,CallbackHandler handler){
+        ServiceCallback{Objects.requireNonNull(symbol);Objects.requireNonNull(mapping);Objects.requireNonNull(handler);original=original.clone();writable=List.copyOf(writable);effects=Set.copyOf(effects);}
+        @Override public byte[] original(){return original.clone();}
+    }
     private static final class Slot {
         final R8NativeProcessBrokerProvider.Output bounds;final Path path;
         String identity;long created,operations,written;
@@ -77,8 +97,10 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
         private final CompletableFuture<Void> done=new CompletableFuture<>();private final Map<String,Long> calls=new TreeMap<>();
         private volatile boolean closed,denied,complete;private volatile String reason;private long entered,returned;private Pending pending;
         private final BlockingQueue<GateRequest<?>> gateRequests=new LinkedBlockingQueue<>();private final CompletableFuture<Void> nativeResume=new CompletableFuture<>();private volatile boolean nativeReleased;private volatile Map<String,Object> exitObservation;
-        private Map<String,Object> loaderBarrier;private long lastStartupSample;private int publishedLoaderAnchors;
+        private Map<String,Object> loaderBarrier;private long lastStartupSample;private int publishedLoaderAnchors;private boolean callbackInstallationsObserved;
         private final List<Map<String,Object>> loaderSamples=new ArrayList<>();
+        private final Map<Long,ServiceCallback> serviceCallbacks=new LinkedHashMap<>();
+        private final List<R8GuardChannel.Ref> callbackObservations=new ArrayList<>();
         private record GateRequest<T>(Callable<T> action,CompletableFuture<T> result){void perform(){try{result.complete(action.call());}catch(Exception|LinkageError failure){result.completeExceptionally(failure);}}}
         private record Pending(String kind,Slot slot,long maximum,boolean existing,long beforeExtent,long expectedExtent){}
         Meter(Entry entry,Domain domain,int pid,int caller,String generation)throws IOException{
@@ -219,7 +241,67 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                 need(Arrays.equals(immutable,data)&&maps.equals(text(proc.resolve("maps"))),"Actual sealed read-only loader anchor publication differs");publishedLoaderAnchors++;return data;
             });
         }
-        void releaseNative()throws IOException{gateCall(()->{need(loaderBarrier!=null&&publishedLoaderAnchors>0,"Actual native loader startup publication missing");startupSample(true);nativeReleased=true;return null;});await(nativeResume,deadline);}
+        /** Install only callbacks whose actual linked symbol and provider-owned backing have been resolved while held. */
+        Map<String,Object> installServiceCallbacks(List<ServiceCallback> selected)throws IOException{
+            List<ServiceCallback> callbacks=List.copyOf(selected);
+            return gateCall(()->{
+                live();need(loaderBarrier!=null&&!callbackInstallationsObserved&&serviceCallbacks.isEmpty(),"Actual service callback installation is outside the held linked-image boundary");
+                String maps=text(proc.resolve("maps"));Set<String> names=new HashSet<>(),effects=new HashSet<>();Set<Long> addresses=new HashSet<>();
+                for(ServiceCallback callback:callbacks){
+                    need(callback.symbol().matches("aic_d20_service_callback_[0-9a-f]{64}")&&names.add(callback.symbol())&&addresses.add(callback.address())&&callback.original().length==(x64?1:4)&&executableMappingContains(callback.mapping(),callback.address(),callback.original().length)&&maps.lines().anyMatch(callback.mapping()::equals)&&Arrays.equals(callback.original(),R8LinuxSyscallTrace.read(pid,callback.address(),callback.original().length))&&!callback.writable().isEmpty(),"Actual linked service callback symbol or code differs");
+                    for(CallbackRegion region:callback.writable())requireServiceMapping(region.address(),region.bytes(),maps);
+                    effects.addAll(callback.effects());
+                }
+                need(effects.equals(entry.spec().allowedEffects()),"Actual installed callback effect population differs from admitted launch");
+                List<Map<String,Object>> installed=new ArrayList<>();
+                for(ServiceCallback callback:callbacks){
+                    var trap=R8LinuxSyscallTrace.installBreakpoint(pid,callback.address());
+                    need(Arrays.equals(trap.original(),callback.original()),"Actual service callback original code changed before trap installation");
+                    serviceCallbacks.put(callback.address(),callback);
+                    installed.add(Json.obj("symbol",callback.symbol(),"address",Long.toString(callback.address()),"actual_mapping",callback.mapping(),"actual_original_sha256",Archive.sha256(callback.original()),"actual_trap_bytes_sha256",Archive.sha256(R8LinuxSyscallTrace.read(pid,callback.address(),callback.original().length)),"writable_subranges",callback.writable().stream().map(r->Json.obj("address",Long.toString(r.address()),"bytes",Long.toString(r.bytes()))).toList()));
+                }
+                callbackInstallationsObserved=true;return Json.obj("kind","ACTUAL_LINUX_SERVICE_CALLBACK_TRAP_INSTALLATION","actual_pid",Integer.toString(pid),"generation",generation,"actual_callback_entries",installed,"actual_effect_ids",effects.stream().sorted().toList(),"payload_unstarted",true);
+            });
+        }
+        private static boolean executableMappingContains(String mapping,long address,long bytes){
+            String[] row=mapping.trim().split("\\s+",6);if(row.length<5||!"r-xp".equals(row[1])||"0".equals(row[4]))return false;String[] bounds=row[0].split("-");if(bounds.length!=2)return false;
+            long start=Long.parseUnsignedLong(bounds[0],16),end=Long.parseUnsignedLong(bounds[1],16);return start>=0&&end>start&&address>=start&&bytes>0&&address<=end&&bytes<=end-address;
+        }
+        private void requireServiceMapping(long address,long bytes,String maps)throws IOException{
+            need(address>0&&bytes>0&&address<=Long.MAX_VALUE-bytes,"Actual service region extent differs");
+            var transfer=protectedBackings.values().stream().filter(t->(t.role().startsWith("SERVICE_")||t.role().startsWith("NATIVE_SERVICE_"))&&address>=t.address()&&bytes<=t.bytes()&&address-t.address()<=t.bytes()-bytes).findFirst().orElseThrow(()->new IOException("Actual callback region outside independently admitted service backing"));
+            String[] dev=transfer.device().split(":");int matches=0;
+            for(String line:maps.lines().toList()){
+                String[] row=line.trim().split("\\s+",6);if(row.length<5)continue;String[] bounds=row[0].split("-"),device=row[3].split(":");if(bounds.length!=2||device.length!=2)continue;
+                if(row[1].equals("rw-s")&&Long.parseUnsignedLong(bounds[0],16)==transfer.address()&&Long.parseUnsignedLong(bounds[1],16)==Math.addExact(transfer.address(),transfer.bytes())&&Long.parseUnsignedLong(row[2],16)==0&&row[4].equals(transfer.inode())&&Long.parseUnsignedLong(device[0],16)==Long.parseUnsignedLong(dev[0],16)&&Long.parseUnsignedLong(device[1],16)==Long.parseUnsignedLong(dev[1],16))matches++;
+            }
+            need(matches==1,"Actual callback writable backing identity differs");
+        }
+        private boolean handleServiceCallback(int signal)throws IOException{
+            if(signal!=5||!nativeReleased||serviceCallbacks.isEmpty())return false;
+            long address=R8LinuxSyscallTrace.breakpointAddress(pid);ServiceCallback callback=serviceCallbacks.get(address);if(callback==null)return false;
+            live();need(pending==null&&!closed,"Actual service callback occurred during an unresolved syscall or closed admission");
+            var call=R8LinuxSyscallTrace.readCallback(pid,address);String mappings=text(proc.resolve("maps"));
+            need(mappings.lines().anyMatch(callback.mapping()::equals)&&executableMappingContains(callback.mapping(),call.continuation()-(x64?5:4),x64?5:4),"Actual service callback return site lies outside the registered mapped image");
+            int owner=actualTracerTid();
+            var stopped=stoppedNativeReader();CallbackAccess access=new CallbackAccess(){
+                @Override public byte[] read(long at,int count)throws IOException{return stopped.read(at,count);}
+                @Override public String maps()throws IOException{return stopped.maps();}
+                @Override public void compareAndWrite(long at,byte[] expected,byte[] update)throws IOException{
+                    need(actualTracerTid()==owner&&expected.length==update.length&&expected.length>0&&expected.length<=65536&&callback.writable().stream().anyMatch(region->region.contains(at,update.length)),"Actual service callback mutation exceeds its independently granted region");
+                    requireServiceMapping(at,update.length,maps());need(Arrays.equals(read(at,expected.length),expected),"Actual service result prior bytes differ");
+                    R8LinuxSyscallTrace.write(pid,at,update);need(Arrays.equals(read(at,update.length),update),"Actual service result mutation readback differs");
+                }
+            };
+            need(callbackObservations.size()<((R8Policy.Grant)entry.spec().control().get("grant")).profile().cap("record_count"),"Actual callback observation record allowance exhausted");
+            CallbackEntry actual=new CallbackEntry(address,call.continuation(),call.stack(),call.context(),call.plan(),call.arguments(),call.result(),R8LinuxSyscallTrace.registers(pid));
+            CallbackResult result=Objects.requireNonNull(callback.handler().invoke(actual,access));
+            R8GuardSupervisor supervisor=(R8GuardSupervisor)entry.spec().control().get("actualGuardSupervisor");supervisor.verifyControllerNativeProof(result.actualTerminal());
+            Map<String,Object> proof=supervisor.readNativeAdmissionContent(result.actualTerminal());need(entry.lease().id.equals(proof.get("lease_id")),"Actual callback terminal belongs to another lease");
+            var observed=supervisor.retainMetadata("linux-native-service-callback-return",Json.obj("kind","ACTUAL_LINUX_NATIVE_SERVICE_CALLBACK_RETURN","identity",entry.lease().plan.identity(),"lease_id",entry.lease().id,"symbol",callback.symbol(),"address",Long.toString(address),"return_address",Long.toString(call.continuation()),"actual_argument_frame",Long.toString(call.arguments()),"actual_result_frame",Long.toString(call.result()),"actual_private_status",Integer.toString(result.status()),"actual_provider_terminal_ref",result.actualTerminal().wire()));
+            supervisor.verifyControllerNativeProof(observed);R8LinuxSyscallTrace.returnCallback(pid,call,result.status());callbackObservations.add(observed);return true;
+        }
+        void releaseNative()throws IOException{gateCall(()->{need(loaderBarrier!=null&&publishedLoaderAnchors>0&&callbackInstallationsObserved,"Actual native loader or service callback startup publication missing");startupSample(true);nativeReleased=true;return null;});await(nativeResume,deadline);}
         Map<String,Object> kernelExit(){if(!done.isDone())return null;return exitObservation;}
         Map<String,Object> awaitNativeExit()throws IOException{await(done,System.nanoTime()+500_000_000L);return exitObservation;}
         private void nativeHold()throws Exception{while(!nativeReleased&&!closed&&System.nanoTime()<deadline){startupSample(false);GateRequest<?> request=gateRequests.poll(5,TimeUnit.MILLISECONDS);if(request!=null)request.perform();}need(nativeReleased&&!closed,"Actual protected Linux root startup never released");R8LinuxSyscallTrace.next(pid,0);nativeResume.complete(null);}
@@ -266,7 +348,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                         if(closed){kill();continue;}R8LinuxSyscallTrace.next(pid,0);
                     }else{
                         if(pending!=null&&pending.slot()!=null)throw new IOException("Signal interrupted actual mutating syscall before its return");
-                        R8LinuxSyscallTrace.next(pid,signal);
+                        if(handleServiceCallback(signal)){if(closed){kill();continue;}R8LinuxSyscallTrace.next(pid,0);}else R8LinuxSyscallTrace.next(pid,signal);
                     }
                 }
                 throw new IOException("Actual complete kernel trace terminal observation deadline exceeded");
@@ -440,11 +522,12 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                             "actual_kernel_exit",exitObservation,"actual_exec_stop",actualExec(),"actual_trace_arm",armedEvidence(),
                             "actual_syscall_entries",Long.toString(entered),"actual_syscall_returns",Long.toString(returned),"actual_syscall_population",calls,
                             "actual_cgroup_quiescent",true,"actual_single_root_trace_complete",true,"actual_no_unregistered_actor_birth",true,
-                            "actual_cumulative_counters",counters,"actual_file_entries",files));
+                            "actual_cumulative_counters",counters,"actual_file_entries",files,"actual_service_callback_refs",callbackObservations.stream().map(R8GuardChannel.Ref::wire).toList()));
                     Map<String,Object> terminalInput=new LinkedHashMap<>(exitObservation);terminalInput.put("actual_trace_terminal_ref",trace.wire());
                     var managed=(R8ProtectedNativeManagedPlan)entry.lease().reservation.managed();var terminal=managed.linuxTerminal(entry.lease(),Map.copyOf(terminalInput),counters,files);
                     need(terminal.commonCounters().keySet().equals(entry.lease().reservation.counters().keySet())&&terminal.managedCounters().keySet().containsAll(managed.cumulativeFields())&&counters.entrySet().stream().allMatch(row->Objects.equals((managed.cumulativeFields().contains(row.getKey())?terminal.managedCounters():terminal.commonCounters()).get(row.getKey()),row.getValue()))&&terminal.managedFiles().equals(entry.lease().reservation.filesManaged()?files:Map.of()),"Actual managed and kernel syscall count evidence differs");
                     actual.put("cumulativeCounters",terminal.commonCounters());actual.put("cumulativeFileEntries",entry.lease().reservation.filesManaged()?Map.of():files);actual.put("managedLedgerRef",terminal.actualLedger().wire());actual.put("managedCumulativeCounters",terminal.managedCounters());actual.put("managedCumulativeFileEntries",terminal.managedFiles());actual.put("unusedProved",terminal.unusedProved());actual.put("actual_native_facts",terminal.nativeFacts());actual.put("actual_kernel_exit",exitObservation);
+                    actual.put("known_resource_violation",Boolean.TRUE.equals(terminal.nativeFacts().get("actual_managed_resource_denial")));
                 }
                 return new Settlement(domain.runId(),domain.operationId(),domain.providerId(),domain.identity(),denied?SettlementState.KNOWN_PARTIAL:SettlementState.KNOWN_COMPLETE,List.of(entry.lease().id+"-linux-trace-terminal"),receipts,actual);
             }catch(IOException|RuntimeException failure){throw unknown("Actual Linux physical output settlement unavailable: "+failure.getMessage());}

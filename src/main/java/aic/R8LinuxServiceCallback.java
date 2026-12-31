@@ -1,0 +1,182 @@
+package aic;
+
+import aic.R8EvidenceStore.ContentRef;
+import aic.R8GuardChannel.Ref;
+import aic.R8NativeServiceEvidenceRegistry.Ticket;
+import java.io.IOException;
+import java.math.BigInteger;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+/** Independent controller readback at a stopped, linked DP09 private service adapter entry. */
+final class R8LinuxServiceCallback {
+    static final String SYMBOL_PREFIX="aic_d20_service_callback_";
+    static final String SYMBOL_ID_PREFIX="native-service-callback-";
+    private static final long WORD_FRAME_HEADER=64L<<32|1;
+    private static final long CONTEXT_MAGIC=ByteBuffer.wrap("AICRT\0\1\0".getBytes(StandardCharsets.US_ASCII)).order(ByteOrder.LITTLE_ENDIAN).getLong();
+    @FunctionalInterface interface ReadMemory {byte[] read(long address,int count)throws IOException;}
+    record Region(long address,long extent){
+        Region{require(address>0&&extent>0&&Math.addExact(address,extent)>address,"Actual callback registered region unavailable");}
+        long end(){return Math.addExact(address,extent);}
+    }
+    record Placement(long function,Region context,Region plan,Region arguments,Region argumentBitmap,Region result,Region resultBitmap,long instance){
+        Placement{
+            require(function>0&&instance>0,"Actual linked callback or runtime instance unavailable");
+            List<Region> regions=List.of(context,plan,arguments,argumentBitmap,result,resultBitmap);
+            for(int i=0;i<regions.size();i++)for(int j=0;j<i;j++)
+                require(regions.get(i).address()>=regions.get(j).end()||regions.get(j).address()>=regions.get(i).end(),"Actual private callback regions overlap");
+        }
+    }
+    private record WordLayout(Ref ref,List<String> ids,long frameBytes,long bitmapBytes){
+        WordLayout{ids=List.copyOf(ids);}
+    }
+    static final class Bound {
+        private final R8NativeStartupSources.ServiceSite site;
+        private final String name,symbol;
+        private final Ref callbackRegistration,transport,runtime;
+        private final byte[] immutable;
+        private final WordLayout args,result;
+        private final long liveMask;
+        private final Placement placement;
+        private Bound(R8NativeStartupSources.ServiceSite site,String name,String symbol,Ref callbackRegistration,Ref transport,Ref runtime,
+                      byte[] immutable,WordLayout args,WordLayout result,long liveMask,Placement placement){
+            this.site=site;this.name=name;this.symbol=symbol;this.callbackRegistration=callbackRegistration;this.transport=transport;this.runtime=runtime;
+            this.immutable=immutable.clone();this.args=args;this.result=result;this.liveMask=liveMask;this.placement=placement;
+        }
+        String symbol(){return symbol;}
+        String name(){return name;}
+        Placement placement(){return placement;}
+    }
+    static final class Invocation {
+        private final Bound bound;
+        private final Map<String,Long> arguments;
+        private final byte[] resultBytes,resultBitmap;
+        private boolean consumed;
+        private Invocation(Bound bound,Map<String,Long> arguments,byte[] resultBytes,byte[] resultBitmap){
+            this.bound=bound;this.arguments=Map.copyOf(arguments);this.resultBytes=resultBytes.clone();this.resultBitmap=resultBitmap.clone();
+        }
+        Map<String,Long> arguments(){return arguments;}
+        byte[] originalResult(){return resultBytes.clone();}
+        byte[] originalBitmap(){return resultBitmap.clone();}
+        List<String> resultWords(){return bound.result.ids();}
+        Ref transport(){return bound.transport;}
+        long sourceSite(){return bound.site.numericId();}
+    }
+
+    /** Select the exact callback from the retained provider's independent endpoint registry and bind the actual placed mapping. */
+    static Bound bind(R8GuardSupervisor supervisor,R8NativeStartupSources.ServiceSite site,String actualSymbol,long actualAddress,
+                      Placement placement,R8Product.Target target){
+        Objects.requireNonNull(supervisor);Objects.requireNonNull(site);Objects.requireNonNull(placement);
+        require(actualAddress==placement.function()&&(target==R8Product.Target.T_LX||target==R8Product.Target.T_LA),"Actual Linux callback target or address differs");
+        var pins=site.plan().pinned();Ref endpoint=pins.get("endpoint_registry_ref"),runtime=pins.get("runtime_profile_ref");
+        require(endpoint!=null&&runtime!=null,"Actual retained endpoint/runtime registry unavailable");
+        Map<String,Object> registry=read(supervisor,endpoint);same(registry,"service_binding_ref",content(pins.get("service_binding_ref")));
+        same(registry,"source_helper_ref",content(site.plan().helper()));List<Map<String,Object>> callbacks=Json.array(registry.get("callbacks")).stream().map(Json::object)
+                .filter(row->actualSymbol.equals(row.get("callback_symbol_id"))).toList();
+        require(callbacks.size()==1,"Actual linked terminated callback absent or ambiguous in retained endpoint registration");
+        Map<String,Object> row=callbacks.get(0);String name=Json.text(row.get("callback_symbol_name"));
+        require(actualSymbol.startsWith(SYMBOL_ID_PREFIX)&&actualSymbol.substring(SYMBOL_ID_PREFIX.length()).matches("[0-9a-f]{64}")&&
+                name.equals(SYMBOL_PREFIX+actualSymbol.substring(SYMBOL_ID_PREFIX.length())),"Actual callback symbol identity differs");
+        Ref registration=reference(row,"actual_callback_registration_ref"),transport=reference(row,"actual_transport_ref"),plan=reference(row,"immutable_plan_ref");
+        Ref args=reference(row,"argument_layout_ref"),result=reference(row,"result_layout_ref");
+        Map<String,Object> registered=read(supervisor,registration),contract=read(supervisor,transport);
+        same(registered,"schema","AIC.NativeRegisteredServiceSymbol/1");same(registered,"state","REGISTERED");same(registered,"role","ENDPOINT_ADAPTER");same(registered,"symbol_id",actualSymbol);same(registered,"native_name",name);same(registered,"helper_ref",content(site.plan().helper()));same(registered,"service_binding_ref",content(pins.get("service_binding_ref")));same(registered,"selected_route_ref",content(pins.get("selected_recipe_ref")));
+        same(contract,"schema","AIC.NativeServiceAdapterTransport/1");same(contract,"state","REGISTERED");same(contract,"private_abi","DP09-PRIVATE-CALL");
+        same(contract,"target",target.id);same(contract,"service_binding_ref",content(pins.get("service_binding_ref")));
+        same(contract,"source_helper_ref",content(site.plan().helper()));same(contract,"callable_registration_ref",content(registration));
+        same(contract,"runtime_profile_ref",content(runtime));same(contract,"immutable_plan_ref",content(plan));
+        same(contract,"argument_layout_ref",content(args));same(contract,"result_layout_ref",content(result));
+        var argumentLayout=layout(supervisor,args,ids(contract,"argument_value_ids"));var resultLayout=layout(supervisor,result,ids(contract,"result_value_ids"));same(registered,"input_words",Integer.toString(argumentLayout.ids().size()));same(registered,"output_words",Integer.toString(resultLayout.ids().size()));
+        supervisor.verifyNativeAdmissionReference(plan);byte[] bytes=supervisor.readNativeAdmissionBytes(plan);ByteBuffer header=buffer(bytes);
+        require(bytes.length==160&&header.getInt(0)==1&&header.getInt(4)==160&&
+                header.getLong(144)==argumentLayout.frameBytes()&&header.getLong(152)==resultLayout.frameBytes()&&
+                hash(bytes,16,reference(registered,"signature_ref"))&&hash(bytes,48,args)&&hash(bytes,80,result)&&hash(bytes,112,reference(contract,"guard_plan_ref")),
+                "Actual immutable callback HelperPlan differs");
+        long mask=u64(contract.get("live_mask")).longValue();
+        require(mask!=0&&placement.context().extent()==112&&placement.plan().extent()==160&&
+                placement.arguments().extent()==argumentLayout.frameBytes()&&placement.argumentBitmap().extent()==argumentLayout.bitmapBytes()&&
+                placement.result().extent()==resultLayout.frameBytes()&&placement.resultBitmap().extent()==resultLayout.bitmapBytes(),"Actual callback physical frame/bitmap geometry differs");
+        return new Bound(site,name,actualSymbol,registration,transport,runtime,bytes,argumentLayout,resultLayout,mask,placement);
+    }
+
+    /** Decode only actual initialized private u64 frame words; no unverified descriptor/address dereference. */
+    static Invocation capture(Bound expected,long function,long context,long plan,long args,long result,ReadMemory actual)throws IOException{
+        Objects.requireNonNull(expected);Placement p=expected.placement;require(function==p.function()&&context==p.context().address()&&plan==p.plan().address()&&args==p.arguments().address()&&result==p.result().address(),"Actual stopped callback register placement differs");
+        byte[] bytes=read(actual,p.context());ByteBuffer c=buffer(bytes);
+        require(c.getLong(0)==CONTEXT_MAGIC&&c.getLong(8)==(112L<<32|1)&&hash(bytes,16,expected.runtime)&&c.getLong(48)==p.instance()&&
+                (c.getLong(56)&expected.liveMask)==expected.liveMask,"Actual stopped callback RuntimeContext differs");
+        require(Arrays.equals(read(actual,p.plan()),expected.immutable),"Actual mapped immutable callback HelperPlan changed");
+        byte[] a=read(actual,p.arguments()),ab=read(actual,p.argumentBitmap()),r=read(actual,p.result()),rb=read(actual,p.resultBitmap());
+        verifyFrame(expected.args,a,ab,p.argumentBitmap(),p.instance(),true);
+        verifyFrame(expected.result,r,rb,p.resultBitmap(),p.instance(),false);
+        Map<String,Long> actualWords=new LinkedHashMap<>();ByteBuffer words=buffer(a);
+        for(int i=0;i<expected.args.ids().size();i++)actualWords.put(expected.args.ids().get(i),words.getLong(64+8*i));
+        return new Invocation(expected,actualWords,r,rb);
+    }
+
+    /**
+     * Execute one selected controller-owned stream action using its actual protected ticket.
+     * The returned kernel observation is deliberately separate from typed result-frame publication.
+     */
+    static R8LinuxServiceEffects.Result stream(Invocation call,R8GuardSupervisor supervisor,R8NativeServiceEvidenceRegistry registry,
+                  R8LinuxServiceEffects backend,Ticket ticket,R8EffectBroker.EffectKey effect,long deadline){
+        Objects.requireNonNull(call);require(!call.consumed,"Actual callback occurrence already consumed");
+        var admission=registry.inspectDispatch(ticket);require(admission.key().site().longValueExact()==call.sourceSite()&&
+                admission.serviceBinding().equals(call.bound.site.plan().pinned().get("service_binding_ref"))&&
+                effect.serviceId().equals(call.bound.site.service())&&effect.effectId().equals(admission.effectId()),"Actual callback ticket source differs");
+        supervisor.verifyControllerNativeProof(admission.actualTicketReservation());Map<String,Object> proof=read(supervisor,admission.actualTicketReservation());
+        Map<String,Object> owned=Json.object(proof.get("actual_owned_service_handle"));
+        BigInteger id=u64(owned.get("id")),generation=u64(owned.get("generation"));
+        var handle=new R8LinuxServiceEffects.HandleKey(id,generation);
+        require(id.equals(unsigned(word(call,"handle")))&&u64(proof.get("actual_effect_token")).equals(unsigned(word(call,"effect"))),"Actual stopped callback handle or effect token differs from pre-admitted protected ticket");
+        String service=effect.serviceId();
+        if("io.stream.seek".equals(service)){
+            exactWords(call,List.of("handle","offset","origin","effect"));
+            long origin=word(call,"origin");require(origin>=0&&origin<=2,"Exact admitted SeekOrigin unavailable");
+            call.consumed=true;
+            return backend.seek(ticket,effect,handle,word(call,"offset"),R8LinuxServiceEffects.Origin.values()[(int)origin],deadline);
+        }
+        if("io.stream.flush".equals(service)){
+            exactWords(call,List.of("handle","effect"));call.consumed=true;return backend.flush(ticket,effect,handle,deadline);
+        }
+        if("io.handle.close".equals(service)){
+            exactWords(call,List.of("handle","effect"));call.consumed=true;return backend.closeHandle(ticket,effect,handle,deadline);
+        }
+        throw unavailable("Actual callback stream transition unsupported");
+    }
+
+    private static WordLayout layout(R8GuardSupervisor supervisor,Ref ref,List<String> ids){
+        Map<String,Object> l=read(supervisor,ref);same(l,"schema","AIC.ValueFrameLayout/1");same(l,"header_bytes","64");same(l,"payload_start","64");
+        require(!l.containsKey("private_completion_packet")&&!ids.isEmpty()&&new HashSet<>(ids).size()==ids.size(),"Actual callback word layout unavailable");
+        int n=ids.size();long extent=Math.addExact(64,Math.multiplyExact(8L,n));same(l,"total_bytes",Long.toString(extent));same(l,"payload_bytes",Long.toString(extent-64));same(l,"alignment_bytes","8");same(l,"init_bitmap_bytes",Integer.toString(n));
+        List<Object> slots=Json.array(l.get("slots"));require(slots.size()==n,"Actual callback word layout population differs");
+        for(int i=0;i<n;i++){
+            Map<String,Object> slot=Json.object(slots.get(i));String offset=Long.toString(64+8L*i);
+            same(slot,"logical_id",ids.get(i));same(slot,"type_id","u64");same(slot,"offset_bytes",offset);same(slot,"size_bytes","8");same(slot,"alignment_bytes","8");
+            List<Object> pieces=Json.array(slot.get("pieces"));require(pieces.size()==1,"Actual callback word layout piece differs");
+            Map<String,Object> piece=Json.object(pieces.get(0));same(piece,"type_id","u64");same(piece,"offset_bytes",offset);same(piece,"bit_width","64");same(piece,"active_identity",false);same(piece,"activation",List.of());same(piece,"path",List.of());
+        }
+        return new WordLayout(ref,ids,extent,n);
+    }
+    private static void verifyFrame(WordLayout l,byte[] frame,byte[] bitmap,Region bitmapRegion,long instance,boolean initialized){
+        ByteBuffer b=buffer(frame);require(b.getLong(0)==WORD_FRAME_HEADER&&hash(frame,8,l.ref())&&b.getLong(40)==l.frameBytes()-64&&
+                b.getLong(48)==bitmapRegion.address()&&b.getLong(56)==instance&&bitmap.length==l.bitmapBytes(),"Actual stopped callback ValueFrame header or bitmap differs");
+        byte expected=initialized?(byte)0xff:0;for(byte actual:bitmap)require(actual==expected,"Actual callback input uninitialized or result already published");
+    }
+    private static long word(Invocation call,String key){Long value=call.arguments.get(key);require(value!=null,"Actual callback word absent: "+key);return value;}
+    private static void exactWords(Invocation call,List<String> ids){require(call.bound.args.ids().equals(ids),"Actual selected callback operand role population differs");}
+    private static byte[] read(ReadMemory actual,Region region)throws IOException{byte[] bytes=actual.read(region.address(),Math.toIntExact(region.extent()));require(bytes!=null&&bytes.length==region.extent(),"Actual stopped callback memory read incomplete");return bytes;}
+    private static Map<String,Object> read(R8GuardSupervisor supervisor,Ref ref){supervisor.verifyNativeAdmissionReference(ref);return supervisor.readNativeAdmissionContent(ref);}
+    private static Ref reference(Map<String,Object> row,String field){ContentRef ref=ContentRef.read(row.get(field));require(ref.present(),"Actual callback reference unavailable: "+field);return new Ref(ref.artifactId(),ref.sha256(),ref.sizeBytes(),ref.mediaType(),ref.location());}
+    private static Map<String,Object> content(Ref ref){return ContentRef.present(ref.artifactId(),ref.mediaType(),ref.sizeBytes(),ref.sha256(),ref.location()).wire();}
+    private static List<String> ids(Map<String,Object> row,String field){return Json.array(row.get(field)).stream().map(Json::text).toList();}
+    private static ByteBuffer buffer(byte[] bytes){return ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);}
+    private static boolean hash(byte[] bytes,int offset,Ref ref){return ref!=null&&Arrays.equals(Arrays.copyOfRange(bytes,offset,offset+32),HexFormat.of().parseHex(ref.sha256()));}
+    private static BigInteger unsigned(long value){return new BigInteger(Long.toUnsignedString(value));}
+    private static BigInteger u64(Object raw){BigInteger result=new BigInteger(Json.text(raw));require(R8LogicalValue.isU64(result),"Actual native callback u64 unavailable");return result;}
+    private static void same(Map<String,Object> row,String field,Object expected){require(Objects.equals(row.get(field),expected),"Actual callback registration differs: "+field);}
+    private static void require(boolean accepted,String text){if(!accepted)throw unavailable(text);}
+    private static AicException unavailable(String text){return new AicException("E_ENFORCEMENT_UNAVAILABLE",text);}
+}

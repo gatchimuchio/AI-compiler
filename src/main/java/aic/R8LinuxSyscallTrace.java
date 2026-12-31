@@ -102,6 +102,38 @@ final class R8LinuxSyscallTrace {
         return new Breakpoint(address,original);
     }
     static long breakpointAddress(int tid)throws IOException{return Math.subtractExact(programCounter(tid),auditArchitecture()==0xc000003e?1:0);}
+    /** An independently trapped private call, with its actual ABI arguments and return site. */
+    record CallbackCall(long address,long continuation,long stack,long context,long plan,long arguments,long result,byte[] registers){
+        CallbackCall{registers=registers.clone();}
+        @Override public byte[] registers(){return registers.clone();}
+    }
+    static CallbackCall readCallback(int tid,long address)throws IOException{
+        boolean x64=auditArchitecture()==0xc000003e;
+        if(breakpointAddress(tid)!=address)throw new IOException("Actual service callback stop differs from registered entry");
+        byte[] regs=rawRegisters(tid);ByteBuffer values=words(regs);
+        long sp=values.getLong((x64?19:31)*8),continuation;
+        if(sp<=0||sp%16!=(x64?8:0))throw new IOException("Actual private service callback stack alignment differs");
+        if(x64){
+            continuation=words(read(tid,sp,8)).getLong();if(continuation<=5)throw new IOException("Actual private service return address unavailable");
+            byte[] call=read(tid,continuation-5,5);
+            if((call[0]&255)!=0xe8||Math.addExact(continuation,words(call).getInt(1))!=address)throw new IOException("Actual private service callback lacks matching direct CALL");
+        }else{
+            continuation=values.getLong(30*8);if(continuation<=4||continuation%4!=0)throw new IOException("Actual private service link register unavailable");
+            int instruction=words(read(tid,continuation-4,4)).getInt();long displacement=(long)(instruction<<6>>6)*4;
+            if((instruction&0xfc000000)!=0x94000000||Math.addExact(continuation-4,displacement)!=address)throw new IOException("Actual private service callback lacks matching direct BL");
+        }
+        long context=values.getLong((x64?14:0)*8),plan=values.getLong((x64?13:1)*8),args=values.getLong((x64?12:2)*8),result=values.getLong((x64?11:3)*8);
+        if(context<=0||plan<=0||args<=0||result<=0||((context|plan|args|result)&7)!=0)throw new IOException("Actual private callback pointers are absent or misaligned");
+        return new CallbackCall(address,continuation,sp,context,plan,args,result,regs);
+    }
+    /** Return from the observed call only; preserve every other actual machine register. */
+    static void returnCallback(int tid,CallbackCall call,int status)throws IOException{
+        if(status<0||status>2||!Arrays.equals(rawRegisters(tid),call.registers()))throw new IOException("Actual private service callback return custody differs");
+        boolean x64=auditArchitecture()==0xc000003e;byte[] changed=call.registers();ByteBuffer values=words(changed);
+        if(x64){if(words(read(tid,call.stack(),8)).getLong()!=call.continuation())throw new IOException("Actual private service stack return address changed");values.putLong(10*8,status).putLong(19*8,Math.addExact(call.stack(),8));}
+        else values.putLong(0,status);
+        values.putLong(pcOffset(),call.continuation());setRegisters(tid,changed);
+    }
     static void restoreBreakpoint(int tid,Breakpoint barrier,boolean hit)throws IOException{
         write(tid,barrier.address(),barrier.original());
         if(!Arrays.equals(barrier.original(),read(tid,barrier.address(),barrier.original().length)))throw new IOException("Actual loader barrier instruction restoration differs");
