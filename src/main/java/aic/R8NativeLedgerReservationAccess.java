@@ -2,7 +2,7 @@ package aic;
 
 import aic.R8NativeBootstrapHeap.LocalLedgerTransaction;
 import aic.R8NativeBootstrapHeap.LocalTransactionKind;
-import aic.R8NativeBootstrapHeap.RootLedgerTransaction;
+import aic.R8NativeBootstrapHeap.RootAccountingTransaction;
 import aic.R8GuardChannel.Ref;
 import aic.R8NativeLedgerBootstrap.Allocation;
 import aic.R8NativeLedgerBootstrap.Region;
@@ -53,7 +53,7 @@ final class R8NativeLedgerReservationAccess {
         return performFields(allocation,transaction.readRegions(),transaction.writeSpans(),null,mutation,check,physicalRead,physicalWrite);
     }
     /** No generic mutation is admitted here: all field values are already fixed by the actual root accounting claim. */
-    static <T>RootPhysicalResult<T> performRoot(RootLedgerTransaction transaction,Allocation allocation,Mutation<T> mutation,
+    static <T>RootPhysicalResult<T> performRoot(RootAccountingTransaction transaction,Allocation allocation,Mutation<T> mutation,
                              R8SymbolJson.Checkpoint check,PhysicalRead physicalRead,PhysicalWrite physicalWrite)throws R8ExecutionGuard.GuardFailure{
         Objects.requireNonNull(transaction);require(transaction.allocation().equals(allocation),"Actual root ledger mutation allocation differs");
         Map<Span,ExpectedWord> expected=new LinkedHashMap<>();

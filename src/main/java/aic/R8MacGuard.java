@@ -331,11 +331,13 @@ final class R8MacGuard implements Provider {
     /** Custody of the exact kernel-stopped image, acquired without changing the host's task-port policy. */
     static final class NativeRootGate {
         @FunctionalInterface interface GatedOperation<T>{T perform(int taskPort, R8ProtectedActorAuthority.NativeGate proof)throws Exception;}
+        record RootThreadIdentity(long processId,String processGeneration,long threadId, R8GuardChannel.Ref gateEvidence){ }
         private final MacSession session;
         private final R8ProtectedActorAuthority authority;
         private final String fileIdentity,imageHash;
         private R8ProtectedActorAuthority.NativeGate proof;
         private R8MacNative.TargetTask task;
+        private long threadId;
         private boolean releaseInvoked,closed;
         private NativeRootGate(MacSession session,String fileIdentity,String imageHash){
             this.session=session;this.fileIdentity=fileIdentity;this.imageHash=imageHash;
@@ -345,9 +347,9 @@ final class R8MacGuard implements Provider {
             require(task==null&&proof==null&&!releaseInvoked&&!closed,"Actual Darwin root gate already attempted");
             verifyPhysical();task=R8MacNative.TargetTask.open(session.child.pid());
             try{
-                verifyPhysical();task.verify();
+                verifyPhysical();task.verify();threadId=task.primaryThreadId();
                 proof=session.compilerActor.gated("SUSPENDED_DARWIN_IMAGE",Json.obj("provider","AIC-HOST-MACOS-BROKER/1","pid",Integer.toString(session.child.pid()),"generation",Long.toString(session.generation),
-                        "actual_bootstrap_ready",ready,"actual_exec_event",true,"actual_kernel_stopped",true,"actual_task_port_verified",true,"actual_primary_thread_count","1",
+                        "actual_bootstrap_ready",ready,"actual_exec_event",true,"actual_kernel_stopped",true,"actual_task_port_verified",true,"actual_primary_thread_count","1","actual_primary_thread_id",Long.toUnsignedString(threadId),
                         "actual_executable_path",session.config.executable.toString(),"actual_executable_sha256",imageHash,"actual_executable_file_identity",fileIdentity,"actual_argv",session.spec.argv(),"native_payload_image_observed",true,"payload_released",false));
                 authority.attachNativeGateAccess(proof,this);
             }catch(Exception|LinkageError failure){try{close();}catch(Exception suppressed){failure.addSuppressed(suppressed);}throw failure;}
@@ -364,6 +366,10 @@ final class R8MacGuard implements Provider {
         private void verifyGate(R8ActorLedger.ActorRecord root)throws Exception{
             require(proof().root().equals(root)&&authority.nativeGateAccess(session.spec.operationId())==this,"Actual owned Darwin root gate differs");
             authority.verifyNativeGate(session.spec.operationId(),proof);verifyPhysical();task.verify();
+            require(task.primaryThreadId()==threadId,"Actual kernel-stopped primary thread identity changed");
+        }
+        RootThreadIdentity primaryThread(R8ActorLedger.ActorRecord root)throws GuardFailure{
+            return withGatedRoot(root,(remote,gate)->new RootThreadIdentity(root.birth().identity().pid(),root.birth().identity().generation(),threadId,gate.evidence()));
         }
         <T>T withGatedRoot(R8ActorLedger.ActorRecord root,GatedOperation<T> operation)throws GuardFailure{
             synchronized(session){try{verifyGate(root);T result=operation.perform(task.port(),proof);verifyGate(root);return result;}

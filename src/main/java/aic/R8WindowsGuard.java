@@ -45,6 +45,22 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
     interface ArmedIsolation {
         void closeAdmissions() throws R8ExecutionGuard.GuardFailure;
         IsolationSettlement settlementEvidence() throws R8ExecutionGuard.GuardFailure;
+        default MappingContinuityObservation observeMappingContinuity(Map<String,Object> selected)throws R8ExecutionGuard.GuardFailure{
+            throw new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual mapping-specific isolation observation unavailable",false);
+        }
+    }
+    /** Independently authenticated mapping-specific OS controller evidence, including its original bytes. */
+    record MappingContinuityObservation(R8GuardChannel.Ref observation,byte[] observationBytes,
+                                        R8GuardChannel.Ref actualControl,byte[] controlBytes){
+        MappingContinuityObservation{
+            java.util.Objects.requireNonNull(observation);java.util.Objects.requireNonNull(actualControl);
+            observationBytes=observationBytes.clone();controlBytes=controlBytes.clone();
+            if(observation.sizeBytes()!=observationBytes.length||!observation.sha256().equals(Archive.sha256(observationBytes))
+                    ||actualControl.sizeBytes()!=controlBytes.length||!actualControl.sha256().equals(Archive.sha256(controlBytes)))
+                throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual mapping continuity evidence digest differs");
+        }
+        @Override public byte[] observationBytes(){return observationBytes.clone();}
+        @Override public byte[] controlBytes(){return controlBytes.clone();}
     }
     record IsolationAdmission(String runId,String operationId,String providerId,String sid,
                               Set<String> effects,Map<String,Object> actualControlEvidence) {
@@ -66,6 +82,10 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         private final MemoryAddress retainedProcess,retainedThread,retainedRun,retainedGroup,retainedLeaf;
         private final long threadCreation;
         private final R8WindowsFileIdentity.PinnedImage imagePin;
+        private volatile R8EvidenceStore.ContentRef sharedImage;
+        private volatile R8WindowsFileIdentity.PinnedImage sharedImagePin;
+        private volatile R8GuardChannel.Ref sharedImagePinObservation;
+        private volatile ArmedIsolation liveIsolation;
         private final java.util.concurrent.locks.ReentrantLock access=new java.util.concurrent.locks.ReentrantLock();private volatile boolean closed,closeFailure,handlesClosed,retainedForLive;
         private NativeRootGate(R8ExecutionGuard.Spec spec,Born born,long creation,RunJob run,GroupJob group,MemoryAddress leaf,String sid,R8GuardActorActivation activation,R8WindowsFileIdentity.PinnedImage imagePin,Map<String,Object> actualGuard)throws R8ExecutionGuard.GuardFailure{
             this.spec=spec;this.born=born;this.creation=creation;this.run=run;this.group=group;this.leaf=leaf;this.sid=sid;this.activation=activation;this.imagePin=java.util.Objects.requireNonNull(imagePin);
@@ -122,6 +142,67 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             if(!access.tryLock())throw fail("Actual suspended root already has a protected mapping operation",false);
             try{verify(root);T result=operation.perform(retainedProcess,proof.evidence());verify(root);return result;}finally{access.unlock();closeIfIdle();}
         }
+        /** The independently admitted shared consumer has a second exact image occurrence.
+         * Pin that file before release, retaining the handle through live CallPlan observations. */
+        void pinAdmittedSharedImage(R8ActorLedger.ActorRecord root,R8GuardSupervisor supervisor,
+                                   R8ProtectedNativeManagedPlan.Binding binding,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+            withSuspendedRoot(root,(ownedProcess,gate)->{
+                check.check();
+                Map<String,Object> admission=supervisor.readNativeAdmissionContent(binding.plan().payload());
+                if(!"SHARED_LIBRARY_CONSUMER".equals(admission.get("artifact_kind")))return null;
+                if(sharedImage!=null||sharedImagePin!=null)throw fail("Actual shared image pin already attempted",false);
+                if(!"AIC.NativeAdmission/2".equals(admission.get("schema"))||!binding.plan().identity().equals(admission.get("identity"))||!spec.operationId().equals(binding.plan().operationId()))
+                    throw fail("Actual shared image admission identity differs",false);
+                var executable=R8EvidenceStore.ContentRef.read(admission.get("executable_or_loader_ref"));
+                var artifact=R8EvidenceStore.ContentRef.read(admission.get("artifact_ref"));
+                Map<String,Object> runner=supervisor.readNativeAdmissionContent(guarded(R8EvidenceStore.ContentRef.read(admission.get("runner_ref"))));
+                Map<String,Object> consumer=supervisor.readNativeAdmissionContent(guarded(R8EvidenceStore.ContentRef.read(admission.get("consumer_ref"))));
+                var caller=R8NativeRunnerPreparation.validateLinkEvidence(Json.object(runner.get("native_link_evidence")),executable,binding.grant().target(),
+                        binding.plan().identity(),ref->supervisor.readNativeAdmissionContent(guarded(ref)));
+                var selected=R8NativeRunnerPreparation.validateSharedConsumer(consumer,caller,artifact,
+                        R8EvidenceStore.ContentRef.read(runner.get("abi_witness_plan_ref")),binding.grant().target(),binding.plan().identity(),
+                        ref->supervisor.readNativeAdmissionContent(guarded(ref)));
+                if(!imagePin.sha256().equals(executable.sha256())||!selected.image().equals(artifact))throw fail("Actual shared consumer or library bytes differ",false);
+                R8NativeRunnerPreparation.verifyRuntimeImage(selected,binding.grant().target(),R8Product.ArtifactKind.SHARED_LIBRARY,
+                        ref->supervisor.readNativeAdmissionContent(guarded(ref)),ref->supervisor.readNativeArtifactBytes(guarded(ref)),binding.grant().profile(),check);
+                Path path=supervisor.nativeAdmissionPath(guarded(artifact));
+                try{
+                    var pin=R8FileIdentity.pinWindowsExecutable(path,artifact.sha256(),Math.min(binding.grant().profile().cap("per_file_bytes"),artifact.sizeBytes()));
+                    if(pin.size()!=artifact.sizeBytes()){
+                        if(!pin.closeKnown())throw fail("Actual shared image pin retirement unresolved",true);
+                        throw fail("Actual shared image extent differs",false);
+                    }
+                    sharedImage=artifact;sharedImagePin=pin;
+                    sharedImagePinObservation=supervisor.retainMetadata("native-windows-shared-image-pin",Json.obj(
+                            "kind","ACTUAL_NATIVE_WINDOWS_SHARED_IMAGE_PIN","identity",binding.plan().identity(),
+                            "actual_root_gate_ref",gate.wire(),"actual_root_birth_ref",root.birth().observation().wire(),
+                            "actual_native_payload_unstarted",true,"image_ref",artifact.wire(),"image_file_id",pin.fileId(),
+                            "image_sha256",pin.sha256(),"image_bytes",Long.toString(pin.size()),"actual_device_path",pin.deviceName(),
+                            "actual_no_write_or_delete_sharing",true));
+                }catch(IOException failure){throw fail("Actual admitted shared image file pin unavailable",false);}
+                return null;
+            });
+        }
+        R8GuardChannel.Ref sharedImagePinEvidence(){return sharedImagePinObservation;}
+        private void bindIsolation(ArmedIsolation armed)throws R8ExecutionGuard.GuardFailure{
+            if(closed||liveIsolation!=null||armed==null)throw fail("Actual native mapping isolation admission differs",false);
+            liveIsolation=armed;
+        }
+        MappingContinuityObservation observeMappingContinuity(R8ProtectedActorAuthority.LiveWindowsRoot live,
+                Map<String,Object> selected,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+            return withLiveRoot(live,(process,gate)->{
+                check.check();ArmedIsolation armed=liveIsolation;
+                if(armed==null||!gate.wire().equals(selected.get("actual_root_gate_ref"))
+                        ||!live.root().birth().observation().wire().equals(selected.get("actual_root_birth_ref")))
+                    throw fail("Actual armed mapping isolation proof differs from live root",false);
+                MappingContinuityObservation result=java.util.Objects.requireNonNull(armed.observeMappingContinuity(Map.copyOf(selected)));
+                check.check();return result;
+            });
+        }
+        private R8GuardChannel.Ref guarded(R8EvidenceStore.ContentRef ref){
+            if(!ref.present())throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual native image occurrence unavailable");
+            return new R8GuardChannel.Ref(ref.artifactId(),ref.sha256(),ref.sizeBytes(),ref.mediaType(),ref.location());
+        }
         private record ImagePage(BigInteger base,BigInteger allocation,long size,int protection,int state,int type) {}
         record ImagePlanObservation(BigInteger address,long rva,String imageSha256,String fileId,aic.R8GuardChannel.Ref gate,
                                     Map<String,Object> page,byte[] bytes) {
@@ -164,13 +245,24 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         ImagePlanObservation observeLiveImagePlan(R8ProtectedActorAuthority.LiveWindowsRoot live,BigInteger at,
                 long expectedRva,String expectedImageSha256,byte[] expected,R8SymbolJson.Checkpoint check)
                 throws R8ExecutionGuard.GuardFailure {
+            return observePinnedImagePlan(live,at,expectedRva,expectedImageSha256,imagePin,expected,check);
+        }
+        ImagePlanObservation observeLiveSharedImagePlan(R8ProtectedActorAuthority.LiveWindowsRoot live,BigInteger at,long expectedRva,
+                R8EvidenceStore.ContentRef selected,byte[] expected,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+            if(selected==null||!selected.equals(sharedImage)||sharedImagePin==null||sharedImagePinObservation==null)throw fail("Actual admitted shared image pin unavailable",false);
+            return observePinnedImagePlan(live,at,expectedRva,selected.sha256(),sharedImagePin,expected,check);
+        }
+        private ImagePlanObservation observePinnedImagePlan(R8ProtectedActorAuthority.LiveWindowsRoot live,BigInteger at,long expectedRva,
+                String expectedImageSha256,R8WindowsFileIdentity.PinnedImage pinned,byte[] expected,R8SymbolJson.Checkpoint check)
+                throws R8ExecutionGuard.GuardFailure{
             if(at==null||at.signum()<=0||at.bitLength()>64||expectedRva<0||expectedRva>0xffffffffL
                     ||expected==null||expected.length!=R8NativeHelperPlans.CALL_PLAN_BYTES)
                 throw fail("Exact linked native CallPlan geometry required",false);
             byte[] requested=expected.clone();
             return withLiveRoot(live,(process,gate)->{
                 check.check();
-                if(!imagePin.sha256().equals(expectedImageSha256))throw fail("Actual linked image differs from retained executable",false);
+                try{pinned.verify();}catch(IOException failure){throw fail("Actual pinned CallPlan image file changed",false);}
+                if(!pinned.sha256().equals(expectedImageSha256))throw fail("Actual linked image differs from retained image",false);
                 ImagePage before=imagePage(process,at);
                 BigInteger end=at.add(BigInteger.valueOf(requested.length));
                 if(before.size()<=0||before.base().compareTo(at)>0
@@ -178,14 +270,15 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                         ||!at.subtract(before.allocation()).equals(BigInteger.valueOf(expectedRva))
                         ||before.protection()!=2||before.state()!=0x1000||before.type()!=0x1000000)
                     throw fail("Actual native CallPlan is not in its read-only image region",false);
-                if(!imagePin.deviceName().equalsIgnoreCase(mappedImageName(process,at)))
-                    throw fail("Actual native CallPlan mapping differs from retained executable",false);
+                if(!pinned.deviceName().equalsIgnoreCase(mappedImageName(process,at)))
+                    throw fail("Actual native CallPlan mapping differs from retained image",false);
                 byte[] first=readImagePlan(process,at);check.check();
                 byte[] second=readImagePlan(process,at);ImagePage after=imagePage(process,at);
-                if(!before.equals(after)||!imagePin.deviceName().equalsIgnoreCase(mappedImageName(process,at))
+                if(!before.equals(after)||!pinned.deviceName().equalsIgnoreCase(mappedImageName(process,at))
                         ||!Arrays.equals(requested,first)||!Arrays.equals(first,second))
                     throw fail("Actual native CallPlan bytes or image mapping changed",false);
-                return new ImagePlanObservation(at,expectedRva,imagePin.sha256(),imagePin.fileId(),gate,
+                try{pinned.verify();}catch(IOException failure){throw fail("Actual pinned CallPlan image file changed during observation",false);}
+                return new ImagePlanObservation(at,expectedRva,pinned.sha256(),pinned.fileId(),gate,
                         Json.obj("allocation_base",before.allocation().toString(),"region_base",before.base().toString(),
                                 "region_bytes",Long.toString(before.size()),"protection",before.protection(),
                                 "state",before.state(),"type",before.type()),first);
@@ -215,11 +308,18 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         }
         void closeForRelease()throws R8ExecutionGuard.GuardFailure{
             if(!access.tryLock())throw fail("Protected native mapping operation remains active before release",false);
-            try{verify(proof.root());activation.beginNativeRelease();closed=true;retainedForLive=true;}finally{access.unlock();closeIfIdle();}
+            try{
+                verify(proof.root());
+                if(sharedImage!=null){
+                    if(sharedImagePin==null||sharedImagePinObservation==null)throw fail("Actual shared image pin incomplete before release",false);
+                    try{sharedImagePin.verify();}catch(IOException failed){throw fail("Actual shared image pin changed before release",false);}
+                }
+                activation.beginNativeRelease();closed=true;retainedForLive=true;
+            }finally{access.unlock();closeIfIdle();}
         }
         void closeForStop(){closed=true;retainedForLive=false;closeIfIdle();}
         private void closeIfIdle(){if(closed&&!retainedForLive&&access.tryLock())try{closeRetained();}finally{access.unlock();}}
-        private void closeRetained(){if(handlesClosed)return;for(MemoryAddress handle:List.of(retainedProcess,retainedThread,retainedRun,retainedGroup,retainedLeaf))try{if(api.i("CloseHandle",handle)==0)closeFailure=true;}catch(RuntimeException failed){closeFailure=true;}if(!imagePin.closeKnown())closeFailure=true;handlesClosed=true;}
+        private void closeRetained(){if(handlesClosed)return;for(MemoryAddress handle:List.of(retainedProcess,retainedThread,retainedRun,retainedGroup,retainedLeaf))try{if(api.i("CloseHandle",handle)==0)closeFailure=true;}catch(RuntimeException failed){closeFailure=true;}if(!imagePin.closeKnown())closeFailure=true;if(sharedImagePin!=null&&!sharedImagePin.closeKnown())closeFailure=true;handlesClosed=true;}
         boolean actualHandlesClosed(){return handlesClosed&&!closeFailure;}
     }
     enum SettlementState { KNOWN_COMPLETE, KNOWN_PARTIAL, UNKNOWN }
@@ -849,6 +949,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             }
             armed=bounded(()->verifier.armActual(admission,domain),5_000_000_000L);
             if(armed==null)throw fail("Effect broker not armed for actual PID",false);
+            if(nativeGate!=null)nativeGate.bindIsolation(armed);
             if(run.sessions==0)run.lastNs=timeNs();
             parentSample(run);
             if(run.incomplete||run.violation)throw fail("Initial suspended Job census/control proof incomplete",false);

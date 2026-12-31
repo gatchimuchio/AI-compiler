@@ -31,12 +31,12 @@ final class R8LinuxManagerChannel implements AutoCloseable {
     private static final int MAX_MESSAGE=262_144,MAX_SIGNALS=64;
     private static final long CALL_NS=1_000_000_000L;
     private static final Set<String> UNIT_PROPERTIES=Set.of("Id","ActiveState","SubState","InvocationID","BindsTo","After");
-    private static final Set<String> STRING_PROPERTIES=Set.of("Id","ActiveState","SubState","ControlGroup","Restart","RootDirectory","PrivatePIDs","User","KillMode","ProtectSystem","Result");
-    private static final Set<String> BOOL_PROPERTIES=Set.of("RemainAfterExit","NoNewPrivileges","ProtectControlGroups","PrivateNetwork","PrivateDevices","PrivateMounts","RestrictSUIDSGID","Delegate","MemoryOOMGroup");
+    private static final Set<String> STRING_PROPERTIES=Set.of("Id","ActiveState","SubState","ControlGroup","Restart","RootDirectory","User","KillMode","ProtectSystem","Result","Type","PAMName");
+    private static final Set<String> BOOL_PROPERTIES=Set.of("RemainAfterExit","NoNewPrivileges","ProtectControlGroups","PrivateNetwork","PrivateDevices","PrivateMounts","PrivatePIDs","RestrictSUIDSGID","Delegate","MemoryOOMGroup");
     private static final Set<String> UINT32_PROPERTIES=Set.of("MainPID","ControlPID");
     private static final Set<String> INT32_PROPERTIES=Set.of("ExecMainCode","ExecMainStatus");
     private static final Set<String> UINT64_PROPERTIES=Set.of("MemoryMax","TasksMax","LimitFSIZE","LimitFSIZESoft","ExecMainStartTimestampMonotonic");
-    private static final Set<String> SUPPORTED_PROPERTIES=Set.of("Id","ActiveState","SubState","InvocationID","BindsTo","After","ControlGroup","MainPID","ControlPID","MemoryMax","TasksMax","Restart","RemainAfterExit","NoNewPrivileges","ProtectControlGroups","RootDirectory","PrivateNetwork","PrivateDevices","PrivateMounts","PrivatePIDs","RestrictNamespaces","RestrictSUIDSGID","Delegate","User","KillMode","ProtectSystem","CapabilityBoundingSet","AmbientCapabilities","BindPaths","ReadWritePaths","MemoryOOMGroup","LimitFSIZE","LimitFSIZESoft","ExecMainCode","ExecMainStatus","ExecMainStartTimestampMonotonic","Result");
+    private static final Set<String> SUPPORTED_PROPERTIES=Set.of("Id","ActiveState","SubState","InvocationID","BindsTo","After","ControlGroup","MainPID","ControlPID","MemoryMax","TasksMax","Restart","RemainAfterExit","NoNewPrivileges","ProtectControlGroups","RootDirectory","PrivateNetwork","PrivateDevices","PrivateMounts","PrivatePIDs","RestrictNamespaces","RestrictSUIDSGID","Delegate","User","KillMode","ProtectSystem","CapabilityBoundingSet","AmbientCapabilities","BindPaths","ReadWritePaths","MemoryOOMGroup","LimitFSIZE","LimitFSIZESoft","ExecMainCode","ExecMainStatus","ExecMainStartTimestampMonotonic","Result","Type","PAMName");
     private final SocketChannel socket;
     private final Selector selector;
     private final Map<String,Object> socketIdentity;
@@ -97,6 +97,23 @@ final class R8LinuxManagerChannel implements AutoCloseable {
             String decoded=property(field,signature,data);data.end();result.put(field,decoded);
         }
         checkManager();return Map.copyOf(result);
+    }
+    /** Actual, authenticated service-manager command population and per-command completion fields. */
+    record Command(String path,List<String> argv,boolean ignoreFailure,long startMonotonic,long endMonotonic,long pid,int code,int status){Command{argv=List.copyOf(argv);}}
+    synchronized List<Command> commands(String name,String property)throws IOException{
+        require(name.endsWith(".service")&&Set.of("ExecStart","ExecStartPre","ExecStartPost","ExecStop","ExecStopPost","ExecReload").contains(property),"Actual service command property outside launch scope");
+        checkManager();Writer request=new Writer();request.string(SYSTEMD+".Service");request.string(property);
+        Message reply=call(managerOwner,unitPath(name),PROPERTIES,"Get","ss",request,managerOwner,deadline());
+        require("v".equals(reply.signature()),"Actual service command property is not a variant");Reader data=reply.bodyReader();
+        require("a(sasbttttuii)".equals(data.signature()),"Actual service command record signature differs");
+        int end=data.arrayEnd(8);List<Command> result=new ArrayList<>();
+        while(data.position()<end){
+            require(result.size()<16,"Actual service command population exceeds bound");data.align(8);
+            String path=data.string();List<String> argv=data.strings();boolean ignore=data.bool();data.u64();long start=data.u64();data.u64();long finish=data.u64();
+            long pid=data.u32();int code=(int)data.u32(),status=(int)data.u32();
+            result.add(new Command(path,argv,ignore,start,finish,pid,code,status));
+        }
+        require(data.position()==end,"Actual service command record extent differs");data.end();checkManager();return List.copyOf(result);
     }
     /** Stop only an AICompiler unit whose exact current invocation was independently observed. */
     synchronized String stop(String name,String invocation) throws IOException {

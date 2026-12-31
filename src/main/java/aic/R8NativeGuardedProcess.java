@@ -51,8 +51,10 @@ final class R8NativeGuardedProcess {
         require(launch.kind()==launchRole,"Native launch role differs from admitted effect");
         require(!admissionClosed.getAsBoolean()&&startDeadline-System.nanoTime()>0&&Instant.now().isBefore(Instant.parse(lease.plan.expiresAt())),"Actual native process admission closed or start deadline expired");
         boolean windowsConsumer=host.grant.host()==R8Product.Host.WINDOWS&&launchRole==R8HostProviders.LaunchKind.NATIVE_ARTIFACT;
-        R8ProtectedNativeManagedPlan windowsManaged=windowsConsumer&&lease.reservation.managed() instanceof R8ProtectedNativeManagedPlan actual?actual:null;
-        require(!windowsConsumer||windowsManaged!=null&&windowsManaged.supportsWindowsStartup(),"Actual installed Windows startup source unavailable");
+        boolean darwinConsumer=host.grant.host()==R8Product.Host.MACOS&&launchRole==R8HostProviders.LaunchKind.NATIVE_ARTIFACT;
+        R8ProtectedNativeManagedPlan nativeManaged=(windowsConsumer||darwinConsumer)&&lease.reservation.managed() instanceof R8ProtectedNativeManagedPlan actual?actual:null;
+        require(!windowsConsumer||nativeManaged!=null&&nativeManaged.supportsWindowsStartup(),"Actual installed Windows startup source unavailable");
+        require(!darwinConsumer||nativeManaged!=null&&nativeManaged.supportsDarwinStartup(),"Actual installed Darwin startup source unavailable");
         R8ExecutionGuard.Spec selected=host.spec(permission,stage,launch);
         // The actual OS adapter receives the same lease identity, not a child-supplied assertion.
         Map<String,Object> control=new LinkedHashMap<>(selected.control());control.put("effectLeaseId",lease.id);control.put("effectActionId",lease.plan.ref().artifactId());control.put("effectActorId",lease.plan.actorId());
@@ -66,11 +68,11 @@ final class R8NativeGuardedProcess {
         Thread monitor=new Thread(()->{
             try{
                 R8ExecutionGuard.MonitorControl tracking=new R8ExecutionGuard.MonitorControl(){
-                    @Override public boolean nativeStartupRequired(){return windowsConsumer;}
+                    @Override public boolean nativeStartupRequired(){return windowsConsumer||darwinConsumer;}
                     @Override public R8GuardChannel.Ref beforeNativeRelease(R8ExecutionGuard.Pending pending)throws R8ExecutionGuard.GuardFailure{
-                        require(windowsManaged!=null&&windowsConsumer&&spec.domain()==R8ExecutionGuard.Domain.NATIVE,"Actual suspended Windows native consumer startup unavailable");
-                        R8SymbolJson.Checkpoint check=()->require(startDeadline-System.nanoTime()>0&&!stopRequested(),"Actual Windows startup release deadline or admission closed");
-                        check.check();R8GuardChannel.Ref endpoint=windowsManaged.prepareWindowsTarget(lease,supervisor.nativeActorAuthority(),pending,check);check.check();supervisor.verifyControllerNativeProof(endpoint);return endpoint;
+                        require(nativeManaged!=null&&(windowsConsumer||darwinConsumer)&&spec.domain()==R8ExecutionGuard.Domain.NATIVE,"Actual suspended native consumer startup unavailable");
+                        R8SymbolJson.Checkpoint check=()->require(startDeadline-System.nanoTime()>0&&!stopRequested(),"Actual native startup release deadline or admission closed");
+                        check.check();R8GuardChannel.Ref endpoint=windowsConsumer?nativeManaged.prepareWindowsTarget(lease,supervisor.nativeActorAuthority(),pending,check):nativeManaged.prepareDarwinTarget(lease,supervisor.nativeActorAuthority(),pending,check);check.check();supervisor.verifyControllerNativeProof(endpoint);return endpoint;
                     }
                     @Override public void released(R8ExecutionGuard.Session session){additional.released(session);}
                     @Override public void started(R8ExecutionGuard.Sample sample){additional.started(sample);running.first.complete(new Start(sample,null,Instant.now()));}

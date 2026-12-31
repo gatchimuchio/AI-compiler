@@ -61,6 +61,7 @@ final class R8NativeManagedAuthority implements R8NativeProcessAuthority.Managed
         if(!files.isEmpty()){require(binding.demand().getOrDefault(new CounterKey(Metric.TOTAL_FILE_COUNT,binding.runtime().ledgerId()),-1L)==total,"Actual total file entry reservation differs");Map<Long,Long> actualRoots=new LinkedHashMap<>();binding.demand().forEach((k,v)->{if(k.metric()==Metric.PER_PATH_FILE_COUNT)actualRoots.put(k.scopeIdentity(),v);});require(rooted.equals(actualRoots),"Actual per-root file reservation differs");}
         R8NativeManagedLedgerBacking backing=new R8NativeManagedLedgerBacking(binding,actual.actualBootstrap());
         require(grant.host()!=R8Product.Host.WINDOWS||backing.supportsWindowsStartup(),"Actual Windows native admission does not contain an installed guarded startup source");
+        require(grant.host()!=R8Product.Host.MACOS||backing.supportsDarwinStartup(),"Actual Darwin native admission does not contain an installed guarded startup source");
         return new R8ProtectedNativeManagedPlan(binding,backing,ref->{guard.verifyControllerNativeProof(ref);return guard.readNativeAdmissionBytes(ref);});
     }
     private static void require(boolean ok,String message){if(!ok)throw new AicException("E_ENFORCEMENT_UNAVAILABLE",message);}

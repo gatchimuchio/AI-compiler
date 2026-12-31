@@ -20,14 +20,14 @@ import java.util.*;
 final class R8WindowsRootLedgerAccounting {
     private R8WindowsRootLedgerAccounting(){}
     record Result(Ref completion,Ref actualTargetView,R8NativeInitialLedgerCapture before,R8NativeInitialLedgerCapture after,
-                  Map<CounterKey,Long> leaseConsumed,long bootstrapPrimaryThreadConsumed,String beforeFullSha256,String afterFullSha256){
+                  Map<CounterKey,Long> leaseConsumed,long bootstrapPrimaryThreadConsumed,String beforeFullSha256,String afterFullSha256) implements R8NativeBootstrapHeap.RootAccountingResult{
         Result{
             for(Object value:List.of(completion,actualTargetView,before,after,beforeFullSha256,afterFullSha256))Objects.requireNonNull(value);
             leaseConsumed=Map.copyOf(leaseConsumed);require(bootstrapPrimaryThreadConsumed==1&&leaseConsumed.values().stream().allMatch(n->n==1L)
                     &&beforeFullSha256.matches("[0-9a-f]{64}")&&afterFullSha256.matches("[0-9a-f]{64}"),"Actual Windows root counter conversion result unavailable");
         }
     }
-    private record Observation(R8NativeInitialLedgerCapture before,R8NativeInitialLedgerCapture after){}
+    record Observation(R8NativeInitialLedgerCapture before,R8NativeInitialLedgerCapture after){}
 
     static Result consume(Binding binding,R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,R8NativeMappedLedgerFactory.Initialized initialized,
                           R8WindowsProtectedMapping mapping,R8NativeLocalLedgerReservation.Result reservation,R8WindowsGuard.NativeRootGate gate,
@@ -65,8 +65,8 @@ final class R8WindowsRootLedgerAccounting {
             var unresolved=new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Windows root ledger accounting unresolved",true);unresolved.addSuppressed(failure);throw unresolved;
         }
     }
-    private static Observation mutate(Binding binding,R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,R8NativeMappedLedgerFactory.Initialized initialized,
-                                      R8NativeLocalLedgerReservation.Result reservation,RootLedgerTransaction transaction,Access access,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+    static Observation mutate(Binding binding,R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,R8NativeMappedLedgerFactory.Initialized initialized,
+                                      R8NativeLocalLedgerReservation.Result reservation,R8NativeBootstrapHeap.RootAccountingTransaction transaction,Access access,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         Admission admission=initialized.result().admission();R8NativeLocalLedgerController controller=initialized.controller();
         var before=R8NativeInitialLedgerCapture.captureRootAccounting(binding,heap.lease(),supervisor,controller,admission,transaction,access,"BEFORE_ROOT_ACCOUNTING",check);
         Map<Region,byte[]> expected=new LinkedHashMap<>();

@@ -315,7 +315,10 @@ final class R8MacNative {
         private static final class Calls {
             static final MethodHandle ACQUIRE=bind("task_for_pid",int.class,I,new Class<?>[]{int.class,int.class,A},I,I,P),
                     VERIFY=bind("pid_for_task",int.class,I,new Class<?>[]{int.class,A},I,P),
-                    CLOSE=bind("mach_port_deallocate",int.class,I,new Class<?>[]{int.class,int.class},I,I);
+                    CLOSE=bind("mach_port_deallocate",int.class,I,new Class<?>[]{int.class,int.class},I,I),
+                    THREADS=bind("task_threads",int.class,I,new Class<?>[]{int.class,A,A},I,P,P),
+                    THREAD_INFO=bind("thread_info",int.class,I,new Class<?>[]{int.class,int.class,A,A},I,I,P,P),
+                    VM_DEALLOCATE=bind("mach_vm_deallocate",int.class,I,new Class<?>[]{int.class,long.class,long.class},I,L,L);
             static int self(){return MemoryAccess.getInt(CLinker.systemLookup().lookup("mach_task_self_").orElseThrow().asSegment(4,ResourceScope.globalScope()));}
         }
         private final int pid,self,port;
@@ -337,6 +340,29 @@ final class R8MacNative {
             try(ResourceScope s=ResourceScope.newConfinedScope()){
                 MemorySegment value=nativeBuffer(4,s);success(integer(Calls.VERIFY,port,value.address()),"pid_for_task");
                 require(MemoryAccess.getInt(value)==pid,"Actual Mach task and owned process differ");
+            }
+        }
+        /** The public Mach THREAD_IDENTIFIER_INFO returns a 64-bit kernel thread ID. */
+        long primaryThreadId()throws Exception{
+            verify();try(ResourceScope s=ResourceScope.newConfinedScope()){
+                MemorySegment address=nativeBuffer(8,s),count=nativeBuffer(4,s);
+                success(integer(Calls.THREADS,port,address.address(),count.address()),"actual task_threads");
+                MemoryAddress threads=MemoryAccess.getAddress(address);int n=MemoryAccess.getInt(count);
+                require(!threads.equals(MemoryAddress.NULL)&&n>0&&n<=1024,"Actual Mach thread array extent unavailable");
+                try{
+                    MemorySegment handles=threads.asSegment(Math.multiplyExact(4L,n),s);
+                    require(n==1,"Actual suspended image does not have one primary thread");
+                    int thread=MemoryAccess.getInt(handles);require(thread!=0,"Actual Mach primary thread right absent");
+                    MemorySegment info=nativeBuffer(24,s),words=nativeBuffer(4,s);MemoryAccess.setInt(words,6);
+                    success(integer(Calls.THREAD_INFO,thread,4,info.address(),words.address()),"THREAD_IDENTIFIER_INFO");
+                    long id=MemoryAccess.getLong(info);require(MemoryAccess.getInt(words)==6&&id!=0,"Actual Mach primary thread identifier layout or identity differs");
+                    return id;
+                }finally{
+                    MemorySegment handles=threads.asSegment(Math.multiplyExact(4L,n),s);Exception cleanup=null;
+                    for(int i=0;i<n;i++)try{success(integer(Calls.CLOSE,self,MemoryAccess.getIntAtOffset(handles,4L*i)),"Mach thread right release");}catch(Exception e){if(cleanup==null)cleanup=e;else cleanup.addSuppressed(e);}
+                    try{success(integer(Calls.VM_DEALLOCATE,self,threads.toRawLongValue(),Math.multiplyExact(4L,n)),"Mach thread list release");}catch(Exception e){if(cleanup==null)cleanup=e;else cleanup.addSuppressed(e);}
+                    if(cleanup!=null)throw cleanup;
+                }
             }
         }
         int port(){if(closed)throw new IllegalStateException("Actual guarded task port closed");return port;}

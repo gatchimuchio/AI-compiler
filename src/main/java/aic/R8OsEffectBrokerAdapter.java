@@ -31,6 +31,9 @@ final class R8OsEffectBrokerAdapter implements R8PosixBrokerBinding,R8WindowsGua
         Ref arm(Request exact,Ref preflight,DomainIdentity domain,R8PosixBrokerBinding.ChildStarter children,long deadline)throws R8ExecutionGuard.GuardFailure;
         Ref closeAdmissions(Request exact,Ref armed,DomainIdentity domain,long deadline)throws R8ExecutionGuard.GuardFailure;
         Ref settle(Request exact,Ref armed,Ref closed,DomainIdentity domain,long deadline)throws R8ExecutionGuard.GuardFailure;
+        default Ref observeWindowsMappingContinuity(Request exact,Ref armed,DomainIdentity domain,Map<String,Object> selection,long deadline)throws R8ExecutionGuard.GuardFailure{
+            throw new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Installed controller lacks mapping-specific Windows continuity observations",false);
+        }
     }
     /** Installed controller identity authenticated independently by the existing trusted host proof/custody authority. */
     record Peer(String controllerId,String providerId,String installationSha256,Ref actualProviderIdentity,String privateChannelIdentity){
@@ -120,7 +123,31 @@ final class R8OsEffectBrokerAdapter implements R8PosixBrokerBinding,R8WindowsGua
         return new R8WindowsGuard.ArmedIsolation(){
             @Override public void closeAdmissions()throws R8ExecutionGuard.GuardFailure{close(e);}
             @Override public R8WindowsGuard.IsolationSettlement settlementEvidence()throws R8ExecutionGuard.GuardFailure{Terminal t=settle(e);return new R8WindowsGuard.IsolationSettlement(actual.runId(),actual.operationId(),actual.providerId(),actual.guardIdentity(),R8WindowsGuard.SettlementState.valueOf(t.state().name()),t.observations(),t.writes(),t.values());}
+            @Override public R8WindowsGuard.MappingContinuityObservation observeMappingContinuity(Map<String,Object> selected)throws R8ExecutionGuard.GuardFailure{
+                return mappingContinuity(e,selected);
+            }
         };
+    }
+    private R8WindowsGuard.MappingContinuityObservation mappingContinuity(Entry e,Map<String,Object> selected)throws R8ExecutionGuard.GuardFailure{
+        Map<String,Object> selection=R8ObjectModel.freezeMap(selected);
+        synchronized(e){
+            require(e.phase==Phase.ARMED&&e.domain!=null&&WINDOWS.equals(e.domain.providerId())&&e.armed!=null,
+                    "Actual Windows root effect isolation is not armed",false);
+            return bounded(()->{
+                long until=deadline(PREFLIGHT_NS);
+                Ref observed=controller.observeWindowsMappingContinuity(e.request,e.armed.reference(),e.domain,selection,until);
+                byte[] bytes=read(e,observed,until);Map<String,Object> proof=Json.object(Json.parse(bytes));
+                identity(e,proof,"OS_EFFECT_WINDOWS_MAPPING_CONTINUITY/1",e.domain);
+                require(selection.equals(proof.get("mappingSelection"))&&e.armed.reference().wire().equals(proof.get("armedRef"))
+                        &&number(proof.get("ordinal"))>=e.armed.meter().ordinal()&&"OBSERVED".equals(proof.get("state"))
+                        &&Boolean.TRUE.equals(proof.get("actualRetainedSharedBackingIdentityVerified"))
+                        &&Boolean.TRUE.equals(proof.get("actualNoReplacementOrUnmediatedUnmap"))&&Boolean.TRUE.equals(proof.get("actualProtectionRemainsArmed")),
+                        "Actual authenticated Windows mapping continuity observation differs or is incomplete",false);
+                Ref raw=Ref.read(proof.get("actualRawControlObservation"));
+                require(!raw.equals(observed)&&raw.sizeBytes()>0,"Actual mapping-specific OS control evidence must be separate from its conclusion",false);
+                return new R8WindowsGuard.MappingContinuityObservation(observed,bytes,raw,read(e,raw,until));
+            },PREFLIGHT_NS,false);
+        }
     }
     private Entry preflightEntry(R8ExecutionGuard.Spec spec,String provider,String sid)throws R8ExecutionGuard.GuardFailure{
         try{

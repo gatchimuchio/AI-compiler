@@ -4,6 +4,9 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodType;
 import java.util.List;
 import java.util.Map;
+import java.util.ArrayList;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import jdk.incubator.foreign.CLinker;
 import jdk.incubator.foreign.FunctionDescriptor;
 import jdk.incubator.foreign.MemoryAccess;
@@ -44,6 +47,8 @@ final class R8LinuxClock {
             FunctionDescriptor.of(CLinker.C_INT,CLinker.C_INT,CLinker.C_INT));
     private static final MethodHandle CLOSE_RANGE=sym("close_range",MethodType.methodType(int.class,int.class,int.class,int.class),
             FunctionDescriptor.of(CLinker.C_INT,CLinker.C_INT,CLinker.C_INT,CLinker.C_INT));
+    private static final MethodHandle SECCOMP_SYSCALL=sym("syscall",MethodType.methodType(long.class,long.class,long.class,long.class,MemoryAddress.class),
+            FunctionDescriptor.of(CLinker.C_LONG,CLinker.C_LONG,CLinker.asVarArg(CLinker.C_LONG),CLinker.asVarArg(CLinker.C_LONG),CLinker.asVarArg(CLinker.C_POINTER)));
 
     private R8LinuxClock() {}
 
@@ -102,6 +107,49 @@ final class R8LinuxClock {
         try{if((int)CLOSE_RANGE.invokeExact(3,-1,4)!=0)throw new IllegalStateException("CLOEXEC worker boundary unavailable");}
         catch(Throwable e){throw new IllegalStateException("Actual worker descriptor isolation unavailable",e);}
     }
+    private record Filter(int code,int jt,int jf,int value){}
+    /** Process creation is forbidden in a worker/tool payload. pthread clone remains available.
+     * Linux seccomp_data: nr i32 at 0, arch u32 at 4, args[0] u64 at 16.
+     * Use TSYNC for the existing trusted bootstrap JVM as well as inheriting across exec. */
+    static int installNoChildProcessFilter()throws Exception{
+        String arch=System.getProperty("os.arch","");boolean x64=arch.equals("amd64")||arch.equals("x86_64");
+        boolean a64=arch.equals("aarch64")||arch.equals("arm64");
+        if(!x64&&!a64)throw new IllegalStateException("Actual Linux no-process filter ABI unavailable");
+        int architecture=x64?0xc000003e:0xc00000b7,clone=x64?56:220;
+        int kill=0x80000000,deny=0x00050001,nosys=0x00050026,allow=0x7fff0000;
+        int threadMask=0x00010000|0x00000100|0x00000800; // CLONE_THREAD|CLONE_VM|CLONE_SIGHAND
+        List<Filter> program=new ArrayList<>(List.of(new Filter(0x20,0,0,4),new Filter(0x15,1,0,architecture),new Filter(0x06,0,0,kill),new Filter(0x20,0,0,0)));
+        if(x64){ // Reject x32 and other multiplexed syscall numbers.
+            program.add(new Filter(0x35,0,1,0x40000000));program.add(new Filter(0x06,0,0,kill));
+            program.add(new Filter(0x15,0,1,57));program.add(new Filter(0x06,0,0,deny));
+            program.add(new Filter(0x15,0,1,58));program.add(new Filter(0x06,0,0,deny));
+        }
+        // clone3's argument struct cannot be inspected by classic BPF. ENOSYS permits libc's clone fallback.
+        program.add(new Filter(0x15,0,1,435));program.add(new Filter(0x06,0,0,nosys));
+        program.add(new Filter(0x15,0,4,clone));program.add(new Filter(0x20,0,0,16));
+        program.add(new Filter(0x54,0,0,threadMask));program.add(new Filter(0x15,1,0,threadMask));program.add(new Filter(0x06,0,0,deny));
+        program.add(new Filter(0x06,0,0,allow));
+        int before=seccompFilters();
+        try(ResourceScope scope=ResourceScope.newConfinedScope()){
+            MemorySegment bpf=MemorySegment.allocateNative(program.size()*8L,4,scope).fill((byte)0);
+            for(int i=0;i<program.size();i++){
+                Filter f=program.get(i);long at=i*8L;
+                MemoryAccess.setShortAtOffset(bpf,at,(short)f.code());MemoryAccess.setByteAtOffset(bpf,at+2,(byte)f.jt());
+                MemoryAccess.setByteAtOffset(bpf,at+3,(byte)f.jf());MemoryAccess.setIntAtOffset(bpf,at+4,f.value());
+            }
+            MemorySegment descriptor=MemorySegment.allocateNative(16,8,scope).fill((byte)0);
+            MemoryAccess.setShortAtOffset(descriptor,0,(short)program.size());MemoryAccess.setAddressAtOffset(descriptor,8,bpf.address());
+            long rc=(long)SECCOMP_SYSCALL.invokeExact(x64?317L:277L,1L,1L,descriptor.address());
+            if(rc!=0)throw new IllegalStateException("Actual Linux seccomp TSYNC failed: "+rc);
+            int after=seccompFilters();if(after!=Math.addExact(before,1))throw new IllegalStateException("Actual inherited no-process filter count differs");return after;
+        }catch(Throwable e){if(e instanceof Exception ex)throw ex;throw new IllegalStateException("Actual Linux seccomp filter unavailable",e);}
+    }
+    private static int seccompFilters()throws Exception{
+        String status=Files.readString(Path.of("/proc/self/status"));
+        if(status.length()>65536||status.lines().noneMatch(row->row.matches("NoNewPrivs:\\s+1"))||status.lines().noneMatch(row->row.matches("Seccomp:\\s+2")))
+            throw new IllegalStateException("Actual bootstrap isolation unavailable before seccomp TSYNC");
+        return Integer.parseInt(status.lines().filter(row->row.startsWith("Seccomp_filters:")).findFirst().orElseThrow().substring("Seccomp_filters:".length()).strip());
+    }
     /** Exact worker exec retains the manager-owned private duplex fd0/fd1.
      * No Java child reaper or status protocol competes with the worker channel. */
     static void execWorker(String directory,List<String> argv,Map<String,String> env,String stderr)throws Exception{
@@ -116,5 +164,24 @@ final class R8LinuxClock {
             int rc=(int)EXEC.invokeExact(CLinker.toCString(argv.get(0),s).address(),vector(argv,s),vector(values,s));
             throw new IllegalStateException("Guarded worker exec returned "+rc);
         }catch(Throwable e){if(e instanceof Exception ex)throw ex;throw new IllegalStateException("Actual worker exec unavailable",e);}
+    }
+    /** Exact same-process executable transition for a separately admitted compiler tool. */
+    static void execCompilerTool(String directory,List<String> argv,Map<String,String> env,String stdin,String stdout,String stderr)throws Exception{
+        try(ResourceScope s=ResourceScope.newConfinedScope()){
+            if((int)CHDIR.invokeExact(CLinker.toCString(directory,s).address())!=0)throw new IllegalStateException("Tool directory not established");
+            redirect(s,stdin.isEmpty()?"/dev/null":stdin,0,0|0x20000);
+            redirect(s,stdout,1,1|64|128|0x20000);
+            redirect(s,stderr,2,1|64|128|0x20000);
+            if((int)CLOSE_RANGE.invokeExact(3,-1,4)!=0)throw new IllegalStateException("CLOEXEC tool descriptor boundary unavailable");
+            List<String> values=env.entrySet().stream().map(e->e.getKey()+"="+e.getValue()).toList();
+            int rc=(int)EXEC.invokeExact(CLinker.toCString(argv.get(0),s).address(),vector(argv,s),vector(values,s));
+            throw new IllegalStateException("Guarded tool exec returned "+rc);
+        }catch(Throwable e){if(e instanceof Exception ex)throw ex;throw new IllegalStateException("Actual compiler tool exec unavailable",e);}
+    }
+    private static void redirect(ResourceScope scope,String path,int destination,int flags)throws Throwable{
+        if(path.isEmpty())throw new IllegalStateException("Actual tool stream path unavailable");
+        int fd=(int)OPEN.invokeExact(CLinker.toCString(path,scope).address(),flags,0600);
+        if(fd<0||(int)DUP2.invokeExact(fd,destination)!=destination)throw new IllegalStateException("Actual tool stream descriptor unavailable");
+        if(fd!=destination&&(int)CLOSE.invokeExact(fd)!=0)throw new IllegalStateException("Actual tool stream original descriptor not closed");
     }
 }

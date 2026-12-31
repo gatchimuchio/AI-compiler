@@ -110,10 +110,14 @@ final class R8ProtectedNativeManagedPlan implements R8EffectBroker.ManagedPlan {
     @Override public Map<String,Long> bounds(){return cumulativeBounds;}
 
     boolean supportsWindowsStartup(){return binding.grant().host()==R8Product.Host.WINDOWS&&backing instanceof R8NativeManagedLedgerBacking actual&&actual.supportsWindowsStartup();}
+    boolean supportsDarwinStartup(){return binding.grant().host()==R8Product.Host.MACOS&&backing instanceof R8NativeManagedLedgerBacking actual&&actual.supportsDarwinStartup();}
     R8GuardChannel.Ref prepareWindowsTarget(Lease actual,R8ProtectedActorAuthority authority,R8ExecutionGuard.Pending pending,R8SymbolJson.Checkpoint launchCheck)throws R8ExecutionGuard.GuardFailure{
         require(supportsWindowsStartup()&&attempted.get()&&actual.plan.equals(binding.plan())&&actual.reservation.managed()==this&&actual.reservation.guardIdentity().equals(binding.guardIdentity()),"Actual Windows startup managed plan or lease differs");
         var ready=((R8NativeManagedLedgerBacking)backing).prepareWindowsTarget(leaseIdentity(actual),authority,pending,launchCheck);
         return ready.actualNativeStartupEndpoint();
+    }
+    R8GuardChannel.Ref prepareDarwinTarget(Lease actual,R8ProtectedActorAuthority authority,R8ExecutionGuard.Pending pending,R8SymbolJson.Checkpoint launchCheck)throws R8ExecutionGuard.GuardFailure{
+        require(supportsDarwinStartup()&&attempted.get()&&actual.plan.equals(binding.plan())&&actual.reservation.managed()==this&&actual.reservation.guardIdentity().equals(binding.guardIdentity()),"Actual Darwin startup managed plan or lease differs");return ((R8NativeManagedLedgerBacking)backing).prepareDarwinTarget(leaseIdentity(actual),authority,pending,launchCheck);
     }
     private LeaseIdentity leaseIdentity(Lease lease){return new LeaseIdentity(Json.text(lease.plan.identity().get("run_id")),lease.plan.sessionId(),lease.plan.operationId(),lease.plan.actorId(),lease.id,binding.guardIdentity(),lease.plan.ref(),lease.plan.binding(),lease.plan.authorization(),lease.plan.resourceProfile());}
 
@@ -143,10 +147,11 @@ final class R8ProtectedNativeManagedPlan implements R8EffectBroker.ManagedPlan {
         /** Preserve the original RESERVE receipt lineage across independently observed pre-payload root accounting. */
         private void applyRootAccounting(){
             if(rootAccountingApplied||!(backing instanceof R8NativeManagedLedgerBacking actualBacking))return;
-            R8WindowsRootLedgerAccounting.Result root=actualBacking.observedRootAccounting(lease);if(root==null)return;
+            R8NativeBootstrapHeap.RootAccountingResult root=actualBacking.observedRootAccounting(lease);if(root==null)return;
             require(previous.transition()==Transition.RESERVE&&root.bootstrapPrimaryThreadConsumed()==1,"Actual root accounting must follow its original reservation");
             Map<String,Object> proof=metadata(root.completion());
-            require("ACTUAL_NATIVE_WINDOWS_ROOT_LEDGER_ACCOUNTING_COMPLETE".equals(proof.get("kind"))&&binding.plan().identity().equals(proof.get("identity"))&&lease.leaseId().equals(proof.get("lease_id"))
+            String rootKind=switch(binding.grant().host()){case WINDOWS->"ACTUAL_NATIVE_WINDOWS_ROOT_LEDGER_ACCOUNTING_COMPLETE";case MACOS->"ACTUAL_NATIVE_DARWIN_ROOT_LEDGER_ACCOUNTING_COMPLETE";default->throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual native root accounting provider differs");};
+            require(rootKind.equals(proof.get("kind"))&&binding.plan().identity().equals(proof.get("identity"))&&lease.leaseId().equals(proof.get("lease_id"))
                     &&previous.evidence().wire().equals(proof.get("actual_reservation_receipt_ref"))&&root.before().snapshotRef().wire().equals(proof.get("before_snapshot_ref"))&&root.after().snapshotRef().wire().equals(proof.get("after_snapshot_ref"))
                     &&root.beforeFullSha256().equals(proof.get("before_full_backing_sha256"))&&root.afterFullSha256().equals(proof.get("actual_full_backing_sha256"))&&Boolean.TRUE.equals(proof.get("all_other_ledger_bytes_verified_preserved")),"Actual root accounting proof belongs to another reservation");
             Snapshot before=snapshot(lease,root.before().snapshotRef()),after=snapshot(lease,root.after().snapshotRef());

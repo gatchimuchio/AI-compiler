@@ -54,6 +54,7 @@ final class R8LinuxGuard implements Provider {
         final long initialBootNs;
         final boolean nativeClock;
         final R8LinuxManagerChannel manager;
+        final R8ProtectedActorAuthority actors;
         volatile long peakRssBytes;
         volatile boolean known = true;
         volatile boolean violation;
@@ -66,10 +67,11 @@ final class R8LinuxGuard implements Provider {
         final Map<Domain,Long> groupStart=new java.util.EnumMap<>(Domain.class);
         final Set<String> operationIds=new LinkedHashSet<>();
         int operations;
-        RunDomain(Path parent,boolean nativeClock,R8LinuxManagerChannel manager) throws Exception {
+        RunDomain(Path parent,boolean nativeClock,R8LinuxManagerChannel manager,R8ProtectedActorAuthority actors) throws Exception {
             this.parent = parent;
             this.nativeClock=nativeClock;
             this.manager=manager;
+            this.actors=actors;
             key = Files.readAttributes(parent, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).fileKey();
             require(key != null, "parent identity unavailable");
             initialCpuNs = Math.multiplyExact(counters(parent.resolve("cpu.stat")).get("usage_usec"), 1000);
@@ -149,7 +151,7 @@ final class R8LinuxGuard implements Provider {
     private synchronized RunDomain begin(Spec spec, Config c) throws Exception {
         RunDomain domain = runs.get(spec.runId());
         if (domain == null) {
-            domain = new RunDomain(c.parent,c.nativeGate,c.manager);
+            domain = new RunDomain(c.parent,c.nativeGate,c.manager,c.actors);
             runs.put(spec.runId(), domain);
         }
         domain.identity();
@@ -174,13 +176,14 @@ final class R8LinuxGuard implements Provider {
             boolean exceeded=domain.violation||ms>cpuMs||domain.peakRssBytes>rssBytes
                     ||finalGroups.getOrDefault(Domain.COMPILER,0L)>180_000_000_000L
                     ||finalGroups.getOrDefault(Domain.NATIVE,0L)>30_000_000_000L;
-            return new WholeRun(runId, ms, domain.peakRssBytes, domain.known && empty, empty,exceeded,
+            var actorState=domain.actors.ledger().snapshot();boolean actorsComplete=actorState.allWorkloadTerminal()&&!actorState.unresolved()&&!actorState.nativeDelegated();
+            return new WholeRun(runId, ms, domain.peakRssBytes, domain.known && empty&&actorsComplete, empty,exceeded,
                     Map.of("parent", domain.parent.toString(), "initialCpuNs", domain.initialCpuNs,
                             "finalCpuNs", end, "operationCount", domain.operations,
                             "measuredParentPeakRssBytes", domain.peakRssBytes,
                             "actualManagerChannel",domain.manager.evidence(),
-                            "actorLifecycleObservations",domain.actorObservations(),"actorLifecycleComplete",false,
-                            "actorLifecycleLimitation","Cgroup cumulative totals and sampled PID identities do not independently enumerate all exited process births"));
+                            "actorLifecycleObservations",domain.actorObservations(),"actorLifecycleComplete",actorsComplete,
+                            "actual_common_actor_history_refs",actorState.retainedHistory().stream().map(R8GuardChannel.Ref::wire).toList()));
         } catch (Exception e) {
             domain.known = false;
             throw new GuardFailure("E_GUARD_UNKNOWN", String.valueOf(e.getMessage()), true);
@@ -191,11 +194,7 @@ final class R8LinuxGuard implements Provider {
         Config c=null;RunDomain existing=runningDomain(spec.runId());
         try {
             c = configuration(spec,existing);
-            return new Preflight(false, actorLaunchBlocker(c),
-                    Map.of("provider", "AIC-HOST-LINUX-CGROUP2/1", "parent", c.parent.toString(),
-                            "slice", c.slice, "clock", "CLOCK_BOOTTIME","state","BLOCKED",
-                            "actual_manager_channel",c.manager.evidence(),"actor_ledger_run",c.actors.ledger().snapshot().runId(),
-                            "actual_actor_admission_available",false));
+            return compilerLaunchPreflight(spec,c);
         } catch (Exception | LinkageError e) {
             return new Preflight(false, String.valueOf(e.getMessage()),
                     Map.of("provider", "AIC-HOST-LINUX-CGROUP2/1", "state", "BLOCKED"));
@@ -208,9 +207,11 @@ final class R8LinuxGuard implements Provider {
         LinuxSession session = null;Config config=null;RunDomain existing=runningDomain(spec.runId());
         try {
             config = configuration(spec,existing);
-            requireActualActorLaunch(config);
+            Preflight launchPreflight=compilerLaunchPreflight(spec,config);
+            require(launchPreflight.ready(),launchPreflight.reason());
             session = new LinuxSession(spec, config, begin(spec, config));
             session.run.register(session.unit,spec);
+            session.reserveCompilerActors(launchPreflight);
             session.armControls();
             LinuxSession armed=session;
             armed.monitorPending();
@@ -317,15 +318,17 @@ final class R8LinuxGuard implements Provider {
         }catch(Exception|LinkageError failure){if(current==null)try{manager.close();}catch(IOException ignored){}throw failure;}
     }
 
-    private static String actorLaunchBlocker(Config config){
-        return "Actual protected systemd creation/lifecycle authority unavailable for all per-run actors: manager client, private PID namespace/service gate, "+
-                (config.nativeGate?"same-PID worker exec or distinct native payload and worker stop-post":"distinct RV64 PRE, MAIN and POST")+
-                "; existing process-free manager query/stop channel does not establish their pre-creation admission or complete independent birth/retirement history";
-    }
-    private static void requireActualActorLaunch(Config config) throws IOException {
-        // The current transient-service launch does not report every physical birth before useful execution.
-        // Never enter the legacy create path on the strength of cgroup sampling or manager identity alone.
-        throw new IOException(actorLaunchBlocker(config));
+    private static Preflight compilerLaunchPreflight(Spec spec,Config config)throws Exception{
+        String version=String.valueOf(config.manager.evidence().get("actual_manager_version"));
+        var match=java.util.regex.Pattern.compile("^(?:v)?([0-9]+)(?:[. ~(-]|$)").matcher(version);
+        boolean privatePids=match.find()&&Integer.parseInt(match.group(1))>=257;
+        boolean compiler=spec.domain()==Domain.COMPILER;
+        boolean ready=compiler&&config.nativeGate&&privatePids;
+        String reason=ready?"Actual guarded same-PID compiler launch plan available":!compiler?"Actual Linux native post-exec mapping and protected startup admission unavailable":!config.nativeGate?"Actual RV64 no-new-process and complete PRE/MAIN/POST actor authority unavailable":"Actual systemd PrivatePIDs service support unavailable";
+        return new Preflight(ready,reason,Json.obj("provider","AIC-HOST-LINUX-CGROUP2/1","parent",config.parent.toString(),"slice",config.slice,
+                "clock","CLOCK_BOOTTIME","state",ready?"PREFLIGHT_READY":"BLOCKED","actual_manager_channel",config.manager.evidence(),
+                "actor_ledger_run",config.actors.ledger().snapshot().runId(),"actual_actor_admission_available",ready,
+                "actor_plan",List.of("manager-client","same-PID compiler gate and exec","single stop-post gate"),"before_payload_no_new_process_filter_required",true));
     }
 
     private static final class LinuxSession implements Session {
@@ -342,6 +345,10 @@ final class R8LinuxGuard implements Provider {
         R8ExecutionGuard.WorkerPipe workerPipe;
         long gatePid;
         String gateGeneration;
+        R8ActorLedger.Reservation clientReservation,mainReservation,postReservation;
+        R8ActorLedger.Identity clientActor,mainActor,postActor,managerActor;
+        boolean creationInvoked,actorsSettled;
+        int gateFilterCount;
         R8PosixBrokerBinding.Armed effectBroker;
         R8PosixBrokerBinding.Domain brokerDomain;
         Path nioGate;
@@ -365,16 +372,31 @@ final class R8LinuxGuard implements Provider {
         }
 
         private boolean worker(){return Boolean.TRUE.equals(spec.control().get("guardWorker"));}
+        private R8ActorLedger.Reservation reserveActor(Preflight actual,R8ActorLedger.Role role,R8ActorLedger.Identity parent){
+            var intent=new R8ActorLedger.LaunchIntent(spec.operationId(),R8ActorLedger.Domain.COMPILER,role,parent,null,R8ActorLedger.Charge.PROCESS_AND_CHILD);
+            return config.actors.reserve(intent,config.actors.preAdmission(spec,intent,actual));
+        }
+        void reserveCompilerActors(Preflight actual){
+            managerActor=config.actors.liveIdentity(1,String.valueOf(config.manager.evidence().get("manager_native_generation")));
+            // All three per-run actors are reserved before the first manager communication that can create one.
+            clientReservation=reserveActor(actual,R8ActorLedger.Role.OTHER_HELPER,config.actors.supervisor());
+            mainReservation=reserveActor(actual,worker()?R8ActorLedger.Role.WORKER:"LINK".equals(spec.control().get("action"))?R8ActorLedger.Role.LINKER:R8ActorLedger.Role.OTHER_HELPER,managerActor);
+            postReservation=reserveActor(actual,R8ActorLedger.Role.BOOTSTRAP,managerActor);
+        }
+        private R8ActorLedger.Identity actorBorn(R8ActorLedger.Reservation reservation,long pid,String generation,Map<String,Object> actual){
+            var identity=config.actors.liveIdentity(pid,generation);var parent=config.actors.observedPhysicalParent(pid);
+            return config.actors.birth(reservation,new R8ProtectedActorAuthority.BirthObservation(spec.operationId(),identity,parent,true,actual));
+        }
         void armControls() throws Exception {
             byte[] plan = Json.bytes(Json.obj("nonce", nonce, "argv", spec.argv(),
                     "environment", spec.environment(), "workingDirectory", spec.workingDirectory().toString(),
                     "stdin", spec.stdin() == null ? "" : spec.stdin().toString(),
                     "stdout", spec.stdout() == null ? "" : spec.stdout().toString(),
                     "stderr", spec.stderr() == null ? "" : spec.stderr().toString(),
-                    "outputLimit", Long.toString(spec.outputLimit()), "wallMs", Long.toString(spec.wallMs()),"guardWorker",worker()));
+                    "outputLimit", Long.toString(spec.outputLimit()), "wallMs", Long.toString(spec.wallMs()),"guardWorker",worker(),"compilerSamePid",true));
             require(plan.length <= MAX_CONTROL_BYTES, "bootstrap plan too large");
             List<String> command = new ArrayList<>(List.of(config.runTool.toString(), "--system",
-                    "--unit=" + unit, "--slice=" + config.slice, "--quiet", "--wait", "--pipe",
+                    "--unit=" + unit, "--slice=" + config.slice, "--quiet", "--wait", "--pipe","--no-ask-password",
                     "--service-type=exec", "--property=User=" + config.user,
                     "--property=BindsTo=" + config.supervisorUnit, "--property=After=" + config.supervisorUnit,
                     "--property=RootDirectory=" + servicePath(config.isolation),
@@ -385,7 +407,7 @@ final class R8LinuxGuard implements Provider {
                     "--property=PrivateNetwork=yes", "--property=PrivateDevices=yes",
                     "--property=PrivateMounts=yes", "--property=PrivatePIDs=yes", "--property=RestrictNamespaces=yes",
                     "--property=RestrictSUIDSGID=yes", "--property=CapabilityBoundingSet=",
-                    "--property=AmbientCapabilities=", "--property=Delegate=no", "--property=KillMode=control-group",
+                    "--property=AmbientCapabilities=", "--property=Delegate=no", "--property=KillMode=control-group","--property=Restart=no",
                     "--property=CPUAccounting=yes", "--property=MemoryAccounting=yes", "--property=TasksAccounting=yes",
                     "--property=CPUQuota=" + (config.cpus * 100L) + "%", "--property=CPUQuotaPeriodSec=100ms",
                     "--property=MemoryMax=" + spec.rssBytes(), "--property=MemorySwapMax=0",
@@ -394,9 +416,8 @@ final class R8LinuxGuard implements Provider {
                     "--property=SystemCallFilter=~@mount @reboot @swap @module @raw-io @privileged ptrace process_vm_readv process_vm_writev pidfd_getfd"));
             if(config.nativeGate&&spec.control().containsKey("actualNativeEffectLease"))command.add("--property=LimitFSIZE="+R8ExecutionGuard.fileExtentLimit(spec));
             if (config.nativeGate) {
-                if(worker())command.addAll(List.of("--property=RemainAfterExit=no",
-                        "--property=ExecStopPost=:"+servicePath(config.java)+" -cp "+servicePath(config.jar)+" "+PostGate.class.getName().replace("$","$$")));
-                else command.add("--property=RemainAfterExit=yes");
+                command.addAll(List.of("--property=RemainAfterExit=no",
+                        "--property=ExecStopPost=:"+servicePath(config.java)+" --add-modules jdk.incubator.foreign --enable-native-access=ALL-UNNAMED -cp "+servicePath(config.jar)+" "+PostGate.class.getName().replace("$","$$")));
                 command.addAll(List.of("--",config.java.toString(),"--add-modules","jdk.incubator.foreign",
                         "--enable-native-access=ALL-UNNAMED","-cp",config.jar.toString(),Bootstrap.class.getName()));
             }
@@ -428,7 +449,11 @@ final class R8LinuxGuard implements Provider {
             if (config.nativeGate) pb.redirectError(ProcessBuilder.Redirect.DISCARD);
             else if(!worker())pb.redirectInput(Path.of(spec.stdin() == null ? "/dev/null" : spec.stdin().toString()).toFile());
             startBoot = boot();
+            creationInvoked=true;
             launch = pb.start();
+            long clientPid=launch.pid();String clientGeneration=generation(clientPid);
+            require(launch.isAlive()&&Files.isSameFile(PROC.resolve(Long.toString(clientPid)).resolve("exe"),config.runTool),"Actual pinned manager client image or liveness differs");
+            clientActor=actorBorn(clientReservation,clientPid,clientGeneration,Json.obj("kind","ACTUAL_LINUX_MANAGER_CLIENT","pid",Long.toString(clientPid),"generation",clientGeneration,"approved_executable",config.runTool.toString(),"actual_manager_channel",config.manager.evidence(),"trusted_client_no_payload",true));
             String ready;
             if (config.nativeGate) {
                 commands = new DataOutputStream(launch.getOutputStream());
@@ -459,13 +484,14 @@ final class R8LinuxGuard implements Provider {
                     "PrivateNetwork", "PrivateDevices", "PrivateMounts", "PrivatePIDs", "RestrictNamespaces",
                     "RestrictSUIDSGID", "Delegate", "User", "KillMode", "ProtectSystem",
                     "CapabilityBoundingSet", "AmbientCapabilities", "BindPaths", "ReadWritePaths", "MemoryOOMGroup",
-                    "BindsTo", "After","LimitFSIZE","LimitFSIZESoft");
+                    "BindsTo", "After","LimitFSIZE","LimitFSIZESoft","Restart","RemainAfterExit","Type","PAMName");
             invocation = p.get("InvocationID");
             require(invocation != null && invocation.matches("[0-9a-f]{32}")
                     && !invocation.equals("00000000000000000000000000000000"), "unit invocation identity absent");
             require(unit.equals(p.get("Id")) && (config.nativeGate ? "active" : "activating").equals(p.get("ActiveState"))
                     && config.user.equals(p.get("User")) && "no".equals(p.get("Delegate"))
-                    && "control-group".equals(p.get("KillMode")), "actual launch identity mismatch");
+                    && "control-group".equals(p.get("KillMode"))&&"no".equals(p.get("Restart"))&&"no".equals(p.get("RemainAfterExit"))&&"exec".equals(p.get("Type"))&&"".equals(p.get("PAMName")), "actual launch identity mismatch");
+            verifyManagerCommandPopulation();
             require(List.of(p.getOrDefault("BindsTo","").split("\\s+")).contains(config.supervisorUnit)
                     && List.of(p.getOrDefault("After","").split("\\s+")).contains(config.supervisorUnit),
                     "manager supervisor lifetime binding absent");
@@ -502,8 +528,12 @@ final class R8LinuxGuard implements Provider {
             String status = read(PROC.resolve(Long.toString(pid)).resolve("status"));
             String ns = status.lines().filter(x -> x.startsWith("NSpid:")).findFirst().orElseThrow();
             String[] namespacePids = ns.substring("NSpid:".length()).trim().split("\\s+");
-            require(namespacePids.length > 1 && ready.equals(nonce + ":" + namespacePids[namespacePids.length - 1]),
+            String[] acknowledgement=ready.split(":",-1);
+            require(namespacePids.length > 1&&acknowledgement.length==3&&nonce.equals(acknowledgement[0])&&namespacePids[namespacePids.length-1].equals(acknowledgement[1])&&"1".equals(acknowledgement[1]),
                     "incorrect gate namespace identity");
+            gateFilterCount=Integer.parseInt(acknowledgement[2]);
+            require(gateFilterCount>=2&&seccompFilterCount(pid)==gateFilterCount,"Actual synchronized no-process filter count missing from trusted compiler gate");
+            mainActor=actorBorn(mainReservation,pid,gateGeneration,Json.obj("kind","ACTUAL_LINUX_SYSTEMD_COMPILER_GATE","unit",unit,"invocation",invocation,"leaf",leaf.toString(),"pid",Long.toString(pid),"generation",gateGeneration,"actual_single_namespace_init",true,"actual_no_process_filter_count",gateFilterCount,"payload_released",false));
             run.actorObservation(Map.of("operationId",spec.operationId(),"domain",spec.domain().name(),"pid",pid,
                     "generation",gateGeneration,"role","TRUSTED_BOOTSTRAP","invocation",invocation,
                     "observedMonoNs",boot(),"localPid",Long.parseLong(namespacePids[namespacePids.length-1])));
@@ -523,6 +553,58 @@ final class R8LinuxGuard implements Provider {
                             "memory.oom.group",read(leaf.resolve("memory.oom.group")).trim(),"pids.max",read(leaf.resolve("pids.max")).trim(),
                             "domain",read(leaf.resolve("cgroup.type")).trim(),"actualCensus",census(leaf)));
         }
+        private void verifyManagerCommandPopulation()throws IOException{
+            for(String name:List.of("ExecStartPre","ExecStartPost","ExecStop","ExecReload"))
+                require(config.manager.commands(unit,name).isEmpty(),"Unadmitted manager lifecycle command: "+name);
+            var main=config.manager.commands(unit,"ExecStart");var post=config.manager.commands(unit,"ExecStopPost");
+            List<String> mainArgv=List.of(config.java.toString(),"--add-modules","jdk.incubator.foreign","--enable-native-access=ALL-UNNAMED","-cp",config.jar.toString(),Bootstrap.class.getName());
+            List<String> postArgv=postArgv();
+            require(main.size()==1&&post.size()==1&&!main.get(0).ignoreFailure()&&!post.get(0).ignoreFailure()
+                    &&main.get(0).path().equals(config.java.toString())&&main.get(0).argv().equals(mainArgv)
+                    &&post.get(0).path().equals(config.java.toString())&&post.get(0).argv().equals(postArgv)
+                    &&post.get(0).startMonotonic()==0&&post.get(0).pid()==0,"Actual manager main/stop-post command population differs");
+        }
+        private static int seccompFilterCount(long pid)throws IOException{
+            return Integer.parseInt(read(PROC.resolve(Long.toString(pid)).resolve("status")).lines().filter(line->line.startsWith("Seccomp_filters:")).findFirst().orElseThrow().substring("Seccomp_filters:".length()).trim());
+        }
+        private List<String> postArgv(){return List.of(config.java.toString(),"--add-modules","jdk.incubator.foreign","--enable-native-access=ALL-UNNAMED","-cp",config.jar.toString(),PostGate.class.getName());}
+        private static List<String> processArgv(long pid)throws IOException{
+            byte[] bytes=readLimited(PROC.resolve(Long.toString(pid)).resolve("cmdline"),MAX_CONTROL_BYTES);
+            List<String> result=new ArrayList<>();int start=0;
+            for(int at=0;at<bytes.length;at++)if(bytes[at]==0){result.add(new String(bytes,start,at-start,StandardCharsets.UTF_8));start=at+1;}
+            require(start==bytes.length&&!result.isEmpty(),"Actual process argument extent unavailable");return result;
+        }
+        private boolean observePost()throws Exception{
+            if(postActor!=null)return true;
+            Map<String,String> current=config.manager.show(unit,"InvocationID","ControlGroup","SubState","ControlPID","MainPID","ExecMainCode","ExecMainStatus");
+            require(invocation.equals(current.get("InvocationID"))&&leaf.equals(cgroupPath(current.get("ControlGroup"))),"Actual stop-post unit identity differs");
+            if(!"stop-post".equals(current.get("SubState")))return false;
+            long pid=Long.parseLong(current.get("ControlPID"));if(pid<=0||!census(leaf).equals(List.of(pid)))return false;
+            String generation=generation(pid);if(!processArgv(pid).equals(postArgv())||seccompFilterCount(pid)<2)return false;
+            List<R8LinuxManagerChannel.Command> commands=config.manager.commands(unit,"ExecStopPost");
+            require(commands.size()==1&&commands.get(0).pid()==pid&&commands.get(0).startMonotonic()>0&&commands.get(0).endMonotonic()==0&&commands.get(0).argv().equals(postArgv())&&"0".equals(current.get("MainPID")),"Actual stop-post command/terminal occurrence differs");
+            verifyNamespaceAndIsolation(pid);require(generation.equals(generation(pid)),"Actual stop-post process generation changed");
+            postActor=actorBorn(postReservation,pid,generation,Json.obj("kind","ACTUAL_LINUX_STOP_POST_GATE","unit",unit,"invocation",invocation,"pid",Long.toString(pid),"generation",generation,"actual_control_pid",current.get("ControlPID"),"actual_manager_start_monotonic_usec",Long.toString(commands.get(0).startMonotonic()),"actual_no_process_filter_count",seccompFilterCount(pid)));
+            if(mainActor!=null){
+                int code=Integer.parseInt(current.get("ExecMainCode")),status=Integer.parseInt(current.get("ExecMainStatus"));
+                require(code==1||code==2||code==3,"Actual compiler terminal category unavailable");
+                config.actors.retire(mainActor,new R8ProtectedActorAuthority.TerminalObservation(spec.operationId(),mainActor,true,Json.obj("kind","ACTUAL_SYSTEMD_MAIN_TERMINAL","invocation",invocation,"exec_main_code",Integer.toString(code),"exec_main_status",Integer.toString(status),"actual_stop_post_birth",Long.toString(pid))));
+            }
+            return true;
+        }
+        private void settleUnknownActors(){
+            if(actorsSettled)return;actorsSettled=true;
+            for(var reservation:java.util.Arrays.asList(clientReservation,mainReservation,postReservation)){
+                if(reservation==null)continue;
+                try{
+                    var actor=reservation==clientReservation?clientActor:reservation==mainReservation?mainActor:postActor;
+                    if(actor!=null){
+                        if(config.actors.ledger().snapshot().actors().stream().anyMatch(a->a.actor().birth().identity().equals(actor)&&a.state()==R8ActorLedger.State.LIVE))config.actors.terminationUnknown(actor);
+                    }else if(!creationInvoked)config.actors.notStarted(reservation,new R8ProtectedActorAuthority.NoCreationObservation(spec.operationId(),true,Map.of("actual_manager_client_creation_unstarted",true)));
+                    else config.actors.unknown(reservation,null);
+                }catch(RuntimeException unknown){complete=false;run.known=false;}
+            }
+        }
         synchronized Session release()throws GuardFailure{
             try{
                 require(!admitted&&terminal==null&&!armEvidence.isEmpty()&&!run.violation&&run.known,"Pending Linux guard not releasable");
@@ -533,7 +615,7 @@ final class R8LinuxGuard implements Provider {
             admitted = true;
             if (config.nativeGate) {
                 commands.writeByte(1); commands.flush();
-                if(!worker()){
+                if(!worker()&&spec.domain()!=Domain.COMPILER){
                     terminalRead = new FutureTask<>(observations::readUTF);
                     Thread resultReader = new Thread(terminalRead, "aic-linux-terminal");
                     resultReader.setDaemon(true); resultReader.start();
@@ -738,12 +820,13 @@ final class R8LinuxGuard implements Provider {
         }
 
         @Override public synchronized boolean exited() throws GuardFailure {
-            if (!config.nativeGate||worker()) {
+            if (!config.nativeGate||worker()||spec.domain()==Domain.COMPILER) {
                 try {
                     Map<String,String> p=config.manager.show(unit,"InvocationID","SubState","ExecMainCode","ExecMainStatus",
                             "ExecMainStartTimestampMonotonic","Result");
                     require(invocation.equals(p.get("InvocationID")),"terminal manager invocation mismatch");
                     if (!"stop-post".equals(p.get("SubState"))) return false;
+                    if(spec.domain()==Domain.COMPILER&&!observePost())return false;
                     require(Long.parseLong(p.get("ExecMainStartTimestampMonotonic"))>0,
                             "manager main process start not established");
                     int code=Integer.parseInt(p.get("ExecMainCode")), value=Integer.parseInt(p.get("ExecMainStatus"));
@@ -786,7 +869,7 @@ final class R8LinuxGuard implements Provider {
             if (terminal != null) return terminal;
             try {
                 long request = boot();
-                if (launch == null) { run.finished(unit,true,0); return terminal = new Stop(true, true, Map.of("payloadStarted", false)); }
+                if (launch == null) {settleUnknownActors();boolean known=!creationInvoked;run.finished(unit,known,0); return terminal = new Stop(known,known,Map.of("payloadStarted",false)); }
                 if (leaf == null) {
                     Map<String, String> p = config.manager.show(unit, "ControlGroup", "InvocationID");
                     leaf = cgroupPath(p.get("ControlGroup"));
@@ -801,12 +884,21 @@ final class R8LinuxGuard implements Provider {
                 boolean gateKnown=complete;
                 long gateClosed=boot();
                 Map<String, Long> before = counters(leaf.resolve("cpu.stat"));
+                // Preserve final CPU and actor history while the fixed stop-post gate holds the service. If main is live,
+                // terminate its exact cgroup first and observe the ensuing pre-reserved stop-post birth before removing it.
+                boolean hadPost=observePost();
                 long signalRequested=boot();
                 String signalRequestedUtc=java.time.Instant.now().toString();
                 Files.writeString(leaf.resolve("cgroup.kill"), "1", StandardCharsets.UTF_8);
                 long signalReturned=boot();
                 long stopSignalLatency=elapsed(request,boot());
                 complete&=stopSignalLatency<=100_000_000L;
+                if(!hadPost){
+                    while(!observePost()){
+                        require(elapsed(request,boot())<5_000_000_000L,"Actual manager stop-post actor not observed after guarded termination");Thread.sleep(5);
+                    }
+                    Files.writeString(leaf.resolve("cgroup.kill"),"1",StandardCharsets.UTF_8);
+                }
                 while (true) {
                     identity();
                     if (counters(leaf.resolve("cgroup.events")).getOrDefault("populated", -1L) == 0
@@ -857,10 +949,16 @@ final class R8LinuxGuard implements Provider {
                 evidence.put("actualManagerStopJob",config.manager.stop(unit,invocation));
                 if (commands != null) commands.close();
                 if (observations != null) observations.close();
+                require(postActor!=null&&clientActor!=null&&mainActor!=null,"Actual compiler actor population incomplete");
+                config.actors.retire(postActor,new R8ProtectedActorAuthority.TerminalObservation(spec.operationId(),postActor,true,Json.obj("kind","ACTUAL_LINUX_STOP_POST_RETIREMENT","invocation",invocation,"actual_cgroup_quiescent",true,"actual_final_cpu_ns",Long.toString(finalCpu))));
+                require(launch.waitFor(500,TimeUnit.MILLISECONDS)&&!launch.isAlive(),"Actual manager client retirement unavailable");
+                config.actors.retire(clientActor,new R8ProtectedActorAuthority.TerminalObservation(spec.operationId(),clientActor,true,Json.obj("kind","ACTUAL_LINUX_MANAGER_CLIENT_RETIREMENT","unit",unit,"invocation",invocation,"actual_process_exit_code",Integer.toString(launch.exitValue()))));
+                actorsSettled=true;
                 run.finished(unit,complete,finalCpu);
                 return terminal = new Stop(true, complete, evidence);
             } catch (Exception | LinkageError e) {
                 complete = false;
+                settleUnknownActors();
                 run.finished(unit,false,0);
                 try {
                     if(leaf!=null){identity();Files.writeString(leaf.resolve("cgroup.kill"),"1",StandardCharsets.UTF_8);}
@@ -898,7 +996,7 @@ final class R8LinuxGuard implements Provider {
         }
     }
     public static final class PostGate{
-        public static void main(String[] args)throws InterruptedException{Thread.sleep(5000);}
+        public static void main(String[] args)throws Exception{if(args.length!=0)System.exit(126);R8LinuxClock.protectBootstrap();R8LinuxClock.installNoChildProcessFilter();Thread.sleep(5000);}
     }
 
     /** Product-owned trusted gate. The admitted payload is a descendant of the
@@ -916,8 +1014,10 @@ final class R8LinuxGuard implements Provider {
             Map<String, Object> m = Json.object(Json.parse(data));
             String nonce = Json.text(m.get("nonce"));
             long wallMs = Long.parseLong(Json.text(m.get("wallMs")));
-            if(Boolean.TRUE.equals(m.get("guardWorker")))R8LinuxClock.prepareWorkerExec();
-            report.writeUTF(nonce + ":" + ProcessHandle.current().pid()); report.flush();
+            boolean compiler=Boolean.TRUE.equals(m.get("compilerSamePid"));
+            if(compiler)R8LinuxClock.prepareWorkerExec();
+            int filters=compiler?R8LinuxClock.installNoChildProcessFilter():0;
+            report.writeUTF(nonce + ":" + ProcessHandle.current().pid()+":"+filters); report.flush();
             long deadline = Math.addExact(System.nanoTime(), TimeUnit.MILLISECONDS.toNanos(wallMs));
             if (control.read() != 1) System.exit(126);
             if(Boolean.TRUE.equals(m.get("guardWorker"))){
@@ -927,6 +1027,12 @@ final class R8LinuxGuard implements Provider {
                 R8LinuxClock.execWorker(Json.text(m.get("workingDirectory")),argv,env,
                         Json.text(m.get("stderr")));
                 throw new IllegalStateException("guarded worker exec returned");
+            }
+            if(compiler){
+                List<String> argv=Json.array(m.get("argv")).stream().map(Json::text).toList();
+                Map<String,String> env=new LinkedHashMap<>();Json.object(m.get("environment")).forEach((k,v)->env.put(k,Json.text(v)));
+                R8LinuxClock.execCompilerTool(Json.text(m.get("workingDirectory")),argv,env,Json.text(m.get("stdin")),Json.text(m.get("stdout")),Json.text(m.get("stderr")));
+                throw new IllegalStateException("guarded compiler tool exec returned");
             }
             // Channel loss is a failure of the exact transient service.
             // Manager KillMode=control-group closes descendants independently.

@@ -46,9 +46,17 @@ final class R8SemanticValidation {
 
     Result validate(R8StageJournal.Operation op,R8FormatCodec.Structural candidate,R8Policy.Grant grant,ContentRef actualTarget,
                     ContentRef resourceLedger,R8Budget budget,DomainVerifier domains,String prefix){
+        Objects.requireNonNull(domains);
+        return validateConstructed(op,candidate,grant,actualTarget,resourceLedger,budget,graph->domains,prefix);
+    }
+
+    /** Construct domain authorities against the very graph used for binding and semantic acceptance. */
+    Result validateConstructed(R8StageJournal.Operation op,R8FormatCodec.Structural candidate,R8Policy.Grant grant,
+                    ContentRef actualTarget,ContentRef resourceLedger,R8Budget budget,
+                    java.util.function.Function<Graph,DomainVerifier> domainFactory,String prefix){
         if(op.stage()!=R8Product.Stage.PARSE_VALIDATE||journal.view(op).status()!=R8StageJournal.Status.RUNNING||op.attemptId()==null)
             throw new AicException("E_ARTIFACT_CONFLICT","Actual running attempt PARSE_VALIDATE required");
-        Objects.requireNonNull(candidate);Objects.requireNonNull(domains);Objects.requireNonNull(budget);store.checkpointGuarded();
+        Objects.requireNonNull(candidate);Objects.requireNonNull(domainFactory);Objects.requireNonNull(budget);store.checkpointGuarded();
         if(budget.profile()!=grant.profile())throw new AicException("E_ARTIFACT_CONFLICT","Actual semantic resource profile differs");
         Map<String,Object> target=Json.obj("id",grant.target().id,"version",R8Product.current().target(grant.target()).version(),"sha256",actualTarget.sha256());
         R8RequestScope.validateProfile(store,target,R8RequestScope.ProfileKind.TARGET,actualTarget,grant);store.verifyPresent(resourceLedger);
@@ -63,6 +71,7 @@ final class R8SemanticValidation {
             Graph graph=R8TypedCore.build(candidate.decoded(),grant.target(),store::checkpointGuarded);
             phase.pass("P02_DECLARATION_TYPE");phase.pass("P03_ROW_SHAPE");phase.pass("P04_CFG");
             R8OpcodeValidator.BoundGraph bound=R8OpcodeValidator.bind(graph,store::checkpointGuarded);phase.pass("P05_SSA_TYPE");
+            DomainVerifier domains=Objects.requireNonNull(domainFactory.apply(graph));
             checked.addAll(graph.capabilities());
             Set<String> declaredKinds=new LinkedHashSet<>();for(Type type:graph.types().values())declaredKinds.add(type.kind().wire());
             for(R8Product.Capability capability:R8Product.current().capabilities().values())if(declaredKinds.contains(capability.typeKind()))checked.add(capability.id());

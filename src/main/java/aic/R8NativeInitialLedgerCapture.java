@@ -51,10 +51,11 @@ final class R8NativeInitialLedgerCapture implements R8ProtectedNativeManagedPlan
     }
     /** Actual controller-side shared-view capture under the exact suspended native root accounting claim.
      * Full same-backing target byte observation is independently retained by the physical mapper. */
-    static R8NativeInitialLedgerCapture captureRootAccounting(Binding b,LeaseIdentity lease,R8GuardSupervisor s,R8NativeLocalLedgerController c,Admission a,R8NativeBootstrapHeap.RootLedgerTransaction transaction,R8NativeLedgerReservationAccess.Access access,String phase,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
-        require(Set.of("BEFORE_ROOT_ACCOUNTING","AFTER_ROOT_ACCOUNTING").contains(phase)&&transaction.allocation().equals(a.ledger().allocation()),"Actual Windows root accounting capture scope differs");
+    static R8NativeInitialLedgerCapture captureRootAccounting(Binding b,LeaseIdentity lease,R8GuardSupervisor s,R8NativeLocalLedgerController c,Admission a,R8NativeBootstrapHeap.RootAccountingTransaction transaction,R8NativeLedgerReservationAccess.Access access,String phase,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        require(Set.of("BEFORE_ROOT_ACCOUNTING","AFTER_ROOT_ACCOUNTING").contains(phase)&&transaction.allocation().equals(a.ledger().allocation()),"Actual native root accounting capture scope differs");
         s.nativeActorAuthority().verifyNativeGate(b.plan().operationId(),transaction.gate());
-        return captureTransaction(b,lease,s,c,a,transaction.evidence(),transaction.readRegions(),access,phase,"ACTUAL_NATIVE_WINDOWS_ROOT_LEDGER_CAPTURE","OBSERVED_SUSPENDED_NATIVE_ROOT",
+        String kind=switch(transaction.gate().phase()){case "SUSPENDED_NATIVE_IMAGE"->"ACTUAL_NATIVE_WINDOWS_ROOT_LEDGER_CAPTURE";case "SUSPENDED_DARWIN_IMAGE"->"ACTUAL_NATIVE_DARWIN_ROOT_LEDGER_CAPTURE";default->throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual suspended root ledger capture unavailable");};
+        return captureTransaction(b,lease,s,c,a,transaction.evidence(),transaction.readRegions(),access,phase,kind,"OBSERVED_SUSPENDED_NATIVE_ROOT",
                 Json.obj("actual_root_gate_ref",transaction.gate().evidence().wire(),"actual_root_birth_ref",transaction.gate().root().birth().observation().wire(),
                         "actual_ledger_reservation_completion_ref",transaction.reserveCompletion().wire(),"initial_target_view_ref",transaction.originalTargetView().wire()),check);
     }

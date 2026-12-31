@@ -109,6 +109,41 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
     }
     synchronized Ready ready(){require(state==State.TARGET_READY&&ready!=null,"Actual Windows startup endpoint not ready");return ready;}
 
+    /** The installed receipt-drain route consumes the exact startup-owned mappings and independently observed live root.
+     * Even continuity acquisition occurs inside the retention slot's one-shot attempt. */
+    synchronized R8NativeReceiptRetention.Ack drainReceipt(R8NativeReceiptRetention.Ticket ticket,String slot,Ref ticketReservation,
+                                                          long selectedRecordsCharge,R8WindowsPrivateReceiptCapture.Selection selection){
+        Ready actual=ready();var target=actual.material();var pre=target.scope().local().preallocation();
+        return pre.receiptBacking().retention().drainWindows(ticket,slot,ticketReservation,()->{
+            var live=supervisor.nativeActorAuthority().liveWindowsRoot(binding.plan().operationId());
+            require(live.gate().equals(target.scope().gate().proof())&&live.startup().equals(actual.actualNativeStartupEndpoint()),"Actual receipt drain root/startup differs");
+            var memory=pre.memory().directory();var memoryTarget=memoryController.initializedTargets().get(memory.allocation());
+            require(memoryTarget!=null,"Actual initialized memory directory view unavailable");
+            var memoryView=receiptView(memory.mapping(),memory.region(),memory.roleAssignment(),memoryTarget.observed(),live);
+            var localDirectory=pre.receiptBacking().receipts().get(Role.DIRECTORY);
+            var directoryView=receiptView(localDirectory.mapping(),new R8NativeLedgerBootstrap.Region(localDirectory.backing().allocation(),target.receipts().directory(),localDirectory.backing().bytes()),
+                    pre.receiptBacking().receiptBootstrap().roleAssignments().get(Role.DIRECTORY.ordinal()),target.scope().receiptMappings().physical().get(Role.DIRECTORY).observed(),live);
+            var localRecords=pre.receiptBacking().receipts().get(Role.RECORDS);
+            R8WindowsPrivateReceiptCapture.View recordsView;
+            if(localRecords.backing().allocation().charge()==selectedRecordsCharge){
+                recordsView=receiptView(localRecords.mapping(),new R8NativeLedgerBootstrap.Region(localRecords.backing().allocation(),target.receipts().records(),localRecords.backing().bytes()),
+                        pre.receiptBacking().receiptBootstrap().roleAssignments().get(Role.RECORDS.ordinal()),target.scope().receiptMappings().physical().get(Role.RECORDS).observed(),live);
+            }else{
+                List<R8WindowsStartupAllocator.GrowthBacking> candidates=pre.receiptBacking().growth().stream().filter(item->item.backing().allocation().charge()==selectedRecordsCharge).toList();
+                require(candidates.size()==1,"Actual selected current receipt growth allocation unavailable");
+                var grown=candidates.get(0);var mapped=target.scope().receiptMappings().growth().get(grown.backing().allocation());
+                require(mapped!=null,"Actual grown receipt target view unavailable");
+                recordsView=receiptView(grown.mapping(),new R8NativeLedgerBootstrap.Region(grown.backing().allocation(),mapped.actual().address(),grown.backing().bytes()),grown.role(),mapped.observed(),live);
+            }
+            return new R8WindowsPrivateReceiptCapture.Views(live,memoryView,directoryView,recordsView);
+        },selection);
+    }
+    private R8WindowsPrivateReceiptCapture.View receiptView(R8WindowsProtectedMapping mapping,R8NativeLedgerBootstrap.Region region,Ref role,Ref view,
+                                                            R8ProtectedActorAuthority.LiveWindowsRoot live)throws R8ExecutionGuard.GuardFailure{
+        Ref continuity=mapping.retainLiveContinuity(heap,supervisor,region,role,view,live,check);
+        return new R8WindowsPrivateReceiptCapture.View(mapping,region,role,view,continuity);
+    }
+
     @Override public synchronized R8NativeManagedLedgerBacking.Prepared prepare(LeaseIdentity actualLease,Binding requested,R8NativeBudgetBridge.Prior prior,
                                 List<R8EffectBroker.FileAllowance> files,long deadlineNanos)throws R8ExecutionGuard.GuardFailure{
         require(state==State.NEW&&requested.equals(binding)&&prior.matches(actualLease)&&System.nanoTime()-deadlineNanos<0,"Actual Windows startup local preparation unavailable");
@@ -172,6 +207,7 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
         try{
             Ready result=gate.withSuspendedRoot(actor,(ownedProcess,gateRef)->{
                 check.check();require(gateRef.equals(proof.evidence()),"Actual startup native root gate changed");
+                gate.pinAdmittedSharedImage(actor,supervisor,binding,check);
                 Preallocation pre=local.preallocation();
                 var receiptMappings=allocator.mapTargets(gate,actor,check);
                 R8NativeLedgerBootstrap.Result ledger=local.ledger().result();
@@ -237,6 +273,8 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
         same(proof,"actual_memory_publication_ref",actual.memory().publication().observed().wire());same(proof,"actual_runtime_publication_ref",actual.runtime().publication().observed().wire());
         same(proof,"actual_ledger_custody_ref",actual.ledgerCustody().custody().wire());same(proof,"actual_actor_meter_binding_ref",actual.ledgerCustody().meterBinding().wire());
         same(proof,"actual_actor_prior_ref",actual.ledgerCustody().actualActorPrior().wire());same(proof,"actual_receipt_target_grant_ref",actual.receipts().observed().wire());
+        Ref sharedImagePin=scope.gate().sharedImagePinEvidence();
+        if(sharedImagePin!=null){supervisor.verifyControllerNativeProof(sharedImagePin);same(proof,"actual_shared_image_pin_ref",sharedImagePin.wire());}
         var growth=scope.receiptMappings().growthPopulation(scope.local().preallocation().receiptBacking());
         if(!growth.isEmpty())same(proof,"actual_receipt_growth_backings",growth);
         same(proof,"actual_root_accounting_completion_ref",actual.ledgerCustody().rootAccounting().completion().wire());

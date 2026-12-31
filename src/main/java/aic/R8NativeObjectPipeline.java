@@ -66,6 +66,56 @@ final class R8NativeObjectPipeline {
         }
     }
 
+    /** Construct the root native build input from the successful semantic occurrence, retaining
+     * the same domain instances and the exact installed target and resolved module graph. */
+    static BuildUnit rootUnit(R8EvidenceStore store,R8StageJournal journal,
+                              R8SemanticDomains.Validation validation,R8NativeCompilation.Platform platform,
+                              ContentRef resourceProfile,Map<String,Object> optimization,List<ContentRef> profiles,
+                              ContentRef buildBasis,List<R8StageJournal.Dependency> preservationDependencies,
+                              ContentRef lowerResource,ContentRef encodeResource,ContentRef writeResource,
+                              ObjectProfiles objectProfiles,String objectId,String prefix){
+        store.checkpointGuarded();
+        R8SemanticDomains domains=validation.admitted(journal);
+        var accepted=validation.result().accepted();
+        var resolved=domains.resolved();
+        var installation=Objects.requireNonNull(platform.compilerInstallation());
+        require(installation.resolved()==resolved&&resolved.resolution().root().graph()==accepted.graph()&&
+                installation.grant()==validation.grant()&&installation.target().equals(validation.target()),
+                "Native installation differs from the actual semantic root, grant or target");
+        require(objectProfiles.abi().equals(installation.abiProfile())&&objectProfiles.abiRef().equals(installation.abi()),
+                "Object ABI selection differs from the installed native compiler");
+        store.requireGuardedAdmission(installation.guard(),installation.authorization(),resourceProfile);
+        for(ContentRef ref:List.of(buildBasis,lowerResource,encodeResource,writeResource,objectProfiles.formatRef(),
+                objectProfiles.abiRef()))store.verifyPresent(ref);
+        for(ContentRef ref:List.of(objectProfiles.sdk(),objectProfiles.bigObj(),objectProfiles.atom()))
+            if(ref.present())store.verifyPresent(ref);
+        R8StageJournal.Operation operation=validation.operation();
+        List<R8StageJournal.Dependency> predecessors=new ArrayList<>();
+        predecessors.add(prior(journal,operation));
+        for(var dependency:preservationDependencies){
+            require(dependency.use()==R8StageJournal.DependencyUse.PRIOR_STAGE&&
+                    dependency.predecessor().stage()==R8Product.Stage.EDIT_CHECK&&
+                    Objects.equals(operation.attemptId(),dependency.predecessor().attemptId())&&
+                    journal.view(dependency.predecessor()).status()==R8StageJournal.Status.PASS,
+                    "Native root preservation predecessor is not an actual successful same-attempt check");
+            predecessors.add(dependency);
+        }
+        for(ContentRef ref:profiles)store.verifyPresent(ref);
+        Map<String,Object> target=R8ModuleResolver.profileRef(installation.grant().target().id,
+                R8Product.current().target(installation.grant().target()).version(),installation.target());
+        ContentRef forms=store.putBytes(prefix+"-encoding-registry","application/json",
+                R8Product.current().asset("DP13_FinalFormRegistry.jsonl"));
+        ContentRef relocations=store.putBytes(prefix+"-relocation-registry","application/json",
+                R8Product.current().asset("DP13_FinalRelocationRegistry.jsonl"));
+        R8NativeSectionProducer sections=new R8NativeSectionProducer(store,accepted,validation.budget().profile(),
+                installation.abiProfile(),prefix+"-sections",store::checkpointGuarded);
+        Context context=new Context(accepted,resolved.resolution().root().key(),domains.aggregate(),domains.atomic(),
+                domains.services(),domains.abi(),domains.foreign(),sections,platform,validation.budget(),resourceProfile,
+                target,optimization,resolved.initPlan(),profiles,buildBasis);
+        return new BuildUnit(context,operation.attemptId(),predecessors,lowerResource,encodeResource,writeResource,
+                forms,relocations,buildBasis,buildBasis,objectProfiles,objectId,prefix);
+    }
+
     /** Consume the complete resolved population, closing each real stage before admitting its successor. */
     static List<Written> buildAll(R8EvidenceStore store,R8StageJournal journal,List<BuildUnit> units,R8SymbolJson.Checkpoint check){
         require(!units.isEmpty(),"Complete native build population required");

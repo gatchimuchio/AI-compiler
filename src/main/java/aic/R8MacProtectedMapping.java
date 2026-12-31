@@ -66,6 +66,7 @@ final class R8MacProtectedMapping {
     record Custody(String temporaryName,int descriptor,BigInteger address,long mappedBytes,boolean nameUnlinked,boolean viewObserved,boolean viewReleased,boolean descriptorClosed){ }
     record TargetObservation(R8ActorLedger.Identity root,Ref gateProof,BigInteger address,long mappedBytes,long objectId,int protection,int maximumProtection,int inheritance,int shareMode,String backingIdentity,String localAndTargetSha256){ }
     record TargetView(Ref admission,Ref observed,TargetObservation actual){ }
+    record RootLedgerView<T>(T value,Ref actualTargetView,String beforeFullSha256,String afterFullSha256){ }
     interface Authority {
         /** Authenticate current SDK layout/flags before any native VM record or dyld pointer is decoded. */
         void verifySdkAbi(Request request,Map<String,String> actualHeaderDigests,Map<String,Long> expectedLayout)throws R8ExecutionGuard.GuardFailure;
@@ -84,6 +85,8 @@ final class R8MacProtectedMapping {
         void holdUnknown(Request request,Reservation reservation,Custody custody)throws R8ExecutionGuard.GuardFailure;
         Ref admitGatedTarget(Request request,Reservation reservation,Observation actual,R8MacGuard.NativeRootGate guard,R8ActorLedger.ActorRecord root)throws R8ExecutionGuard.GuardFailure;
         Ref observeGatedTarget(Request request,Reservation reservation,Observation actual,Ref admission,TargetObservation target)throws R8ExecutionGuard.GuardFailure;
+        void verifyRootAccounting(Request request,Reservation reservation,Observation actual,R8NativeBootstrapHeap.DarwinRootLedgerTransaction transaction)throws R8ExecutionGuard.GuardFailure;
+        Ref observeRootAccounting(Request request,Reservation reservation,Observation actual,R8NativeBootstrapHeap.DarwinRootLedgerTransaction transaction,TargetObservation target)throws R8ExecutionGuard.GuardFailure;
     }
     private record Fd(int status,int mode,long uid,long gid,long bytes,BigInteger mappedAddress,String name){ }
     private record Vm(int protection,int maximum,int inheritance,int flags,long offset,int shareMode,long objectId,BigInteger address,long bytes){ }
@@ -111,6 +114,7 @@ final class R8MacProtectedMapping {
     private final Observation actual;private final Committed commit;private final Allocation allocation;private final ResourceScope scope;private final MemorySegment memory;
     private State state=State.ALLOCATED;private Claim start;private final Map<R8NativeBootstrapHeap.LocalTransactionKind,Ref> ledgerMutations=new EnumMap<>(R8NativeBootstrapHeap.LocalTransactionKind.class);private boolean unmapped,closed;
     private boolean peerAttempted;private Ref peerAdmission;private TargetView peer;
+    private R8NativeBootstrapHeap.DarwinRootLedgerTransaction rootTransaction;
     private R8MacProtectedMapping(Request request,Authority authority,Native api,HostMaterial host,Reservation reservation,Observation actual,Committed commit,Allocation allocation,ResourceScope scope,MemorySegment memory){this.request=request;this.authority=authority;this.api=api;this.host=host;this.reservation=reservation;this.actual=actual;this.commit=commit;this.allocation=allocation;this.scope=scope;this.memory=memory;}
 
     static R8MacProtectedMapping create(Request request,Authority authority,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
@@ -216,6 +220,18 @@ final class R8MacProtectedMapping {
             }
             return HexFormat.of().formatHex(hash.digest());
         }catch(NoSuchAlgorithmException failure){throw invalid("SHA-256 digest unavailable");}
+    }
+    synchronized <T>RootLedgerView<T> mutateRootLedger(R8NativeBootstrapHeap.DarwinRootLedgerTransaction tx,R8MacGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,R8NativeLedgerReservationAccess.Mutation<T> mutation,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        require(state==State.LOCALLY_PUBLISHED&&peer!=null&&rootTransaction==null&&allocation.equals(tx.allocation())&&peer.observed().equals(tx.originalTargetView())&&gate.proof().equals(tx.gate())&&root.birth().identity().equals(peer.actual().root()),"Actual Darwin target root accounting unavailable or already attempted");
+        try{return gate.withGatedRoot(root,(remote,proof)->{
+            check.check();observe(check);authority.verifyRootAccounting(request,reservation,actual,tx);rootTransaction=tx;
+            Vm view=exactView(api,Math.toIntExact(root.birth().identity().pid()),actual.address(),actual.mappedBytes());require(view.objectId()==actual.objectId()&&compareTarget(remote,check).equals(tx.expectedBeforeSha256())&&gate.primaryThread(root).equals(tx.primaryThread()),"Actual Darwin target ledger or root thread changed before accounting");
+            var converted=R8NativeLedgerReservationAccess.performRoot(tx,allocation,mutation,check,(offset,count)->memory.asSlice(offset,count).toByteArray(),(offset,bytes)->memory.asSlice(offset,bytes.length).copyFrom(MemorySegment.ofArray(bytes)));
+            VarHandle.fullFence();observe(check);require(view.equals(exactView(api,Math.toIntExact(root.birth().identity().pid()),actual.address(),actual.mappedBytes()))&&gate.primaryThread(root).equals(tx.primaryThread()),"Actual Darwin mapped ledger or primary thread changed after accounting");
+            String after=compareTarget(remote,check);require(after.equals(converted.afterFullBackingSha256()),"Actual Darwin remote ledger did not observe exact root counter writes");
+            TargetObservation target=new TargetObservation(root.birth().identity(),proof.evidence(),actual.address(),actual.mappedBytes(),view.objectId(),view.protection(),view.maximum(),view.inheritance(),view.shareMode(),actual.sharedBackingIdentity(),after);
+            Ref observed=authority.observeRootAccounting(request,reservation,actual,tx,target);return new RootLedgerView<>(converted.value(),observed,converted.beforeFullBackingSha256(),after);
+        });}catch(RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
     }
     synchronized void hold()throws R8ExecutionGuard.GuardFailure{if(state==State.RETIRED||state==State.UNKNOWN)return;state=State.UNKNOWN;authority.holdUnknown(request,reservation,custody());}
     synchronized void retire(Ref retirement,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{

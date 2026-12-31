@@ -198,13 +198,55 @@ final class R8WindowsProtectedMapping {
     synchronized Allocation localAllocation(){require(state!=State.UNKNOWN&&state!=State.RETIRED,"Actual live local Windows mapping unavailable");return allocation;}
     synchronized Region localRegion(long offset,long bytes){require((state==State.ALLOCATED||state==State.CLAIMED)&&offset>=0&&bytes>0&&offset<=allocation.mappedBytes()-bytes,"Unadmitted local Windows mapping subregion");return new Region(allocation,allocation.base().add(BigInteger.valueOf(offset)),bytes);}
 
+    /** Produce a continuity proof from the independently authenticated mapping-specific OS control.
+     * Win32 geometry/retained handles alone cannot establish that an intervening unmap was prevented. */
+    synchronized Ref retainLiveContinuity(R8NativeBootstrapHeap heap,R8GuardSupervisor guard,Region exact,Ref role,Ref view,
+                 R8ProtectedActorAuthority.LiveWindowsRoot live,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        verifyLiveViewSelection(heap,exact,role,view,live);
+        guard.nativeActorAuthority().verifyLiveWindowsRoot(request.binding().plan().operationId(),live);
+        observeLiveTarget(guard,live,check);
+        Map<String,Object> selected=Json.obj("identity",heap.binding().plan().identity(),"lease_id",heap.lease().leaseId(),
+                "allocation_ref",allocation.receipt().wire(),"role_ref",role.wire(),"pre_payload_target_view_ref",view.wire(),
+                "actual_root_gate_ref",live.gate().evidence().wire(),"actual_root_birth_ref",live.root().birth().observation().wire(),
+                "actual_startup_ref",live.startup().wire(),"actual_root_resume_ref",live.resume().wire(),"actual_mapping_identity",allocation.mappingIdentity(),
+                "target_address",peerAddress.toString(),"mapped_bytes",Long.toString(allocation.mappedBytes()),
+                "actual_section_owner_pid",Long.toString(actual.host().pid()),"actual_section_owner_generation",actual.host().generation(),
+                "actual_section_handle",actual.handle().toString(),"actual_same_section_proof_handle",actual.proofHandle().toString());
+        var source=guard.nativeActorAuthority().liveWindowsGate(request.binding().plan().operationId(),live).observeMappingContinuity(live,selected,check);
+        Map<String,Object> authenticated=Json.object(Json.parse(source.observationBytes()));
+        require("OS_EFFECT_WINDOWS_MAPPING_CONTINUITY/1".equals(authenticated.get("kind"))&&selected.equals(authenticated.get("mappingSelection"))
+                &&"OBSERVED".equals(authenticated.get("state"))&&Boolean.TRUE.equals(authenticated.get("actualRetainedSharedBackingIdentityVerified"))
+                &&Boolean.TRUE.equals(authenticated.get("actualNoReplacementOrUnmediatedUnmap"))&&Boolean.TRUE.equals(authenticated.get("actualProtectionRemainsArmed"))
+                &&source.actualControl().wire().equals(authenticated.get("actualRawControlObservation")),"Actual mapping-specific isolation source differs");
+        observeLiveTarget(guard,live,check);
+        Ref observed=guard.retainNativeWitnessBytes("native-windows-mapping-continuity-controller-receipt","application/octet-stream",source.observationBytes());
+        Ref control=guard.retainNativeWitnessBytes("native-windows-mapping-continuity-raw-control","application/octet-stream",source.controlBytes());
+        Ref independent=guard.retainMetadata("native-windows-mapping-isolation-source",Json.obj(
+                "kind","ACTUAL_NATIVE_WINDOWS_MAPPING_ISOLATION_SOURCE","identity",heap.binding().plan().identity(),"lease_id",heap.lease().leaseId(),
+                "mapping_selection",selected,"authenticated_controller_observation_ref",source.observation().wire(),
+                "retained_controller_observation_ref",observed.wire(),"authenticated_raw_control_ref",source.actualControl().wire(),
+                "retained_raw_control_ref",control.wire()));
+        Map<String,Object> continuity=new LinkedHashMap<>(selected);
+        continuity.put("kind","ACTUAL_NATIVE_WINDOWS_LIVE_MAPPING_CONTINUITY");
+        continuity.put("actual_retained_shared_backing_identity_verified",true);
+        continuity.put("actual_no_replacement_or_unmediated_unmap",true);
+        continuity.put("actual_independent_continuity_source_ref",independent.wire());
+        Ref result=guard.retainMetadata("native-windows-live-mapping-continuity",continuity);
+        heap.verifyWindowsLiveTargetView(allocation,role,view,live,result);
+        return result;
+    }
+
+    private void verifyLiveViewSelection(R8NativeBootstrapHeap heap,Region exact,Ref role,Ref view,R8ProtectedActorAuthority.LiveWindowsRoot live){
+        require(heap.binding().equals(request.binding())&&exact.allocation().equals(allocation)&&peer==PeerState.MAPPED&&peerRoot.equals(live.root().birth().identity())
+                &&peerGate.equals(live.gate().evidence())&&freshRole!=null&&freshRole.equals(role)&&peerView!=null
+                &&((state==State.ALLOCATED&&initializedPeer==null&&peerView.observed().equals(view))||(state==State.LOCALLY_PUBLISHED&&initializedPeer!=null&&initializedPeer.observed().equals(view))),"Actual shared Windows live DATA mapping differs or is retired");
+    }
+
     /** Pin only a known, still-delegated bootstrap DATA view. The source proves live custody again after release. */
     synchronized LiveReadPin pinLiveRead(R8NativeBootstrapHeap heap,R8GuardSupervisor guard,Region exact,Ref role,Ref view,
                  R8ProtectedActorAuthority.LiveWindowsRoot live,Ref continuity,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         Objects.requireNonNull(heap);Objects.requireNonNull(guard);Objects.requireNonNull(exact);Objects.requireNonNull(role);Objects.requireNonNull(view);Objects.requireNonNull(live);Objects.requireNonNull(continuity);Objects.requireNonNull(check);
-        require(heap.binding().equals(request.binding())&&exact.allocation().equals(allocation)&&peer==PeerState.MAPPED&&peerRoot.equals(live.root().birth().identity())
-                &&peerGate.equals(live.gate().evidence())&&freshRole!=null&&freshRole.equals(role)&&peerView!=null
-                &&((state==State.ALLOCATED&&initializedPeer==null&&peerView.observed().equals(view))||(state==State.LOCALLY_PUBLISHED&&initializedPeer!=null&&initializedPeer.observed().equals(view))),"Actual shared Windows live DATA mapping differs or is retired");
+        verifyLiveViewSelection(heap,exact,role,view,live);
         guard.nativeActorAuthority().verifyLiveWindowsRoot(request.binding().plan().operationId(),live);
         heap.verifyWindowsLiveTargetView(allocation,role,view,live,continuity);
         guard.verifyControllerNativeProof(role);Map<String,Object> assignment=guard.readNativeAdmissionContent(role);String roleName=Json.text(assignment.get("role"));

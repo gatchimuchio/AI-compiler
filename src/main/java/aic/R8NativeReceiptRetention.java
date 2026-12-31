@@ -110,12 +110,25 @@ final class R8NativeReceiptRetention {
     /** Windows physical capture uses the same one-shot durable drain and reservation checks. */
     synchronized Ack drainWindows(Ticket ticket,String slotId,Ref actualTicketReservation,
                                   R8WindowsPrivateReceiptCapture.Views views,R8WindowsPrivateReceiptCapture.Selection selection){
+        return drainWindows(ticket,slotId,actualTicketReservation,()->views,selection);
+    }
+    @FunctionalInterface interface WindowsViews {
+        R8WindowsPrivateReceiptCapture.Views actual()throws R8ExecutionGuard.GuardFailure;
+    }
+    synchronized Ack drainWindows(Ticket ticket,String slotId,Ref actualTicketReservation,WindowsViews views,
+                                  R8WindowsPrivateReceiptCapture.Selection selection){
         require(state==State.ACTIVE,"Actual private-call target retention admission unavailable");
         List<Slot> selected=slots.stream().filter(s->s.actual.artifact().equals(slotId)).toList();
         require(selected.size()==1&&!selected.get(0).attempted,"Actual Windows receipt slot is not available");
-        var source=new R8WindowsPrivateReceiptCapture(heap,supervisor,target,reservation,admission,
-                selected.get(0).acknowledgementIdentity,views,selection,check);
-        return drain(ticket,slotId,actualTicketReservation,source);
+        return drain(ticket,slotId,actualTicketReservation,(grant,receipt,reserved,slot,maximumBytes,maximumRecords,checkpoint)->{
+            try{
+                var source=new R8WindowsPrivateReceiptCapture(heap,supervisor,target,reservation,admission,
+                        selected.get(0).acknowledgementIdentity,Objects.requireNonNull(views.actual()),selection,check);
+                return source.observe(grant,receipt,reserved,slot,maximumBytes,maximumRecords,checkpoint);
+            }catch(R8ExecutionGuard.GuardFailure failure){
+                var unresolved=new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual Windows receipt backing observation unavailable");unresolved.addSuppressed(failure);throw unresolved;
+            }
+        });
     }
     private void retainPartial(PartialCapture partial,Ticket ticket,Ref ticketReservation,Slot slot){
         Map<String,Object> proof=proof(partial.actualProof(),"ACTUAL_NATIVE_PRIVATE_CALL_PARTIAL_CAPTURE");same(proof,"retention_reservation_ref",reservation.wire());same(proof,"target_grant_ref",target.observed().wire());same(proof,"actual_ticket_evidence_reservation_ref",ticketReservation.wire());same(proof,"slot_artifact_id",slot.actual.artifact());same(proof,"ticket_id",ticket.identity().toString());same(proof,"row_generation",ticket.generation().toString());same(proof,"actual_coherent_protected_capture",false);
@@ -141,6 +154,7 @@ final class R8NativeReceiptRetention {
         Ref planBytes=Ref.read(plan.get("actual_call_plan_bytes_ref"));
         require(planBytes.sizeBytes()==call.length&&planBytes.sha256().equals(Archive.sha256(call)),
                 "Actual retained CallPlan reference differs from captured bytes");
+        if(binding.grant().host()==R8Product.Host.WINDOWS)verifyWindowsPlanImage(plan,planBytes);
         Ref ticketReservation=Ref.read(source.get("actual_ticket_evidence_reservation_ref"));Map<String,Object> reserved=proof(ticketReservation,"ACTUAL_NATIVE_PRIVATE_CALL_TICKET_EVIDENCE_RESERVATION");same(reserved,"retention_reservation_ref",reservation.wire());same(reserved,"target_grant_ref",target.observed().wire());same(reserved,"slot_artifact_id",slot.actual.artifact());same(reserved,"ticket_id",ticket.identity().toString());same(reserved,"row_generation",ticket.generation().toString());same(reserved,"frame_resource_reservation",read(row,256).toString());same(reserved,"actual_before_effect_reservation_observed",true);
         Ref ackReservation=Ref.read(source.get("actual_acknowledgement_reservation_ref"));Map<String,Object> ack=proof(ackReservation,"ACTUAL_NATIVE_PRIVATE_CALL_ACKNOWLEDGEMENT_RESERVATION");same(ack,"retention_reservation_ref",reservation.wire());same(ack,"slot_artifact_id",slot.actual.artifact());same(ack,"ticket_evidence_reservation_ref",ticketReservation.wire());same(ack,"ticket_id",ticket.identity().toString());same(ack,"row_generation",ticket.generation().toString());same(ack,"row_sha256",rowSha);same(ack,"acknowledgement_id",c.acknowledgementId().toString());same(ack,"actual_slot_reserved_before_target",true);same(ack,"actual_one_shot_reservation_observed",true);
         TablePublication table=verifyDirectory(directory,c.rowOrdinal(),source);verifyKnownRow(row,call,ticket,c.acknowledgementId());Map<String,BigInteger> required=requiredEvidence(row);List<Observation> observations=c.observations().stream().sorted(Comparator.comparing(Observation::field)).toList();Map<String,BigInteger> present=new HashMap<>();long encoded=Math.addExact(Math.addExact(base64Length(directory.length),base64Length(row.length)),base64Length(call.length));
@@ -176,6 +190,56 @@ final class R8NativeReceiptRetention {
         }
         return current;
     }
+
+    /** Bind live plan bytes to the exact admitted final executable or independently linked shared image. */
+    private void verifyWindowsPlanImage(Map<String,Object> plan,Ref planBytes){
+        Map<String,Object> admitted=supervisor.readNativeAdmissionContent(binding.plan().payload());
+        var executable=R8EvidenceStore.ContentRef.read(admitted.get("executable_or_loader_ref"));
+        var selectedImage=R8EvidenceStore.ContentRef.read(plan.get("actual_pinned_image_ref"));
+        Map<String,Object> runner=supervisor.readNativeAdmissionContent(guarded(R8EvidenceStore.ContentRef.read(admitted.get("runner_ref"))));
+        Map<String,Object> linkEvidence=Json.object(runner.get("native_link_evidence"));
+        var caller=R8NativeRunnerPreparation.validateLinkEvidence(linkEvidence,executable,binding.grant().target(),binding.plan().identity(),
+                ref->supervisor.readNativeAdmissionContent(guarded(ref)));
+        Map<String,Object> evidence=linkEvidence;
+        if("SHARED_LIBRARY".equals(plan.get("actual_image_kind"))){
+            same(admitted,"artifact_kind","SHARED_LIBRARY_CONSUMER");
+            Map<String,Object> consumer=supervisor.readNativeAdmissionContent(guarded(R8EvidenceStore.ContentRef.read(admitted.get("consumer_ref"))));
+            var shared=R8NativeRunnerPreparation.validateSharedConsumer(consumer,caller,R8EvidenceStore.ContentRef.read(admitted.get("artifact_ref")),
+                    R8EvidenceStore.ContentRef.read(runner.get("abi_witness_plan_ref")),binding.grant().target(),binding.plan().identity(),
+                    ref->supervisor.readNativeAdmissionContent(guarded(ref)));
+            require(shared.image().equals(selectedImage),"Actual shared CallPlan image differs from the admitted library");
+            Ref pinRef=Ref.read(plan.get("actual_shared_image_pin_ref"));supervisor.verifyControllerNativeProof(pinRef);
+            Map<String,Object> pin=supervisor.readNativeAdmissionContent(pinRef);
+            same(pin,"kind","ACTUAL_NATIVE_WINDOWS_SHARED_IMAGE_PIN");same(pin,"identity",binding.plan().identity());
+            same(pin,"actual_root_gate_ref",plan.get("actual_root_gate_ref"));same(pin,"actual_root_birth_ref",plan.get("native_process_birth_ref"));
+            same(pin,"actual_native_payload_unstarted",true);same(pin,"actual_no_write_or_delete_sharing",true);
+            same(pin,"image_ref",selectedImage.wire());same(pin,"image_file_id",plan.get("image_file_id"));
+            same(pin,"image_sha256",selectedImage.sha256());same(pin,"image_bytes",Long.toString(selectedImage.sizeBytes()));
+            evidence=Json.object(consumer.get("shared_link_evidence"));
+        }else{
+            same(plan,"actual_image_kind","EXE");require(caller.image().equals(selectedImage)&&plan.get("actual_shared_image_pin_ref")==null,"Actual executable CallPlan image differs from the admitted root image");
+        }
+        same(plan,"image_sha256",selectedImage.sha256());
+        same(plan,"actual_link_record_ref",guarded(R8EvidenceStore.ContentRef.read(evidence.get("link_record_ref"))).wire());
+        Ref contribution=guarded(R8EvidenceStore.ContentRef.read(evidence.get("contribution_ref")));same(plan,"actual_linked_contribution_ref",contribution.wire());
+        Map<String,Object> catalog=supervisor.readNativeAdmissionContent(contribution);
+        List<Map<String,Object>> candidates=Json.array(catalog.get("immutable_private_call_plans")).stream().map(Json::object)
+                .filter(row->Objects.equals(row.get("object_id"),plan.get("object_id"))&&Objects.equals(row.get("symbol_id"),plan.get("symbol_id"))).toList();
+        require(candidates.size()==1,"Actual retained CallPlan image contribution is ambiguous or absent");
+        Map<String,Object> selected=candidates.get(0);same(selected,"state","READ_ONLY_BYTES_OBSERVED");
+        same(selected,"actual_linked_sha256",planBytes.sha256());same(selected,"size_bytes",Long.toString(planBytes.sizeBytes()));
+        same(selected,"image_relative_address",plan.get("image_relative_address"));
+        require(guarded(R8EvidenceStore.ContentRef.read(selected.get("plan_bytes_ref"))).equals(planBytes),"Actual retained CallPlan byte occurrence differs from its linked contribution");
+        Map<String,Object> page=Json.object(plan.get("actual_image_page"));
+        BigInteger address=new BigInteger(Json.text(plan.get("actual_immutable_call_plan_address"))),allocation=new BigInteger(Json.text(page.get("allocation_base"))),base=new BigInteger(Json.text(page.get("region_base"))),extent=new BigInteger(Json.text(page.get("region_bytes")));
+        require(address.subtract(allocation).equals(new BigInteger(Json.text(plan.get("image_relative_address"))))&&base.compareTo(address)<=0
+                &&address.add(BigInteger.valueOf(planBytes.sizeBytes())).compareTo(base.add(extent))<=0
+                &&new java.math.BigDecimal(page.get("protection").toString()).intValueExact()==2
+                &&new java.math.BigDecimal(page.get("state").toString()).intValueExact()==0x1000
+                &&new java.math.BigDecimal(page.get("type").toString()).intValueExact()==0x1000000,
+                "Actual retained CallPlan page is outside the read-only image range");
+    }
+    private static Ref guarded(R8EvidenceStore.ContentRef ref){require(ref.present(),"Actual guarded image reference unavailable");return new Ref(ref.artifactId(),ref.sha256(),ref.sizeBytes(),ref.mediaType(),ref.location());}
 
     /** Check the actual retained physical role and shared-view continuity, rather than accepting a self-described table header. */
     private void verifyWindowsTableBacking(Map<String,Object> publication,Ref allocation,boolean initial,
