@@ -73,14 +73,18 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
         try{
             boolean nativeRoot=spec.domain()==R8ExecutionGuard.Domain.NATIVE;
             need(PROVIDER.equals(provider)&&PROVIDER.equals(spec.control().get("providerId"))&&(nativeRoot?Set.of("EXECUTE","VERIFY").contains(spec.control().get("action")):spec.domain()==R8ExecutionGuard.Domain.COMPILER&&"LINK".equals(spec.control().get("action"))),"Installed Linux physical syscall operation differs");
-            need(spec.allowedEffects().isEmpty()&&spec.control().get("actualNativeEffectLease") instanceof R8EffectBroker.Lease&&spec.control().get("actualNativeOutputSlots") instanceof List<?> &&spec.control().get("actualActorAuthority") instanceof R8ProtectedActorAuthority,"Actual LINK lease, rooted slots and actor authority unavailable");
+            need(spec.control().get("actualNativeEffectLease") instanceof R8EffectBroker.Lease&&spec.control().get("actualNativeOutputSlots") instanceof List<?> &&spec.control().get("actualActorAuthority") instanceof R8ProtectedActorAuthority,"Actual native lease, rooted slots and actor authority unavailable");
             R8EffectBroker.Lease lease=(R8EffectBroker.Lease)spec.control().get("actualNativeEffectLease");
             Set<String> reservedCounters=new HashSet<>(lease.reservation.counters().keySet());if(lease.reservation.managed()!=null)reservedCounters.addAll(lease.reservation.managed().cumulativeFields());
-            need((nativeRoot?Set.of(R8EffectBroker.Operation.EXECUTE,R8EffectBroker.Operation.VERIFY).contains(lease.plan.operation())&&lease.reservation.managed() instanceof R8ProtectedNativeManagedPlan actual&&actual.supportsLinuxStartup():lease.plan.operation()==R8EffectBroker.Operation.LINK&&lease.reservation.managed()==null)&&spec.operationId().equals(lease.plan.operationId())&&spec.runId().equals(lease.plan.identity().get("run_id"))&&lease.id.equals(spec.control().get("effectLeaseId"))&&lease.reservation.effects().isEmpty()&&(nativeRoot?reservedCounters.containsAll(COUNTERS):COUNTERS.equals(reservedCounters)),"Actual native lease, protected runtime or counter population differs");
+            Set<String> effects=lease.reservation.effects().keySet().stream().map(R8EffectBroker.EffectKey::effectId).collect(java.util.stream.Collectors.toUnmodifiableSet());
+            need(spec.allowedEffects().equals(effects)&&(nativeRoot?lease.reservation.effects().keySet().stream().allMatch(e->"io.stream.seek".equals(e.serviceId())):effects.isEmpty()),"Actual native service provider population differs from the protected effect lease");
+            need((nativeRoot?Set.of(R8EffectBroker.Operation.EXECUTE,R8EffectBroker.Operation.VERIFY).contains(lease.plan.operation())&&lease.reservation.managed() instanceof R8ProtectedNativeManagedPlan actual&&actual.supportsLinuxStartup():lease.plan.operation()==R8EffectBroker.Operation.LINK&&lease.reservation.managed()==null)&&spec.operationId().equals(lease.plan.operationId())&&spec.runId().equals(lease.plan.identity().get("run_id"))&&lease.id.equals(spec.control().get("effectLeaseId"))&&(nativeRoot?reservedCounters.containsAll(COUNTERS):COUNTERS.equals(reservedCounters)),"Actual native lease, protected runtime or counter population differs");
             need(spec.control().get("linuxPrivilegeScopeSha256") instanceof String hash&&hash.matches("[0-9a-f]{64}")&&spec.control().get("hostControlApprovalSource") instanceof String source&&!source.isBlank(),"Independently approved Linux privilege/control source unavailable");
             String caps=field(Path.of("/proc/self/status"),"CapEff:");need(new java.math.BigInteger(caps,16).testBit(19),"Actual approved supervisor CAP_SYS_PTRACE unavailable");
             R8LinuxSyscallTrace.available();int arch=R8LinuxSyscallTrace.auditArchitecture();
             R8Policy.Grant grant=(R8Policy.Grant)spec.control().get("grant");grant.require(R8Policy.Action.valueOf((String)spec.control().get("action")));
+            need(effects.isEmpty()||Set.of(R8Product.Target.T_LX,R8Product.Target.T_LA).contains(grant.target()),"Actual service controller not installed for this Linux target");
+            for(var effect:lease.reservation.effects().keySet())grant.requireEffect(effect.effectId(),effect.serviceId(),lease.plan.operationId(),effect.resourceId());
             Path root=spec.approvedRoot();grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,root,true);need(root.equals(root.toRealPath()),"Actual private linker root redirected");
             Entry prior=entries.get(spec.operationId());if(prior!=null){need(prior.spec()==spec&&prior.lease()==lease,"Repeated Linux trace scope differs");return prior.admission();}
             Map<Path,Slot> slots=new LinkedHashMap<>();Set<String> names=new HashSet<>();
@@ -91,7 +95,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                 grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,path,false);need(allowance.path().equals(path)&&allowance.writeSlot()&&!allowance.existing()&&allowance.maximumEntries()>=out.entries(),"Actual output slot differs from the common reservation");slots.put(path,new Slot(out,path));
             }
             need(slots.containsKey(spec.stdout())&&slots.containsKey(spec.stderr())&&!spec.stdout().equals(spec.stderr())&&lease.reservation.files().size()==slots.size(),"Actual stream and write closure population differs");
-            Admission admission=new Admission(spec.runId(),spec.operationId(),provider,Set.of(),Json.obj("kind","ACTUAL_LINUX_LINK_SYSCALL_CONTROL_PREFLIGHT","approved_privilege_scope_sha256",spec.control().get("linuxPrivilegeScopeSha256"),"actual_supervisor_cap_eff",caps,"audit_arch",Integer.toUnsignedString(arch),"actual_lease_id",lease.id,"exact_output_slots",names.stream().sorted().toList(),"trace_arm_required_before_exec",true));
+            Admission admission=new Admission(spec.runId(),spec.operationId(),provider,effects,Json.obj("kind","ACTUAL_LINUX_LINK_SYSCALL_CONTROL_PREFLIGHT","approved_privilege_scope_sha256",spec.control().get("linuxPrivilegeScopeSha256"),"actual_supervisor_cap_eff",caps,"audit_arch",Integer.toUnsignedString(arch),"actual_lease_id",lease.id,"exact_output_slots",names.stream().sorted().toList(),"trace_arm_required_before_exec",true));
             entries.put(spec.operationId(),new Entry(spec,lease,admission,Map.copyOf(slots),R8FileIdentity.identity(root)));return admission;
         }catch(IOException|RuntimeException|LinkageError failure){throw blocked(String.valueOf(failure.getMessage()));}
     }
@@ -107,7 +111,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
      * EXITKILL flag closes payload access if that owner exits unexpectedly. */
     static final class Meter implements Armed {
         private final Entry entry;private final Domain domain;private final int pid,caller;private final String generation;private final Path leaf,proc;
-        private final Object leafKey;private final boolean x64;private final long deadline;
+        private final Object leafKey;private final R8Product.Target nativeTarget;private final boolean x64,rv64;private final long deadline;
         private final CompletableFuture<Map<String,Object>> attached=new CompletableFuture<>(),exec=new CompletableFuture<>();
         private final CompletableFuture<Void> done=new CompletableFuture<>();private final Map<String,Long> calls=new TreeMap<>();
         private volatile boolean closed,denied,complete;private volatile String reason;private long entered,returned;private Pending pending;
@@ -115,6 +119,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
         private Map<String,Object> loaderBarrier;private long lastStartupSample;private int publishedLoaderAnchors;private boolean callbackInstallationsObserved;
         private final List<Map<String,Object>> loaderSamples=new ArrayList<>();
         private final Map<Long,ServiceCallback> serviceCallbacks=new LinkedHashMap<>();
+        private R8LinuxServiceEffects serviceBackend;
         private final List<R8GuardChannel.Ref> callbackObservations=new ArrayList<>();
         private NativeCallPlan nativeCall;private R8GuardChannel.Ref nativeCallInstallation,exportEntry;
         private final Map<Long,R8LinuxSyscallTrace.Breakpoint> nativeCallBreakpoints=new LinkedHashMap<>();
@@ -138,7 +143,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             int split=domain.identity().indexOf(':');need(split>0,"Actual Linux cgroup identity missing");leaf=Path.of(domain.identity().substring(split+1));
             Path parent=Path.of((String)entry.spec().control().get("cgroupParent"));need(leaf.isAbsolute()&&leaf.getParent().equals(parent)&&leaf.equals(leaf.toRealPath()),"Actual scoped linker cgroup differs");
             leafKey=Files.readAttributes(leaf,BasicFileAttributes.class,NOFOLLOW).fileKey();need(leafKey!=null&&text(leaf.resolve("cgroup.procs")).equals(Integer.toString(pid)),"Actual linker gate is not the sole cgroup process");
-            x64=R8LinuxSyscallTrace.auditArchitecture()==0xc000003e;deadline=System.nanoTime()+Math.multiplyExact(Math.min(entry.spec().wallMs(),300_000L),1_000_000L);
+            nativeTarget=switch(R8LinuxSyscallTrace.auditArchitecture()){case R8LinuxSyscallTrace.AUDIT_X64->R8Product.Target.T_LX;case R8LinuxSyscallTrace.AUDIT_A64->R8Product.Target.T_LA;case R8LinuxSyscallTrace.AUDIT_RV64->R8Product.Target.T_LR;default->throw new IOException("Actual Linux trace architecture unavailable");};x64=nativeTarget==R8Product.Target.T_LX;rv64=nativeTarget==R8Product.Target.T_LR;deadline=System.nanoTime()+Math.multiplyExact(Math.min(entry.spec().wallMs(),300_000L),1_000_000L);
         }
         private void attach()throws IOException{
             Thread trace=new Thread(this::capture,"aic-linux-link-trace-"+entry.lease().id);trace.setDaemon(true);trace.start();
@@ -272,10 +277,12 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             });
         }
         /** Install only callbacks whose actual linked symbol and provider-owned backing have been resolved while held. */
-        Map<String,Object> installServiceCallbacks(List<ServiceCallback> selected)throws IOException{
+        R8EffectBroker.Lease serviceLease()throws IOException{return gateCall(()->entry.lease());}
+        long serviceDeadline(){return deadline;}
+        Map<String,Object> installServiceCallbacks(List<ServiceCallback> selected,R8LinuxServiceEffects backend)throws IOException{
             List<ServiceCallback> callbacks=List.copyOf(selected);
             return gateCall(()->{
-                live();need(loaderBarrier!=null&&!callbackInstallationsObserved&&serviceCallbacks.isEmpty(),"Actual service callback installation is outside the held linked-image boundary");
+                live();need(loaderBarrier!=null&&!callbackInstallationsObserved&&serviceCallbacks.isEmpty()&&(backend==null)==callbacks.isEmpty(),"Actual service callback installation is outside the held linked-image boundary");
                 String maps=text(proc.resolve("maps"));Set<String> names=new HashSet<>(),effects=new HashSet<>();Set<Long> addresses=new HashSet<>();
                 for(ServiceCallback callback:callbacks){
                     need(callback.symbol().matches("aic_d20_service_callback_[0-9a-f]{64}")&&names.add(callback.symbol())&&addresses.add(callback.address())&&callback.original().length==(x64?1:4)&&executableMappingContains(callback.mapping(),callback.address(),callback.original().length)&&maps.lines().anyMatch(callback.mapping()::equals)&&Arrays.equals(callback.original(),R8LinuxSyscallTrace.read(pid,callback.address(),callback.original().length))&&!callback.writable().isEmpty(),"Actual linked service callback symbol or code differs");
@@ -290,7 +297,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                     serviceCallbacks.put(callback.address(),callback);
                     installed.add(Json.obj("symbol",callback.symbol(),"address",Long.toString(callback.address()),"actual_mapping",callback.mapping(),"actual_original_sha256",Archive.sha256(callback.original()),"actual_trap_bytes_sha256",Archive.sha256(R8LinuxSyscallTrace.read(pid,callback.address(),callback.original().length)),"writable_subranges",callback.writable().stream().map(r->Json.obj("address",Long.toString(r.address()),"bytes",Long.toString(r.bytes()))).toList()));
                 }
-                callbackInstallationsObserved=true;return Json.obj("kind","ACTUAL_LINUX_SERVICE_CALLBACK_TRAP_INSTALLATION","actual_pid",Integer.toString(pid),"generation",generation,"actual_callback_entries",installed,"actual_effect_ids",effects.stream().sorted().toList(),"payload_unstarted",true);
+                serviceBackend=backend;callbackInstallationsObserved=true;return Json.obj("kind","ACTUAL_LINUX_SERVICE_CALLBACK_TRAP_INSTALLATION","actual_pid",Integer.toString(pid),"generation",generation,"actual_callback_entries",installed,"actual_effect_ids",effects.stream().sorted().toList(),"payload_unstarted",true);
             });
         }
         private static boolean executableMappingContains(String mapping,long address,long bytes){
@@ -303,7 +310,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
         R8GuardChannel.Ref installNativeCall(NativeCallPlan plan)throws IOException{
             return gateCall(()->{
                 live();need(loaderBarrier!=null&&nativeCall==null&&nativeCallBreakpoints.isEmpty(),"Actual independent caller observation already installed or loader still unheld");
-                need(plan.callCode().length==(x64?5:4)&&plan.afterCode().length==(x64?1:4)&&plan.targetCode().length==(x64?1:4)&&plan.callAddress()>0&&plan.continuation()==Math.addExact(plan.callAddress(),plan.callCode().length)&&plan.exportAddress()!=plan.callAddress()&&plan.exportAddress()!=plan.continuation(),"Actual independent caller call/return geometry differs");
+                need(plan.callCode().length==R8LinuxSyscallTrace.callExtent(nativeTarget)&&plan.afterCode().length==(x64?1:4)&&plan.targetCode().length==(x64?1:4)&&plan.callAddress()>0&&plan.continuation()==Math.addExact(plan.callAddress(),plan.callCode().length)&&plan.exportAddress()!=plan.callAddress()&&plan.exportAddress()!=plan.continuation(),"Actual independent caller call/return geometry differs");
                 String maps=text(proc.resolve("maps"));
                 need(maps.lines().anyMatch(plan.callerMapping()::equals)&&maps.lines().anyMatch(plan.targetMapping()::equals)&&maps.lines().anyMatch(plan.branchMapping()::equals)&&executableMappingContains(plan.callerMapping(),plan.callAddress(),plan.callCode().length)&&executableMappingContains(plan.callerMapping(),plan.continuation(),plan.afterCode().length)&&executableMappingContains(plan.targetMapping(),plan.exportAddress(),plan.targetCode().length)&&executableMappingContains(plan.branchMapping(),plan.branchTarget(),1),"Actual independent caller executable mapping differs");
                 need(Arrays.equals(plan.callCode(),R8LinuxSyscallTrace.read(pid,plan.callAddress(),plan.callCode().length))&&Arrays.equals(plan.afterCode(),R8LinuxSyscallTrace.read(pid,plan.continuation(),plan.afterCode().length))&&Arrays.equals(plan.targetCode(),R8LinuxSyscallTrace.read(pid,plan.exportAddress(),plan.targetCode().length)),"Actual independent caller or selected export source bytes changed");
@@ -356,6 +363,10 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                 var os=supervisor().readNativeAdmissionContent(Objects.requireNonNull(facts.get("os")));need(Boolean.TRUE.equals(os.get("complete")),"Actual native OS/kernel/glibc target floor unavailable before payload release");
                 var cpu=supervisor().readNativeAdmissionContent(Objects.requireNonNull(facts.get("cpu")));
                 if(x64){Set<String> observed=new HashSet<>();for(Object feature:Json.array(cpu.get("isa_features")))observed.add(Json.text(feature));need(observed.containsAll(R8Product.current().target(R8Product.Target.T_LX).requiredFeatures()),"Actual mandatory x64 ISA/OS features unavailable before payload release");}
+                else if(rv64){
+                    need("RISCV_HWPROBE_AUXV".equals(cpu.get("method"))&&"OBSERVED".equals(cpu.get("actual_rv64_features_observation")),"Actual mandatory RV64 hardware probe unavailable before payload release");
+                    Set<String> observed=new HashSet<>();for(Object feature:Json.array(cpu.get("isa_features")))observed.add(Json.text(feature));need(observed.containsAll(R8Product.current().target(R8Product.Target.T_LR).requiredFeatures()),"Actual mandatory RV64GC feature set unavailable before payload release");
+                }
                 else{need("AARCH64_HWCAP_SYSTEM_FEATURES".equals(cpu.get("method"))&&cpu.get("actual_hwcap") instanceof String hwcap&&(Long.parseUnsignedLong(hwcap)&3)==3,"Actual mandatory AArch64 FP/AdvSIMD HWCAP unavailable before payload release");}
                 return null;});
         }
@@ -407,7 +418,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             else if(entry)need(callBefore!=null&&exportEntry==null&&callAfter==null&&Arrays.equals(nativeCall.targetCode(),R8LinuxSyscallTrace.read(pid,address,nativeCall.targetCode().length)),"Actual selected export entry was not reached from observed caller");
             else need(callBefore!=null&&exportEntry!=null&&callAfter==null&&Arrays.equals(nativeCall.afterCode(),R8LinuxSyscallTrace.read(pid,address,nativeCall.afterCode().length)),"Actual return occurred without the selected export entry or continuation bytes differ");
             long callerSp=entry?Math.addExact(registers.sp(),x64?8:0):registers.sp();long returned=0;byte[] returnSlot=null;
-            if(entry){returnSlot=x64?R8LinuxSyscallTrace.read(pid,registers.sp(),8):null;returned=x64?ByteBuffer.wrap(returnSlot).order(ByteOrder.LITTLE_ENDIAN).getLong():registers.registers().get("x30").longValueExact();need(callerSp==callBefore.stackPointer()&&returned==nativeCall.continuation(),"Actual selected export stack/link return address differs from caller");}
+            if(entry){returnSlot=x64?R8LinuxSyscallTrace.read(pid,registers.sp(),8):null;returned=x64?ByteBuffer.wrap(returnSlot).order(ByteOrder.LITTLE_ENDIAN).getLong():registers.registers().get(rv64?"ra":"x30").longValueExact();need(callerSp==callBefore.stackPointer()&&returned==nativeCall.continuation(),"Actual selected export stack/link return address differs from caller");}
             else if("AFTER".equals(phase))need(callerSp==callBefore.stackPointer(),"Actual independent native caller stack pointer not restored");
             byte[] stack=actualCallStack(callerSp,nativeCall.stackBytes());R8GuardSupervisor s=supervisor();
             var gp=s.retainNativeWitnessBytes("linux-native-call-gp-registers","application/octet-stream",registers.gpBytes());var fp=s.retainNativeWitnessBytes("linux-native-call-fp-registers","application/octet-stream",registers.fpBytes());var memory=s.retainNativeWitnessBytes("linux-native-call-stack","application/octet-stream",stack);
@@ -430,7 +441,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             if(signal!=5||!nativeReleased||executableStartup==null)return false;long address=R8LinuxSyscallTrace.breakpointAddress(pid);boolean returning=startupMainReturnTrap!=null&&startupMainReturnTrap.address()==address;
             var trap=returning?startupMainReturnTrap:startupMainTrap;if(trap==null||trap.address()!=address)return false;
             live();need(pending==null&&!closed,"Actual executable C main stop occurred outside admitted payload");int code=R8LinuxSyscallTrace.breakpointSignalCode(pid);R8LinuxSyscallTrace.restoreBreakpoint(pid,trap,true);var regs=R8LinuxSyscallTrace.callRegisters(pid);need(regs.pc()==address,"Actual restored C main PC differs");String maps=text(proc.resolve("maps"));
-            if(!returning){need(executableStartup.mainEntry()==null&&maps.lines().anyMatch(executableStartup.mainMapping()::equals)&&Arrays.equals(executableStartup.mainCode(),R8LinuxSyscallTrace.read(pid,address,executableStartup.mainCode().length)),"Actual C main entry source differs");long continuation=x64?ByteBuffer.wrap(R8LinuxSyscallTrace.read(pid,regs.sp(),8)).order(ByteOrder.LITTLE_ENDIAN).getLong():regs.registers().get("x30").longValueExact();startupMainReturnMapping=actualFiniCallerMapping(continuation,maps);need(!nativeCallBreakpoints.containsKey(continuation)&&!serviceCallbacks.containsKey(continuation),"Actual C main continuation aliases observation trap");startupMainReturnTrap=R8LinuxSyscallTrace.installBreakpoint(pid,continuation);startupMainTrap=null;executableStartup.mainStop(false,regs,continuation,executableStartup.mainMapping(),code,witnessIdentity(),witnessProcess(),++traceStopOrdinal,stoppedNativeReader());}
+            if(!returning){need(executableStartup.mainEntry()==null&&maps.lines().anyMatch(executableStartup.mainMapping()::equals)&&Arrays.equals(executableStartup.mainCode(),R8LinuxSyscallTrace.read(pid,address,executableStartup.mainCode().length)),"Actual C main entry source differs");long continuation=x64?ByteBuffer.wrap(R8LinuxSyscallTrace.read(pid,regs.sp(),8)).order(ByteOrder.LITTLE_ENDIAN).getLong():regs.registers().get(rv64?"ra":"x30").longValueExact();startupMainReturnMapping=actualFiniCallerMapping(continuation,maps);need(!nativeCallBreakpoints.containsKey(continuation)&&!serviceCallbacks.containsKey(continuation),"Actual C main continuation aliases observation trap");startupMainReturnTrap=R8LinuxSyscallTrace.installBreakpoint(pid,continuation);startupMainTrap=null;executableStartup.mainStop(false,regs,continuation,executableStartup.mainMapping(),code,witnessIdentity(),witnessProcess(),++traceStopOrdinal,stoppedNativeReader());}
             else{need(callAfter!=null&&actualFiniCallerMapping(address,maps).equals(startupMainReturnMapping),"Actual C main return lacks selected private call or approved CRT continuation");startupMainReturnTrap=null;executableStartup.mainStop(true,regs,address,startupMainReturnMapping,code,witnessIdentity(),witnessProcess(),++traceStopOrdinal,stoppedNativeReader());}
             return true;
         }
@@ -455,7 +466,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             Map<String,Object> evidence=Json.obj("kind",returning?"ACTUAL_LINUX_NATIVE_SHARED_FINI_RETURN":"ACTUAL_LINUX_NATIVE_SHARED_FINI_ENTRY","identity",witnessIdentity(),"process",witnessProcess(),"actual_fini_installation_ref",sharedFiniInstallation.wire(),"plan_index",Integer.toString(index),"program_counter",Long.toString(address),"stack_pointer",Long.toString(registers.sp()),"actual_raw_gp_ref",raw.wire(),"actual_instruction_restored",true,"actual_kernel_breakpoint_signal_code",Integer.toString(signalCode),"trace_stop_ordinal",Long.toString(++traceStopOrdinal));
             if(!returning){
                 need(activeFini==null&&address==selected.address()&&maps.lines().anyMatch(selected.mapping()::equals)&&Arrays.equals(selected.original(),R8LinuxSyscallTrace.read(pid,address,selected.original().length)),"Actual shared finalizer entry order or mapping differs");finiBreakpoints.remove(address);
-                byte[] slot=x64?R8LinuxSyscallTrace.read(pid,registers.sp(),8):null;long returnAddress=x64?ByteBuffer.wrap(slot).order(ByteOrder.LITTLE_ENDIAN).getLong():registers.registers().get("x30").longValueExact();
+                byte[] slot=x64?R8LinuxSyscallTrace.read(pid,registers.sp(),8):null;long returnAddress=x64?ByteBuffer.wrap(slot).order(ByteOrder.LITTLE_ENDIAN).getLong():registers.registers().get(rv64?"ra":"x30").longValueExact();
                 long callerStack=Math.addExact(registers.sp(),x64?8:0);String returnMapping=actualFiniCallerMapping(returnAddress,maps);
                 need(returnAddress!=address&&!serviceCallbacks.containsKey(returnAddress)&&!nativeCallBreakpoints.containsKey(returnAddress)&&!finiBreakpoints.containsKey(returnAddress),"Actual shared finalizer continuation aliases observation trap");
                 var continuation=R8LinuxSyscallTrace.installBreakpoint(pid,returnAddress);
@@ -473,7 +484,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
         }
         private void requireServiceMapping(long address,long bytes,String maps)throws IOException{
             need(address>0&&bytes>0&&address<=Long.MAX_VALUE-bytes,"Actual service region extent differs");
-            var transfer=protectedBackings.values().stream().filter(t->(t.role().startsWith("SERVICE_")||t.role().startsWith("NATIVE_SERVICE_"))&&address>=t.address()&&bytes<=t.bytes()&&address-t.address()<=t.bytes()-bytes).findFirst().orElseThrow(()->new IOException("Actual callback region outside independently admitted service backing"));
+            var transfer=protectedBackings.values().stream().filter(t->(t.role().startsWith("SERVICE_")||t.role().startsWith("NATIVE_SERVICE_")||Set.of("MEMORY_DIRECTORY","MEMORY_TABLE_DescriptorHeader","COMMON_LEDGER").contains(t.role()))&&address>=t.address()&&bytes<=t.bytes()&&address-t.address()<=t.bytes()-bytes).findFirst().orElseThrow(()->new IOException("Actual callback region outside independently admitted service backing"));
             requireProtectedMapping(transfer,maps);
         }
         private static void requireProtectedMapping(R8LinuxProtectedMapping.ManagerTransfer transfer,String maps)throws IOException{
@@ -489,7 +500,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             long address=R8LinuxSyscallTrace.breakpointAddress(pid);ServiceCallback callback=serviceCallbacks.get(address);if(callback==null)return false;
             live();need(pending==null&&!closed,"Actual service callback occurred during an unresolved syscall or closed admission");
             var call=R8LinuxSyscallTrace.readCallback(pid,address);String mappings=text(proc.resolve("maps"));
-            need(mappings.lines().anyMatch(callback.mapping()::equals)&&executableMappingContains(callback.mapping(),call.continuation()-(x64?5:4),x64?5:4),"Actual service callback return site lies outside the registered mapped image");
+            int callExtent=R8LinuxSyscallTrace.callExtent(nativeTarget);need(mappings.lines().anyMatch(callback.mapping()::equals)&&executableMappingContains(callback.mapping(),call.continuation()-callExtent,callExtent),"Actual service callback return site lies outside the registered mapped image");
             int owner=actualTracerTid();
             var stopped=stoppedNativeReader();CallbackAccess access=new CallbackAccess(){
                 @Override public byte[] read(long at,int count)throws IOException{return stopped.read(at,count);}
@@ -508,7 +519,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             var observed=supervisor.retainMetadata("linux-native-service-callback-return",Json.obj("kind","ACTUAL_LINUX_NATIVE_SERVICE_CALLBACK_RETURN","identity",entry.lease().plan.identity(),"lease_id",entry.lease().id,"symbol",callback.symbol(),"address",Long.toString(address),"return_address",Long.toString(call.continuation()),"actual_argument_frame",Long.toString(call.arguments()),"actual_result_frame",Long.toString(call.result()),"actual_private_status",Integer.toString(result.status()),"actual_provider_terminal_ref",result.actualTerminal().wire()));
             supervisor.verifyControllerNativeProof(observed);R8LinuxSyscallTrace.returnCallback(pid,call,result.status());callbackObservations.add(observed);return true;
         }
-        void releaseNative()throws IOException{gateCall(()->{need(loaderBarrier!=null&&publishedLoaderAnchors>0&&callbackInstallationsObserved&&imageWitness!=null,"Actual native loader, process witness or service callback startup publication missing");need(!imageWitness.shared()||sharedFiniInstallation!=null,"Actual requested shared finalizer population unavailable before payload release");need(nativeCall==null||!"EXE".equals(nativeCall.admitted().get("artifact_kind"))||executableStartup!=null&&startupMainTrap!=null,"Actual executable C main/private entry witness unavailable before payload release");startupSample(true);nativeReleased=true;return null;});await(nativeResume,deadline);}
+        void releaseNative()throws IOException{gateCall(()->{need(loaderBarrier!=null&&publishedLoaderAnchors>0&&callbackInstallationsObserved&&imageWitness!=null,"Actual native loader, process witness or service callback startup publication missing");need(serviceBackend==null||serviceBackend.continuationSourceAvailable(),"Actual trusted initial handle and effect-token issuance unavailable for the installed continuation service");need(!imageWitness.shared()||sharedFiniInstallation!=null,"Actual requested shared finalizer population unavailable before payload release");need(nativeCall==null||!"EXE".equals(nativeCall.admitted().get("artifact_kind"))||executableStartup!=null&&startupMainTrap!=null,"Actual executable C main/private entry witness unavailable before payload release");startupSample(true);nativeReleased=true;return null;});await(nativeResume,deadline);}
         Map<String,Object> kernelExit(){if(!done.isDone())return null;return exitObservation;}
         Map<String,Object> awaitNativeExit()throws IOException{await(done,System.nanoTime()+500_000_000L);return exitObservation;}
         private void nativeHold()throws Exception{while(!nativeReleased&&!closed&&System.nanoTime()<deadline){startupSample(false);GateRequest<?> request=gateRequests.poll(5,TimeUnit.MILLISECONDS);if(request!=null)request.perform();}need(nativeReleased&&!closed,"Actual protected Linux root startup never released");R8LinuxSyscallTrace.next(pid,0);nativeResume.complete(null);}
@@ -671,6 +682,16 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             if(syscall(n,72,25)){admit(Set.of(0L,1L,2L,3L,4L,1030L).contains(a[1]),"Actual unadmitted LINK fcntl mutation");return passive("FD_CONTROL");}
             if(syscall(n,16,29)){admit(a[1]==0x5401L||a[1]==0x541bL||a[1]==0x5413L,"Actual unadmitted LINK ioctl");return passive("FD_QUERY");}
             if(syscall(n,302,261)){admit(a[2]==0&&(a[0]==0||a[0]==pid),"Actual LINK resource limit mutation denied");return passive("LIMIT_QUERY");}
+            if(rv64&&n==258){ // Linux v6.12 __NR_riscv_hwprobe (arch-specific slot 14).
+                R8Policy.Grant grant=(R8Policy.Grant)entry.spec().control().get("grant");
+                admit(a[1]>0&&a[1]<=grant.profile().cap("record_count")&&a[1]<=Long.MAX_VALUE/16&&a[0]>0&&a[2]>=0&&a[2]<=grant.profile().cap("per_file_bytes")&&(a[2]==0?a[3]==0:a[3]>0)&&(a[4]==0||a[4]==1),"Actual RV64 hardware query exceeds the admitted bounds");
+                if(nativeRoot())admit(!overlapsProtected(a[0],16*a[1])&&(a[3]==0||!overlapsProtected(a[3],a[2])),"Actual RV64 hardware query would write a protected native backing");
+                return passive("RV64_HARDWARE_QUERY");
+            }
+            if(rv64&&n==259){ // Linux __NR_riscv_flush_icache: local/all threads of this process.
+                admit(a[0]>=0&&a[1]>=a[0]&&(a[2]==0||a[2]==1),"Actual RV64 instruction-cache control arguments unavailable");
+                return passive("RV64_LOCAL_ICACHE");
+            }
             // Process creation, socket/IPC, write-capable mappings, renames, io_uring,
             // arbitrary ioctls and unidentified future syscalls never pass this entry gate.
             Set<Long> allowed=x64?SAFE_X64:SAFE_A64;admit(allowed.contains(n),"Actual LINK syscall not admitted before execution: "+n);
@@ -731,8 +752,16 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                     receipts.add(new R8GuardedWriteReceipt(domain.runId(),domain.operationId(),entry.lease().plan.ref().artifactId(),entry.lease().id,slot.bounds.slot(),slot.path,slot.identity,null,slot.operations,slot.written,slot.created,size,sha,size==null||denied?R8GuardedWriteReceipt.State.KNOWN_PARTIAL:R8GuardedWriteReceipt.State.KNOWN_COMPLETE,domain.identity(),entry.lease().id+"-linux-slot-"+slot.bounds.slot()));
                 }
                 Map<String,Long> counters=Map.of("stdout_bytes",out,"stderr_bytes",err,"io_bytes",Math.addExact(out,err),"total_artifact_bytes",total,"filesystem_write_bytes",writes);
+                List<Map<String,Object>> serviceEffects=new ArrayList<>();
+                if(serviceBackend!=null){
+                    need(!serviceBackend.unknown()&&serviceBackend.cumulativeCounters().isEmpty()&&serviceBackend.cumulativeFileEntries().isEmpty(),"Actual seek-only service settlement has unresolved or unexpected file effects");
+                    for(var effect:serviceBackend.cumulativeEffects().entrySet()){
+                        var bound=entry.lease().reservation.effects().get(effect.getKey());need(bound!=null&&effect.getValue().uses()<=bound.uses()&&effect.getValue().bytes()<=bound.bytes(),"Actual service effect exceeds protected lease");
+                        serviceEffects.add(Json.obj("effectId",effect.getKey().effectId(),"serviceId",effect.getKey().serviceId(),"resourceId",effect.getKey().resourceId(),"uses",Long.toString(effect.getValue().uses()),"bytes",Long.toString(effect.getValue().bytes())));
+                    }
+                }
                 for(var amount:counters.entrySet())need(amount.getValue()<=entry.lease().reservation.bound(amount.getKey()),"Actual LINK cumulative counter exceeded reservation");
-                Map<String,Object> actual=new LinkedHashMap<>(Json.obj("leaseId",entry.lease().id,"actionId",entry.lease().plan.ref().artifactId(),"actorId",entry.lease().plan.actorId(),"cumulativeCounters",counters,"cumulativeFileEntries",files,"cumulativeEffects",List.of(),"unusedProved",true,"known_resource_violation",false,"actual_exec",actualExec(),"actual_trace_arm",armedEvidence(),"actual_syscall_entries",Long.toString(entered),"actual_syscall_returns",Long.toString(returned),"actual_syscall_population",calls,"all_mutating_calls_observed",true,"actual_cgroup_quiescence",true,"actual_denied_syscall",reason));
+                Map<String,Object> actual=new LinkedHashMap<>(Json.obj("leaseId",entry.lease().id,"actionId",entry.lease().plan.ref().artifactId(),"actorId",entry.lease().plan.actorId(),"cumulativeCounters",counters,"cumulativeFileEntries",files,"cumulativeEffects",List.copyOf(serviceEffects),"unusedProved",true,"known_resource_violation",false,"actual_exec",actualExec(),"actual_trace_arm",armedEvidence(),"actual_syscall_entries",Long.toString(entered),"actual_syscall_returns",Long.toString(returned),"actual_syscall_population",calls,"all_mutating_calls_observed",true,"actual_cgroup_quiescence",true,"actual_denied_syscall",reason));
                 if(nativeRoot()){
                     need(exitObservation!=null&&nativeReleased,"Actual protected native exit or release unavailable");
                     R8GuardSupervisor supervisor=(R8GuardSupervisor)entry.spec().control().get("actualGuardSupervisor");
@@ -744,10 +773,11 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                             "actual_kernel_exit",exitObservation,"actual_exec_stop",actualExec(),"actual_trace_arm",armedEvidence(),
                             "actual_syscall_entries",Long.toString(entered),"actual_syscall_returns",Long.toString(returned),"actual_syscall_population",calls,
                             "actual_cgroup_quiescent",true,"actual_single_root_trace_complete",true,"actual_no_unregistered_actor_birth",true,
-                            "actual_cumulative_counters",counters,"actual_file_entries",files,"actual_service_callback_refs",callbackObservations.stream().map(R8GuardChannel.Ref::wire).toList(),
+                            "actual_cumulative_counters",counters,"actual_file_entries",files,"actual_cumulative_effects",serviceEffects,"actual_service_callback_refs",callbackObservations.stream().map(R8GuardChannel.Ref::wire).toList(),"actual_service_kernel_refs",serviceBackend==null?List.of():serviceBackend.observations().stream().map(R8GuardChannel.Ref::wire).toList(),
                             "actual_native_call_installation_ref",nativeCallInstallation==null?null:nativeCallInstallation.wire(),"actual_native_call_before_ref",callBefore==null?null:callBefore.evidence().wire(),"actual_native_export_entry_ref",exportEntry==null?null:exportEntry.wire(),"actual_native_call_after_ref",callAfter==null?null:callAfter.evidence().wire(),"actual_public_copy_admission_ref",copyAdmission==null?null:copyAdmission.wire(),"actual_public_copy_retirement_ref",copyRetirement==null?null:copyRetirement.wire(),"actual_shared_fini_installation_ref",sharedFiniInstallation==null?null:sharedFiniInstallation.wire(),"actual_shared_fini_observations",List.copyOf(sharedFiniObservations),"actual_startup_main_entry_ref",executableStartup==null||executableStartup.mainEntry()==null?null:executableStartup.mainEntry().wire(),"actual_startup_main_return_ref",executableStartup==null||executableStartup.mainReturn()==null?null:executableStartup.mainReturn().wire(),"actual_startup_memory_rows_ref",executableStartup==null||executableStartup.memoryRows()==null?null:executableStartup.memoryRows().wire()));
                     Map<String,Object> terminalInput=new LinkedHashMap<>(exitObservation);terminalInput.put("actual_trace_terminal_ref",trace.wire());
                     var managed=(R8ProtectedNativeManagedPlan)entry.lease().reservation.managed();var terminal=managed.linuxTerminal(entry.lease(),Map.copyOf(terminalInput),counters,files);
+                    if(serviceBackend!=null)serviceBackend.retireAfterKnownQuiescence(R8GuardChannel.Ref.read(terminal.nativeFacts().get("actual_terminal_boundary_ref")));
                     need(terminal.commonCounters().keySet().equals(entry.lease().reservation.counters().keySet())&&terminal.managedCounters().keySet().containsAll(managed.cumulativeFields())&&counters.entrySet().stream().allMatch(row->Objects.equals((managed.cumulativeFields().contains(row.getKey())?terminal.managedCounters():terminal.commonCounters()).get(row.getKey()),row.getValue()))&&terminal.managedFiles().equals(entry.lease().reservation.filesManaged()?files:Map.of()),"Actual managed and kernel syscall count evidence differs");
                     actual.put("cumulativeCounters",terminal.commonCounters());actual.put("cumulativeFileEntries",entry.lease().reservation.filesManaged()?Map.of():files);actual.put("managedLedgerRef",terminal.actualLedger().wire());actual.put("managedCumulativeCounters",terminal.managedCounters());actual.put("managedCumulativeFileEntries",terminal.managedFiles());actual.put("unusedProved",terminal.unusedProved());actual.put("actual_native_facts",terminal.nativeFacts());actual.put("actual_kernel_exit",exitObservation);
                     actual.put("known_resource_violation",Boolean.TRUE.equals(terminal.nativeFacts().get("actual_managed_resource_denial")));

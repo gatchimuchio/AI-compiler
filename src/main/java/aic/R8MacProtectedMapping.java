@@ -38,8 +38,10 @@ final class R8MacProtectedMapping {
     private static final int FD_INFO_BYTES=1192,REGION_BYTES=96,VM_BASIC_COUNT=9;
     private static final MemoryAddress NULL=MemoryAddress.NULL;
     private static final BigInteger MAX=BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
-    private static final Set<String> SDK_HEADERS=Set.of("sys/proc_info.h","sys/mman.h","sys/fcntl.h","mach/mach_vm.h","mach/vm_region.h","mach/vm_prot.h","mach/vm_inherit.h","mach/mach_init.h","dlfcn.h","libproc.h","sys/sysctl.h");
-    private static final Map<String,Long> SDK_LAYOUTS=Map.ofEntries(Map.entry("pointer_bytes",8L),Map.entry("off_t_bytes",8L),Map.entry("pshm_fdinfo_bytes",1192L),Map.entry("pshm_status",4L),Map.entry("pshm_mode",28L),Map.entry("pshm_uid",40L),Map.entry("pshm_gid",44L),Map.entry("pshm_size",112L),Map.entry("pshm_mappaddr",160L),Map.entry("pshm_name",168L),Map.entry("proc_regioninfo_bytes",96L),Map.entry("pri_protection",0L),Map.entry("pri_max_protection",4L),Map.entry("pri_inheritance",8L),Map.entry("pri_flags",12L),Map.entry("pri_offset",16L),Map.entry("pri_share_mode",60L),Map.entry("pri_obj_id",72L),Map.entry("pri_address",80L),Map.entry("pri_size",88L),Map.entry("vm_region_basic_info_64_bytes",36L),Map.entry("vm_region_basic_count_64",9L),Map.entry("dl_info_bytes",32L));
+    private static final Set<String> SDK_HEADERS=Set.of("sys/proc_info.h","sys/mman.h","sys/fcntl.h","mach/mach_vm.h","mach/vm_region.h","mach/vm_prot.h","mach/vm_inherit.h","mach/mach_init.h","dlfcn.h","libproc.h","sys/sysctl.h","mach/task_info.h","mach-o/dyld_images.h");
+    private static final Map<String,Long> SDK_LAYOUTS=Map.ofEntries(Map.entry("pointer_bytes",8L),Map.entry("off_t_bytes",8L),Map.entry("pshm_fdinfo_bytes",1192L),Map.entry("pshm_status",4L),Map.entry("pshm_mode",28L),Map.entry("pshm_uid",40L),Map.entry("pshm_gid",44L),Map.entry("pshm_size",112L),Map.entry("pshm_mappaddr",160L),Map.entry("pshm_name",168L),Map.entry("proc_regioninfo_bytes",96L),Map.entry("pri_protection",0L),Map.entry("pri_max_protection",4L),Map.entry("pri_inheritance",8L),Map.entry("pri_flags",12L),Map.entry("pri_offset",16L),Map.entry("pri_share_mode",60L),Map.entry("pri_obj_id",72L),Map.entry("pri_address",80L),Map.entry("pri_size",88L),Map.entry("vm_region_basic_info_64_bytes",36L),Map.entry("vm_region_basic_count_64",9L),Map.entry("dl_info_bytes",32L),
+            Map.entry("task_dyld_info_count",5L),Map.entry("task_dyld_info_bytes",20L),Map.entry("task_dyld_info_addr",0L),Map.entry("task_dyld_info_size",8L),Map.entry("task_dyld_info_format",16L),Map.entry("task_dyld_info_64",1L),
+            Map.entry("dyld_infos_prefix_bytes",40L),Map.entry("dyld_infos_version",0L),Map.entry("dyld_infos_count",4L),Map.entry("dyld_infos_array",8L),Map.entry("dyld_infos_notification",16L),Map.entry("dyld_infos_libsystem_initialized",25L),Map.entry("dyld_infos_loader_address",32L),Map.entry("dyld_image_info_bytes",24L),Map.entry("dyld_image_load_address",0L),Map.entry("dyld_image_file_path",8L),Map.entry("dyld_image_file_mod_date",16L));
     private enum State { ALLOCATED, CLAIMED, LOCALLY_PUBLISHED, RETIRING, UNKNOWN, RETIRED }
     /** Modern Darwin images may be resident in the dyld cache with no standalone library file. */
     record Module(String installName,String imageUuid,R8HostProviders.PinnedFile file,Ref actualModuleProof,Ref actualCacheImageProof){
@@ -50,7 +52,12 @@ final class R8MacProtectedMapping {
                    Map<String,Module> modules,Ref actualHostAdmission,long bytes,long maximumCharge){
         Request{Objects.requireNonNull(binding);Objects.requireNonNull(action);Objects.requireNonNull(approvedRoot);Objects.requireNonNull(hostFacts);Objects.requireNonNull(sdkRoot);Objects.requireNonNull(sdkVersion);sdkHeaders=Map.copyOf(sdkHeaders);Objects.requireNonNull(actualSdkAbiProof);modules=Map.copyOf(modules);Objects.requireNonNull(actualHostAdmission);require(bytes>0&&maximumCharge>=bytes,"Invalid Darwin protected mapping reservation");}
     }
-    record ModuleObservation(String installName,String imageUuid,BigInteger imageBase,Map<String,String> actualSymbols){ModuleObservation{actualSymbols=Map.copyOf(actualSymbols);}}
+    record ModuleObservation(String installName,String imageUuid,BigInteger imageBase,Map<String,String> actualSymbols,
+                             String imageIdentitySha256,String cacheUuid){ModuleObservation{actualSymbols=Map.copyOf(actualSymbols);}}
+    record InstallationObservation(int pid,String generation,int pageBytes,Map<String,String> sdkHeaderDigests,
+                                   Map<String,Long> sdkAbiLayout,List<ModuleObservation> modules){
+        InstallationObservation{sdkHeaderDigests=Map.copyOf(sdkHeaderDigests);sdkAbiLayout=Map.copyOf(sdkAbiLayout);modules=List.copyOf(modules);}
+    }
     record HostObservation(int pid,String generation,String architecture,long uid,long gid,int pageBytes,String rootIdentity,
                            boolean translationQueryObserved,String sdkVersionSha256,Map<String,String> sdkHeaderDigests,Map<String,Long> sdkAbiLayout,List<ModuleObservation> actualModules){
         HostObservation{sdkHeaderDigests=Map.copyOf(sdkHeaderDigests);sdkAbiLayout=Map.copyOf(sdkAbiLayout);actualModules=List.copyOf(actualModules);}
@@ -95,18 +102,19 @@ final class R8MacProtectedMapping {
     private record Vm(int protection,int maximum,int inheritance,int flags,long offset,int shareMode,long objectId,BigInteger address,long bytes){ }
     private record HostMaterial(HostObservation observation,int task){ }
     private static final class Native {
-        final CLinker linker=CLinker.getInstance();final MemoryLayout I=CLinker.C_INT,L=CLinker.C_LONG,P=CLinker.C_POINTER;
+        final CLinker linker=CLinker.getInstance();final MemoryLayout I=CLinker.C_INT,L=CLinker.C_LONG,P=CLinker.C_POINTER,B=CLinker.C_CHAR;
         final Map<String,MethodHandle> calls=new LinkedHashMap<>();final Map<String,MemoryAddress> addresses=new LinkedHashMap<>();
         Native(){
             bind("getpid",I);bind("geteuid",I);bind("getegid",I);bind("getpagesize",I);bind("__error",P);bind("sysctlbyname",I,P,P,P,P,L);
             bind("proc_pidinfo",I,I,I,L,P,I);bind("proc_pidfdinfo",I,I,I,I,P,I);bind("dladdr",I,P,P);
+            bind("_dyld_get_shared_cache_uuid",B,P);bind("_dyld_get_shared_cache_range",P,P);
             bind("shm_open",I,P,I,CLinker.asVarArg(I));bind("shm_unlink",I,P);bind("ftruncate",I,I,L);bind("fcntl",I,I,I);
             bind("mmap",P,P,L,I,I,I,L);bind("munmap",I,P,L);bind("close",I,I);
             bind("mach_vm_protect",I,I,L,L,I,I);bind("mach_vm_inherit",I,I,L,L,I);bind("mach_vm_region",I,I,P,P,I,P,P,P);bind("mach_port_deallocate",I,I,I);
             bind("mach_vm_remap",I,I,P,L,L,I,I,L,I,P,P,I);bind("mach_vm_read_overwrite",I,I,L,L,L,P);
             addresses.put("mach_task_self_",CLinker.systemLookup().lookup("mach_task_self_").orElseThrow(()->invalid("Actual own Mach task symbol unavailable")));
         }
-        private Class<?> carrier(MemoryLayout layout){return layout.equals(P)?MemoryAddress.class:layout.equals(L)?long.class:int.class;}
+        private Class<?> carrier(MemoryLayout layout){return layout.equals(P)?MemoryAddress.class:layout.equals(L)?long.class:layout.equals(B)?byte.class:int.class;}
         private void bind(String name,MemoryLayout result,MemoryLayout... args){MemoryAddress address=CLinker.systemLookup().lookup(name).orElseThrow(()->invalid("Actual Darwin symbol unavailable: "+name));addresses.put(name,address);Class<?>[] carriers=Arrays.stream(args).map(this::carrier).toArray(Class<?>[]::new);calls.put(name,linker.downcallHandle(address,MethodType.methodType(carrier(result),carriers),FunctionDescriptor.of(result,args)));}
         Object call(String name,Object... args)throws R8ExecutionGuard.GuardFailure{try{return calls.get(name).invokeWithArguments(args);}catch(Throwable failure){var error=unavailable("Actual Darwin mapping call outcome unavailable: "+name,true);error.addSuppressed(failure);throw error;}}
         int i(String name,Object... args)throws R8ExecutionGuard.GuardFailure{return (int)call(name,args);}
@@ -299,35 +307,84 @@ final class R8MacProtectedMapping {
             if(rc==0){require(MemoryAccess.getLong(length)==4&&MemoryAccess.getInt(value)==0,"Actual process is translated or translation observation differs");translationObserved=true;}
             else{require(MemoryAccess.getInt(api.p("__error").asSegment(4,s))==2,"Actual Darwin native translation observation unavailable");translationObserved=false;}
         }
-        Map<String,String> sdk=verifySdk(request,check);authority.verifySdkAbi(request,sdk,SDK_LAYOUTS);List<ModuleObservation> modules=modules(request,authority,api,pid,expected,check);
+        Map<String,String> sdk=verifySdk(request,check);authority.verifySdkAbi(request,sdk,SDK_LAYOUTS);
+        List<ModuleObservation> modules=inspectModules(api,pid,expected,request.binding().grant().profile().cap("per_file_bytes"),check);
+        for(ModuleObservation observed:modules){Module approved=request.modules().get(observed.installName());
+            require(approved!=null&&approved.installName().equals(observed.installName())&&observed.imageUuid().equals(approved.imageUuid()),"Actual loaded Darwin image outside approved module binding");
+            if(approved.file()!=null){require(approved.file().path().equals(Path.of(approved.installName()).toRealPath()),"Actual dylib file pin differs from loaded install name");pinned(request,approved.file());}
+            authority.verifyModule(request,approved,observed);
+        }
         int task;try(ResourceScope s=ResourceScope.newConfinedScope()){MemoryAddress data=api.addresses.get("mach_task_self_");requireReadable(api,pid,word(data),4);task=MemoryAccess.getInt(data.asSegment(4,s));require(task!=0,"Actual own Mach task port unavailable");}
         HostObservation observation=new HostObservation(pid,generation(),arch,uid,gid,page,R8FileIdentity.identity(request.approvedRoot()),translationObserved,request.sdkVersion().sha256(),sdk,SDK_LAYOUTS,modules);return new HostMaterial(observation,task);
     }
-    private static Map<String,String> verifySdk(Request request,R8SymbolJson.Checkpoint check)throws IOException{
-        require(request.sdkHeaders().keySet().equals(SDK_HEADERS)&&request.sdkVersion().path().equals(request.sdkRoot().resolve("SDKSettings.json").toRealPath()),"Actual exact Darwin SDK header population differs");Map<String,Object> settings=Json.object(Json.parse(pinned(request,request.sdkVersion())));require("15.5".equals(settings.get("Version"))&&"macosx15.5".equals(settings.get("CanonicalName")),"Actual macOS 15.5 SDK identity differs");
-        Map<String,String> digests=new LinkedHashMap<>();for(var entry:request.sdkHeaders().entrySet()){check.check();require(entry.getValue().path().equals(request.sdkRoot().resolve("usr/include").resolve(entry.getKey()).toRealPath()),"Actual selected SDK header path differs");pinned(request,entry.getValue());digests.put(entry.getKey(),entry.getValue().sha256());}return Map.copyOf(digests);
+    /** Observe the selected SDK files and real libSystem image population before reserving backing. */
+    static InstallationObservation inspectInstallation(R8Policy.Grant grant,R8HostProviders.HostFacts facts,Path sdkRoot,
+            R8HostProviders.PinnedFile sdkVersion,Map<String,R8HostProviders.PinnedFile> headers,Map<String,Long> approvedLayout,
+            R8SymbolJson.Checkpoint check)throws IOException,R8ExecutionGuard.GuardFailure{
+        require(grant.host()==R8Product.Host.MACOS&&"Mac OS X".equals(System.getProperty("os.name"))&&Runtime.version().feature()==17&&approvedLayout.equals(SDK_LAYOUTS),"Actual Darwin Java17 SDK layout authority unavailable");
+        String arch=System.getProperty("os.arch", "").toLowerCase(Locale.ROOT);R8HostProviders.Architecture architecture=switch(arch){case "amd64","x86_64"->R8HostProviders.Architecture.X86_64;case "arm64","aarch64"->R8HostProviders.Architecture.AARCH64;default->throw invalid("Actual Darwin supervisor architecture unavailable");};
+        require(facts.nativeArchitecture()==architecture&&facts.controlArchitecture()==architecture&&grant.target()==(architecture==R8HostProviders.Architecture.X86_64?R8Product.Target.T_MX:R8Product.Target.T_MA),"Actual Darwin supervisor and native target differ");
+        long limit=grant.profile().cap("per_file_bytes");Map<String,String> digests=observeApprovedSdk(grant,sdkRoot,sdkVersion,headers,approvedLayout,check);
+        Native api=new Native();int pid=api.i("getpid"),page=api.i("getpagesize");require(pid==ProcessHandle.current().pid()&&page>=4096&&(page&(page-1))==0,"Actual Darwin supervisor identity or page geometry unavailable");
+        try(ResourceScope scope=ResourceScope.newConfinedScope()){
+            MemorySegment value=mem(4,scope),length=mem(8,scope);MemoryAccess.setLong(length,4L);
+            int code=api.i("sysctlbyname",CLinker.toCString("sysctl.proc_translated",scope).address(),value.address(),length.address(),NULL,0L);
+            if(code==0)require(MemoryAccess.getLong(length)==4&&MemoryAccess.getInt(value)==0,"Actual Darwin supervisor is translated");
+            else require(MemoryAccess.getInt(api.p("__error").asSegment(4,scope))==2,"Actual Darwin supervisor translation observation unavailable");
+        }
+        List<ModuleObservation> modules=inspectModules(api,pid,architecture,limit,check);check.check();
+        return new InstallationObservation(pid,generation(),page,digests,SDK_LAYOUTS,modules);
     }
-    private static byte[] pinned(Request request,R8HostProviders.PinnedFile pin){require(pin.sizeBytes()>0&&pin.sizeBytes()<=request.binding().grant().profile().cap("per_file_bytes"),"Actual pinned Darwin input exceeds bound");String before=R8FileIdentity.identity(pin.path());byte[] bytes=R8FileIdentity.read(pin.path(),pin.sizeBytes());require(bytes.length==pin.sizeBytes()&&Archive.sha256(bytes).equals(pin.sha256())&&before.equals(R8FileIdentity.identity(pin.path())),"Actual pinned Darwin input differs");return bytes;}
-    private static List<ModuleObservation> modules(Request request,Authority authority,Native api,int pid,R8HostProviders.Architecture arch,R8SymbolJson.Checkpoint check)throws IOException,R8ExecutionGuard.GuardFailure{
+    static Map<String,String> observeApprovedSdk(R8Policy.Grant grant,Path sdkRoot,R8HostProviders.PinnedFile sdkVersion,Map<String,R8HostProviders.PinnedFile> headers,Map<String,Long> approvedLayout,R8SymbolJson.Checkpoint check)throws IOException{
+        require(approvedLayout.equals(SDK_LAYOUTS),"Approved Darwin SDK ABI layout differs");grant.requireRoot(R8Policy.RootAccess.READ_ONLY,sdkRoot,true);grant.requireRoot(R8Policy.RootAccess.READ_ONLY,sdkVersion.path(),true);
+        for(var pin:headers.values())grant.requireRoot(R8Policy.RootAccess.READ_ONLY,pin.path(),true);
+        return verifySdk(sdkRoot,sdkVersion,headers,grant.profile().cap("per_file_bytes"),check);
+    }
+    private static Map<String,String> verifySdk(Request request,R8SymbolJson.Checkpoint check)throws IOException{
+        return verifySdk(request.sdkRoot(),request.sdkVersion(),request.sdkHeaders(),request.binding().grant().profile().cap("per_file_bytes"),check);
+    }
+    private static Map<String,String> verifySdk(Path sdkRoot,R8HostProviders.PinnedFile sdkVersion,Map<String,R8HostProviders.PinnedFile> sdkHeaders,long limit,R8SymbolJson.Checkpoint check)throws IOException{
+        require(sdkRoot.equals(sdkRoot.toRealPath())&&sdkHeaders.keySet().equals(SDK_HEADERS)&&sdkVersion.path().equals(sdkRoot.resolve("SDKSettings.json").toRealPath()),"Actual exact Darwin SDK header population differs");
+        Map<String,Object> settings=Json.object(Json.parse(pinned(sdkVersion,limit)));require("15.5".equals(settings.get("Version"))&&"macosx15.5".equals(settings.get("CanonicalName")),"Actual macOS 15.5 SDK identity differs");
+        Map<String,String> digests=new LinkedHashMap<>();for(var entry:sdkHeaders.entrySet()){check.check();require(entry.getValue().path().equals(sdkRoot.resolve("usr/include").resolve(entry.getKey()).toRealPath()),"Actual selected SDK header path differs");pinned(entry.getValue(),limit);digests.put(entry.getKey(),entry.getValue().sha256());}return Map.copyOf(digests);
+    }
+    private static byte[] pinned(Request request,R8HostProviders.PinnedFile pin){return pinned(pin,request.binding().grant().profile().cap("per_file_bytes"));}
+    private static byte[] pinned(R8HostProviders.PinnedFile pin,long limit){require(pin.sizeBytes()>0&&pin.sizeBytes()<=limit,"Actual pinned Darwin input exceeds bound");String before=R8FileIdentity.identity(pin.path());byte[] bytes=R8FileIdentity.read(pin.path(),pin.sizeBytes());require(bytes.length==pin.sizeBytes()&&Archive.sha256(bytes).equals(pin.sha256())&&before.equals(R8FileIdentity.identity(pin.path())),"Actual pinned Darwin input differs");return bytes;}
+    private record ImageHeader(String uuid,String identityDigest,long bytes){}
+    private record CacheIdentity(String uuid,BigInteger base,long bytes){boolean includes(BigInteger at,long extent){return at.compareTo(base)>=0&&end(at,extent).compareTo(end(base,bytes))<=0;}}
+    private static CacheIdentity currentCache(Native api)throws R8ExecutionGuard.GuardFailure{
+        try(ResourceScope scope=ResourceScope.newConfinedScope()){
+            MemorySegment uuid=mem(16,scope),length=mem(8,scope);
+            byte present=(byte)api.call("_dyld_get_shared_cache_uuid",uuid.address());
+            MemoryAddress base=api.p("_dyld_get_shared_cache_range",length.address());long bytes=MemoryAccess.getLong(length);
+            if(present==0){require(!valid(base)&&bytes==0,"Actual dyld cache identity is inconsistent");return null;}
+            require(present==1&&valid(base)&&bytes>0&&!Arrays.equals(uuid.toByteArray(),new byte[16]),"Actual loaded dyld shared-cache identity unavailable");
+            return new CacheIdentity(HexFormat.of().formatHex(uuid.toByteArray()),word(base),bytes);
+        }
+    }
+    private static List<ModuleObservation> inspectModules(Native api,int pid,R8HostProviders.Architecture arch,long limit,R8SymbolJson.Checkpoint check)throws IOException,R8ExecutionGuard.GuardFailure{
         Map<String,BigInteger> bases=new LinkedHashMap<>();Map<String,Map<String,String>> symbols=new LinkedHashMap<>();
         for(var entry:api.addresses.entrySet()){
             check.check();BigInteger pointer=word(entry.getValue());Vm mapping=region(api,pid,pointer);require(mapping.address().compareTo(pointer)<=0&&end(mapping.address(),mapping.bytes()).compareTo(pointer)>0,"Actual Darwin symbol address outside live mapping");
             if(entry.getKey().equals("mach_task_self_"))require((mapping.protection()&1)!=0,"Actual Mach task data unavailable");else require((mapping.protection()&4)!=0&&(mapping.protection()&2)==0,"Actual fixed libSystem entrypoint is not in an executable read-only mapping");
             try(ResourceScope s=ResourceScope.newConfinedScope()){
                 MemorySegment info=mem(32,s);require(api.i("dladdr",entry.getValue(),info.address())!=0,"Actual loaded Darwin symbol module unavailable");MemoryAddress namePointer=MemoryAccess.getAddress(info),basePointer=MemoryAccess.getAddressAtOffset(info,8);require(valid(namePointer)&&valid(basePointer),"Actual dyld module path/base unavailable");
-                String path=cstring(api,pid,namePointer,s);Module approved=request.modules().get(path);require(approved!=null&&approved.installName().equals(path),"Actual libSystem component lacks approved loaded image binding");
+                String path=cstring(api,pid,namePointer,s);require(path.startsWith("/usr/lib/"),"Actual libSystem component is outside the Darwin system image population");
                 BigInteger base=word(basePointer),old=bases.putIfAbsent(path,base);require(old==null||old.equals(base),"Actual Darwin image base differs across symbols");symbols.computeIfAbsent(path,ignored->new LinkedHashMap<>()).put(entry.getKey(),pointer.toString());
             }
         }
-        List<ModuleObservation> result=new ArrayList<>();for(var entry:bases.entrySet()){
-            check.check();Module approved=request.modules().get(entry.getKey());if(approved.file()!=null){require(approved.file().path().equals(Path.of(approved.installName()).toRealPath()),"Actual dylib file pin differs from loaded install name");pinned(request,approved.file());}
-            String uuid=uuid(request,api,pid,entry.getValue(),arch);require(uuid.equals(approved.imageUuid()),"Actual loaded Darwin LC_UUID differs from approved image");ModuleObservation observed=new ModuleObservation(entry.getKey(),uuid,entry.getValue(),symbols.get(entry.getKey()));authority.verifyModule(request,approved,observed);result.add(observed);
+        CacheIdentity cache=currentCache(api);List<ModuleObservation> result=new ArrayList<>();for(var entry:bases.entrySet()){
+            check.check();ImageHeader header=imageHeader(api,pid,entry.getValue(),arch,limit);
+            String cacheUuid=null;if(cache!=null&&cache.includes(entry.getValue(),header.bytes())){
+                require(symbols.get(entry.getKey()).values().stream().map(BigInteger::new).allMatch(address->cache.includes(address,1)),"Actual loaded Darwin export outside its shared cache");cacheUuid=cache.uuid();
+            }
+            result.add(new ModuleObservation(entry.getKey(),header.uuid(),entry.getValue(),symbols.get(entry.getKey()),header.identityDigest(),cacheUuid));
         }return List.copyOf(result);
     }
-    private static String uuid(Request request,Native api,int pid,BigInteger base,R8HostProviders.Architecture arch)throws R8ExecutionGuard.GuardFailure{
+    private static ImageHeader imageHeader(Native api,int pid,BigInteger base,R8HostProviders.Architecture arch,long limit)throws R8ExecutionGuard.GuardFailure{
         requireReadable(api,pid,base,32);try(ResourceScope s=ResourceScope.newConfinedScope()){
-            MemoryAddress pointer=MemoryAddress.ofLong(base.longValue());ByteBuffer header=ByteBuffer.wrap(pointer.asSegment(32,s).toByteArray()).order(ByteOrder.LITTLE_ENDIAN);require(header.getInt(0)==0xfeedfacf&&header.getInt(4)==(arch==R8HostProviders.Architecture.X86_64?0x01000007:0x0100000c),"Actual libSystem Mach-O image architecture differs");int count=header.getInt(16),bytes=header.getInt(20);require(count>0&&bytes>=8&&count<=bytes/8&&32L+bytes<=request.binding().grant().profile().cap("per_file_bytes"),"Actual loaded Mach-O commands exceed approved bound");requireReadable(api,pid,base,32L+bytes);
-            byte[] raw=pointer.asSegment(32L+bytes,s).toByteArray();ByteBuffer all=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);int cursor=32;String uuid=null;for(int i=0;i<count;i++){require(cursor<=raw.length-8,"Actual Mach-O load command header truncated");int command=all.getInt(cursor),size=all.getInt(cursor+4);require(size>=8&&(size&7)==0&&size<=raw.length-cursor,"Actual Mach-O load command extent differs");if(command==0x1b){require(size==24&&uuid==null,"Actual Mach-O UUID command differs");uuid=HexFormat.of().formatHex(raw,cursor+8,cursor+24);}cursor+=size;}require(cursor==raw.length&&uuid!=null,"Actual loaded Mach-O UUID unavailable");return uuid;
+            MemoryAddress pointer=MemoryAddress.ofLong(base.longValue());ByteBuffer header=ByteBuffer.wrap(pointer.asSegment(32,s).toByteArray()).order(ByteOrder.LITTLE_ENDIAN);require(header.getInt(0)==0xfeedfacf&&header.getInt(4)==(arch==R8HostProviders.Architecture.X86_64?0x01000007:0x0100000c),"Actual libSystem Mach-O image architecture differs");int count=header.getInt(16),bytes=header.getInt(20);require(count>0&&bytes>=8&&count<=bytes/8&&32L+bytes<=limit,"Actual loaded Mach-O commands exceed approved bound");requireReadable(api,pid,base,32L+bytes);
+            byte[] raw=pointer.asSegment(32L+bytes,s).toByteArray();ByteBuffer all=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);int cursor=32;String uuid=null;for(int i=0;i<count;i++){require(cursor<=raw.length-8,"Actual Mach-O load command header truncated");int command=all.getInt(cursor),size=all.getInt(cursor+4);require(size>=8&&(size&7)==0&&size<=raw.length-cursor,"Actual Mach-O load command extent differs");if(command==0x1b){require(size==24&&uuid==null,"Actual Mach-O UUID command differs");uuid=HexFormat.of().formatHex(raw,cursor+8,cursor+24);}cursor+=size;}require(cursor==raw.length&&uuid!=null,"Actual loaded Mach-O UUID unavailable");return new ImageHeader(uuid,Archive.sha256(raw),raw.length);
         }
     }
     private static String cstring(Native api,int pid,MemoryAddress pointer,ResourceScope s)throws R8ExecutionGuard.GuardFailure{BigInteger at=word(pointer);Vm vm=region(api,pid,at);require((vm.protection()&1)!=0&&vm.address().compareTo(at)<=0&&end(vm.address(),vm.bytes()).compareTo(at)>0,"Actual dyld image path pointer unavailable");int count=end(vm.address(),vm.bytes()).subtract(at).min(BigInteger.valueOf(4096)).intValueExact();return cstring(pointer.asSegment(count,s).toByteArray());}

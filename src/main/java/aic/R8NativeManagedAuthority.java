@@ -2,15 +2,83 @@ package aic;
 
 import aic.R8ManagedMeter.CounterKey;
 import aic.R8ManagedMeter.Metric;
+import aic.R8ManagedMeter.RunIdentity;
 import aic.R8GuardChannel.Ref;
 import aic.R8ProtectedNativeManagedPlan.Binding;
 import aic.R8ProtectedNativeManagedPlan.LeaseIdentity;
+import aic.R8ProtectedNativeManagedPlan.Worker;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.*;
 import java.util.function.Supplier;
 
 /** Product managed admission bridge from the independently admitted native runtime to the real ledger backend. */
 final class R8NativeManagedAuthority implements R8NativeProcessAuthority.ManagedAuthority {
+    /** Run-wide budget, worker and ledger admission shared by the installed host producers. */
+    static final class RunAdmission {
+        record Context(RunAdmission owner,R8EffectBroker.Plan plan,R8HostProviders.Launch launch,
+                       R8GuardSupervisor guard,R8GuardChannel.Scope scope,R8ActorLedger.Snapshot actors,long stepAllowance,long deadline){}
+        record Selected(Binding binding,Worker worker,Map<String,Long> commonBounds){Selected{commonBounds=Map.copyOf(commonBounds);}}
+        private final R8Policy.Grant grant;
+        private final R8HostProviders.Bound host;
+        private final R8ProtectedActorAuthority actors;
+        private final Supplier<R8GuardSupervisor> supervisor;
+        private final Set<String> operations=new HashSet<>();
+        private long nextIdentity=1,remainingSteps;
+        private boolean stepGateClosed;
+        private String outstanding;
+        private Ref priorStepSettlement;
+
+        RunAdmission(R8Policy.Grant grant,R8HostProviders.Bound host,R8ProtectedActorAuthority actors,Supplier<R8GuardSupervisor> supervisor){
+            require(grant==host.grant,"Actual native managed admission host grant differs");
+            this.grant=grant;this.host=host;this.actors=Objects.requireNonNull(actors);this.supervisor=Objects.requireNonNull(supervisor);
+            remainingSteps=grant.profile().cap("native_steps");
+        }
+        synchronized Context context(R8EffectBroker.Plan plan,R8HostProviders.Launch launch,R8Policy.Grant actual,long deadline){
+            require(actual==grant&&System.nanoTime()-deadline<0&&Instant.now().isBefore(grant.expiry())&&Set.of(R8EffectBroker.Operation.EXECUTE,R8EffectBroker.Operation.VERIFY).contains(plan.operation())&&launch.kind()==R8HostProviders.LaunchKind.NATIVE_ARTIFACT&&launch.domain()==R8ExecutionGuard.Domain.NATIVE&&plan.operationId().equals(launch.operationId()),"Actual native selection scope differs");
+            require(outstanding==null&&!operations.contains(plan.operationId()),"Previous native lease settlement or its physical custody remains unresolved, or operation already selected");
+            if(stepGateClosed||remainingSteps==0)throw new AicException("E_RESOURCE_LIMIT","Actual run-wide native step admission gate closed");
+            R8GuardSupervisor guard=Objects.requireNonNull(supervisor.get());var scope=guard.nativeAdmissionScope();
+            require(scope.identity().equals(plan.identity())&&scope.authorization().equals(plan.authorization())&&scope.resourceProfile().equals(plan.resourceProfile())&&scope.workerBinding().equals(plan.binding()),"Actual native selection is outside live guard scope");
+            host.spec(R8Policy.Action.valueOf(plan.operation().name()),R8Product.Stage.EXECUTE,launch);
+            var snapshot=actors.ledger().snapshot();require(snapshot.runId().equals(launch.runId())&&!snapshot.unresolved()&&!snapshot.admissionsClosed()&&!snapshot.knownLimitViolation()&&!snapshot.nativeDelegated()&&snapshot.reservations().isEmpty(),"Actual prior protected actor accounting unavailable");
+            require(snapshot.processLimit()-snapshot.processSpent()>=1&&snapshot.childLimit()-snapshot.childSpent()>=1&&launch.processLimit()>=1,"Actual root process/child capacity exhausted");
+            return new Context(this,plan,launch,guard,scope,snapshot,remainingSteps,deadline);
+        }
+
+        synchronized Selected admit(Context actual,R8EffectBroker.Plan plan,R8HostProviders.Launch launch,Map<String,Long> bounds,List<R8EffectBroker.FileAllowance> files,Ref installation,Ref containment){
+            require(actual.owner()==this&&actual.plan().equals(plan)&&actual.launch().equals(launch)&&System.nanoTime()-actual.deadline()<0&&Instant.now().isBefore(grant.expiry())&&outstanding==null&&!stepGateClosed&&actual.stepAllowance()==remainingSteps&&remainingSteps>0&&!operations.contains(plan.operationId()),"Actual native admission was changed before selection");
+            var guard=actual.guard();require(guard==supervisor.get()&&actual.scope().equals(guard.nativeAdmissionScope())&&actual.actors().equals(actors.ledger().snapshot()),"Actual guard or prior participant population changed before selection");
+            guard.verifyControllerNativeProof(installation);guard.verifyControllerNativeProof(containment);
+            var snapshot=actual.actors();
+            RunIdentity runtime=new RunIdentity(identity(),identity(),identity(),identity());Worker worker=new Worker(identity(),identity());
+            Map<String,Long> rootScopes=new TreeMap<>();for(var file:files)for(String root:file.coveringRoots())rootScopes.computeIfAbsent(root,key->identity());
+            Map<CounterKey,Long> demand=new LinkedHashMap<>();for(Metric metric:Metric.values())if(metric.cumulative&&!metric.actorMetric()&&metric!=Metric.PER_PATH_FILE_COUNT&&metric!=Metric.TOTAL_FILE_COUNT&&bounds.containsKey(metric.field))demand.put(new CounterKey(metric,runtime.ledgerId()),bounds.get(metric.field));
+            demand.put(new CounterKey(Metric.PROCESS_TREE_LIMIT,runtime.ledgerId()),(long)(snapshot.processLimit()-snapshot.processSpent()-snapshot.processHeld()));
+            demand.put(new CounterKey(Metric.CHILD_COUNT,runtime.ledgerId()),(long)(snapshot.childLimit()-snapshot.childSpent()-snapshot.childHeld()));
+            // Heap and primary native thread are accounted by the independently protected bootstrap.
+            demand.put(new CounterKey(Metric.NATIVE_HEAP,runtime.ledgerId()),0L);demand.put(new CounterKey(Metric.NATIVE_THREADS,runtime.ledgerId()),0L);
+            if(!files.isEmpty()){long total=0;for(var file:files){total=Math.addExact(total,file.maximumEntries());for(String root:file.coveringRoots())demand.merge(new CounterKey(Metric.PER_PATH_FILE_COUNT,rootScopes.get(root)),file.maximumEntries(),Math::addExact);}demand.put(new CounterKey(Metric.TOTAL_FILE_COUNT,runtime.ledgerId()),total);}
+            Map<Worker,Long> frames=Map.of(worker,0L);var limits=R8ManagedMeter.Limits.fromCaps(grant.profile()::cap);
+            require(demand.entrySet().stream().allMatch(e->e.getValue()>=0&&e.getValue()<=limits.counters().get(e.getKey().metric())),"Actual selected native lease counter bounds exceed admission");
+            Map<String,Object> limitCounters=new LinkedHashMap<>(),demandWire=new LinkedHashMap<>(),rootWire=new LinkedHashMap<>();
+            limits.counters().forEach((k,v)->limitCounters.put(k.field,Long.toString(v)));demand.forEach((k,v)->demandWire.put(k.metric().field+"/"+k.scopeIdentity(),Long.toString(v)));rootScopes.forEach((k,v)->rootWire.put(k,Long.toString(v)));
+            String guardId=Json.text(guard.readNativeAdmissionMetadata(plan.binding(),"DP20_RevisedGuardProtocol.schema.json","GuardBinding").get("binding_id"));
+            Ref admission=guard.retainMetadata(grant.host().name().toLowerCase(Locale.ROOT)+"-protected-native-admission",Json.obj("schema","AIC.ProtectedNativeManagedAdmission/1","state","ADMITTED","run_id",launch.runId(),"operation_id",plan.operationId(),"actor_id",plan.actorId(),"guard_identity",guardId,"action_plan_ref",plan.ref().wire(),"binding_ref",plan.binding().wire(),"authorization_ref",plan.authorization().wire(),"resource_profile_ref",plan.resourceProfile().wire(),"runtime_identity",runtimeWire(runtime),"actual_limits",Json.obj("native_steps",Long.toString(limits.steps()),"native_stack_depth",Long.toString(limits.framesPerThread()),"counters",limitCounters),"counter_demand",demandWire,"frame_demand",Map.of(worker.id()+"/"+worker.generation(),"0"),"native_root_scopes",rootWire,"step_allowance",Long.toString(remainingSteps),"native_backing_protected",true,"lease_local_receipts_protected",true,"actual_native_backing_ref",installation.wire(),"actual_containment_ref",containment.wire(),"prior_step_settlement_ref",priorStepSettlement==null?null:priorStepSettlement.wire()));
+            Binding binding=new Binding(plan,guardId,grant,runtime,admission,demand,frames,rootScopes,remainingSteps);
+            Map<String,Long> common=new LinkedHashMap<>(bounds);for(CounterKey key:demand.keySet())if(key.metric().cumulative)common.remove(key.metric().field);
+            operations.add(plan.operationId());outstanding=plan.operationId();return new Selected(binding,worker,common);
+        }
+
+        synchronized long identity(){long selected=nextIdentity;nextIdentity=Math.addExact(nextIdentity,1);return selected;}
+        synchronized void settlementAccepted(Binding binding,LeaseIdentity lease,R8ProtectedNativeManagedPlan.Receipt settlement,R8NativeSidecars.Gate gate,long observedNext){
+            require(Objects.equals(outstanding,binding.plan().operationId())&&lease.operationId().equals(outstanding)&&lease.action().equals(binding.plan().ref())&&settlement.transition()==R8ProtectedNativeManagedPlan.Transition.SETTLE&&settlement.unusedProved()&&gate!=null&&gate.remaining()>=0&&gate.remaining()<=remainingSteps&&binding.stepAllowance()==remainingSteps&&observedNext>=nextIdentity,"Actual accepted cumulative native step settlement differs");
+            var guard=Objects.requireNonNull(supervisor.get());guard.verifyControllerNativeProof(settlement.evidence());
+            String name=grant.host().name();Ref carried=guard.retainMetadata(name.toLowerCase(Locale.ROOT)+"-native-step-allowance-carry",Json.obj("kind","ACTUAL_"+name+"_RUN_NATIVE_STEP_CARRY","identity",binding.plan().identity(),"closed_lease_id",lease.leaseId(),"actual_verified_settlement_ref",settlement.evidence().wire(),"actual_final_snapshot_ref",settlement.afterSnapshot().wire(),"prior_step_allowance",Long.toString(remainingSteps),"actual_remaining_steps",Long.toString(gate.remaining()),"actual_gate_closed",gate.closed(),"actual_gate_reason",Integer.toString(gate.reason()),"actual_next_identity",Long.toString(observedNext),"prior_step_settlement_ref",priorStepSettlement==null?null:priorStepSettlement.wire()));
+            remainingSteps=gate.remaining();stepGateClosed=gate.closed();nextIdentity=observedNext;priorStepSettlement=carried;outstanding=null;
+        }
+        static Map<String,Object> runtimeWire(RunIdentity r){return Json.obj("runtime_instance",Long.toString(r.runtimeInstance()),"run_ledger_identity",Long.toString(r.ledgerId()),"ledger_generation",Long.toString(r.generation()),"authority_id",Long.toString(r.authorityId()));}
+    }
     record Registration(Binding binding,R8NativeManagedLedgerBacking.Bootstrap actualBootstrap){Registration{Objects.requireNonNull(binding);Objects.requireNonNull(actualBootstrap);}}
     @FunctionalInterface interface AdmissionProducer {
         Registration admit(R8EffectBroker.Plan plan,R8HostProviders.Launch launch,R8Policy.Grant grant,Map<String,Long> verifiedBounds,List<R8EffectBroker.FileAllowance> verifiedFiles,Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> verifiedEffects,long deadline);

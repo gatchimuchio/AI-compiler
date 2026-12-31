@@ -230,7 +230,11 @@ final class R8NativeFunctionTransport {
     void enter(R8WordBuilder b,Function function,Registers values,NativeContext context,Label preflightFailure,Label unknown){checkpoint.check();FunctionEntry entry=entry(function);EntryBinding binding=bound(function);if(active.containsKey(b))throw invalid("Duplicate private function entry construction");EntryFrames frames=R8NativeValueFrame.validateFunctionEntry(b,context,entry,binding.runtimeProfileDigest(),binding.liveMask(),binding.admission(),preflightFailure);List<Slot> decoded=R8NativeValueFrame.loadFrame(b,graph,frames.arguments(),preflightFailure);
         // The exact committed packet/entry receipt was independently checked above. Plain copyable
         // values have no dependent runtime identity to adopt from the caller.
-        List<Slot> actual=decoded.stream().allMatch(value->plain(graph,value))?decoded:List.copyOf(authority().enter(b,context,entry,frames,decoded,preflightFailure,unknown));
+        boolean startupTokens=R8NativeStartupBank.entryArguments(entry)&&R8NativeStartupBank.tokenCount(entry)>0;
+        List<Slot> actual;
+        if(decoded.stream().allMatch(value->plain(graph,value)))actual=decoded;
+        else if(startupTokens){protectedCalls.verifyStartupTokenEntry(b,entry,decoded,unknown);actual=decoded;}
+        else actual=List.copyOf(authority().enter(b,context,entry,frames,decoded,preflightFailure,unknown));
         if(actual.size()!=decoded.size())throw invalid("Actual private entry argument population differs");for(int i=0;i<actual.size();i++){preservePacket(b,graph,decoded.get(i),actual.get(i),unknown);Slot destination=values.get(decoded.get(i).id().kind(),decoded.get(i).id().id());copy(b,actual.get(i),destination);}protectedCalls.enter(b,context,entry,frames,unknown);R8NativeOrdinaryLoanEntry.EntryRows loans=null;if(R8NativeOrdinaryLoanEntry.needsCapture(entry,actual)){var env=managed.actual(b,context,unknown);loans=R8NativeOrdinaryLoanEntry.capture(b,env,entry,frames,actual,Objects.requireNonNull(authority().enteredOrdinaryLoans(b,context,entry,frames,actual,unknown)),unknown);}R8NativeImmutableLoanEntry.EntryRows immutableLoans=null;if(R8NativeImmutableLoanEntry.needsCapture(entry,actual)){var env=managed.actual(b,context,unknown);immutableLoans=R8NativeImmutableLoanEntry.capture(b,env,entry,frames,actual,Objects.requireNonNull(authority().enteredImmutableLoans(b,context,entry,frames,actual,unknown)),unknown);}R8NativeDynamicLoanEntry.EntryRows dynamicLoans=null;if(R8NativeDynamicLoanEntry.needsCapture(entry,actual)){var env=managed.actual(b,context,unknown);dynamicLoans=R8NativeDynamicLoanEntry.capture(b,env,entry,frames,actual,Objects.requireNonNull(authority().enteredDynamicLoans(b,context,entry,frames,actual,unknown)),unknown);}EnteredCapability capabilityLoans=captureCapabilityLoans(b,context,entry,frames,actual,unknown);R8NativeDynamicReadLoans.Binding dynamicReadRegistry=null;
         if(R8NativeDynamicReadLoans.needed(entry)){var env=managed.actual(b,context,unknown);var material=Objects.requireNonNull(authority().enteredDynamicReadRegistry(b,context,entry,frames,unknown));dynamicReadRegistry=R8NativeDynamicReadLoans.capture(b,env,entry,frames,material,unknown);}
         protectedCalls.entryReady(b,context,unknown);
@@ -295,9 +299,11 @@ final class R8NativeFunctionTransport {
     }
     private static boolean plain(Graph graph,Slot value){return value==null||plainType(graph,value.type());}
     private boolean plainFrame(Entered current){
+        // Selection is about custody that crosses the private-call boundary.
+        // The exit still reads the actual scope inventory under the protected
+        // directory/atomic gates before publishing empty-scope retirement.
         return current.ordinaryLoans()==null&&current.immutableLoans()==null&&current.dynamicLoans()==null&&current.capabilityLoans()==null&&current.dynamicReadRegistry()==null
-                &&current.arguments().stream().allMatch(slot->plain(graph,slot))
-                &&current.entry().function().values().values().stream().allMatch(value->plainType(graph,value.type()));
+                &&(current.arguments().stream().allMatch(slot->plain(graph,slot))||R8NativeStartupBank.entryArguments(current.entry())&&R8NativeStartupBank.tokenCount(current.entry())>0);
     }
     /** Only the known observed cleanup and protected scope-inventory result authorize a physical
      * trapped completion. An unavailable observation remains unresolved, never successful. */

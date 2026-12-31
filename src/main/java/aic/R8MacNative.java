@@ -6,9 +6,15 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.IOException;
 import java.math.BigInteger;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import jdk.incubator.foreign.CLinker;
 import jdk.incubator.foreign.FunctionDescriptor;
 import jdk.incubator.foreign.MemoryAccess;
@@ -22,6 +28,7 @@ final class R8MacNative {
     private static final CLinker C = CLinker.getInstance();
     private static final MemoryLayout P = CLinker.C_POINTER, I = CLinker.C_INT, L = CLinker.C_LONG;
     private static final Class<?> A = MemoryAddress.class;
+    private static final MethodHandle PAGE_SIZE = bind("getpagesize", int.class, I, new Class<?>[]{});
     private static final MethodHandle PIPE = bind("pipe", int.class, I, new Class<?>[]{A}, P);
     private static final MethodHandle CLOSE = bind("close", int.class, I, new Class<?>[]{int.class}, I);
     private static final MethodHandle DUP2 = bind("dup2", int.class, I, new Class<?>[]{int.class, int.class}, I, I);
@@ -318,6 +325,8 @@ final class R8MacNative {
                     CLOSE=bind("mach_port_deallocate",int.class,I,new Class<?>[]{int.class,int.class},I,I),
                     THREADS=bind("task_threads",int.class,I,new Class<?>[]{int.class,A,A},I,P,P),
                     THREAD_INFO=bind("thread_info",int.class,I,new Class<?>[]{int.class,int.class,A,A},I,I,P,P),
+                    TASK_INFO=bind("task_info",int.class,I,new Class<?>[]{int.class,int.class,A,A},I,I,P,P),
+                    VM_READ=bind("mach_vm_read_overwrite",int.class,I,new Class<?>[]{int.class,long.class,long.class,long.class,A},I,L,L,L,P),
                     VM_DEALLOCATE=bind("mach_vm_deallocate",int.class,I,new Class<?>[]{int.class,long.class,long.class},I,L,L);
             static int self(){return MemoryAccess.getInt(CLinker.systemLookup().lookup("mach_task_self_").orElseThrow().asSegment(4,ResourceScope.globalScope()));}
         }
@@ -364,6 +373,76 @@ final class R8MacNative {
                     if(cleanup!=null)throw cleanup;
                 }
             }
+        }
+        /** Read the actual initial dyld image-info state through the owned task send right.
+         * The kernel-created exec stop can precede initialization of dyld's image table. */
+        Map<String,Object> observeDyld(R8MacBootstrapPins.Selection sdk,long recordLimit,long byteLimit)throws Exception{
+            verify();var layout=sdk.layout();int infoBytes=Math.toIntExact(layout.get("task_dyld_info_bytes")),
+                    infoWords=Math.toIntExact(layout.get("task_dyld_info_count"));
+            require(infoBytes==20&&infoWords==5&&recordLimit>0&&byteLimit>=40,"Actual adopted Darwin TASK_DYLD_INFO geometry unavailable");
+            int page=integer(PAGE_SIZE);require(page>=4096&&(page&(page-1))==0,"Actual Darwin target-compatible page geometry unavailable");
+            byte[] first=dyldInfo(infoBytes,infoWords);ByteBuffer taskInfo=ByteBuffer.wrap(first).order(ByteOrder.LITTLE_ENDIAN);
+            long address=taskInfo.getLong(Math.toIntExact(layout.get("task_dyld_info_addr"))),extent=taskInfo.getLong(Math.toIntExact(layout.get("task_dyld_info_size")));
+            int format=taskInfo.getInt(Math.toIntExact(layout.get("task_dyld_info_format")));
+            Map<String,Object> result=new LinkedHashMap<>(Json.obj("task_dyld_info_bytes",HexFormat.of().formatHex(first),"info_address",Long.toUnsignedString(address),"info_extent",Long.toUnsignedString(extent),"info_format",Integer.toString(format),"sdk_identity_sha256",sdk.source().sha256(),"actual_sdk_header_digests",sdk.headerDigests()));
+            if(address==0){require(extent==0,"Actual Darwin dyld location has inconsistent extent");result.put("state","DYLD_INFO_UNPUBLISHED");}
+            else if(extent==0){require(address>0,"Actual Darwin dyld location differs");result.put("state","DYLD_INFO_EXTENT_UNPUBLISHED");}
+            else{
+                int prefixLength=Math.toIntExact(layout.get("dyld_infos_prefix_bytes"));
+                require(address>0&&extent>=prefixLength&&extent<=byteLimit&&format==layout.get("task_dyld_info_64"),"Actual Darwin LP64 dyld info population differs from approved layout");
+                byte[] prefix=remoteBytes(address,prefixLength);ByteBuffer data=ByteBuffer.wrap(prefix).order(ByteOrder.LITTLE_ENDIAN);
+                long version=Integer.toUnsignedLong(data.getInt(Math.toIntExact(layout.get("dyld_infos_version")))),count=Integer.toUnsignedLong(data.getInt(Math.toIntExact(layout.get("dyld_infos_count"))));
+                long array=data.getLong(Math.toIntExact(layout.get("dyld_infos_array")));
+                result.putAll(Json.obj("dyld_prefix_bytes",HexFormat.of().formatHex(prefix),"version",Long.toString(version)));
+                if(version>=1)result.putAll(Json.obj("image_count",Long.toString(count),"image_array",Long.toUnsignedString(array),"notification_address_raw",Long.toUnsignedString(data.getLong(Math.toIntExact(layout.get("dyld_infos_notification"))))));
+                if(version>=2){int initialized=Byte.toUnsignedInt(data.get(Math.toIntExact(layout.get("dyld_infos_libsystem_initialized"))));require(initialized<=1,"Actual dyld libSystemInitialized value unavailable");result.put("libsystem_initialized",initialized==1);}
+                if(version>=3)result.put("loader_image_address",Long.toUnsignedString(data.getLong(Math.toIntExact(layout.get("dyld_infos_loader_address")))));
+                require(version==0||count<=recordLimit,"Actual dyld image population exceeds guarded record bound");
+                if(version==0)result.put("state","DYLD_INFO_VERSION_UNPUBLISHED");
+                else if(array==0||count==0){result.put("state",array==0&&count!=0?"DYLD_IMAGE_ARRAY_UNPUBLISHED":"DYLD_IMAGE_ARRAY_EMPTY");}
+                else{
+                    int stride=Math.toIntExact(layout.get("dyld_image_info_bytes"));long bytes=Math.multiplyExact(count,stride);
+                    require(array>0&&bytes<=byteLimit&&bytes<=Integer.MAX_VALUE-8L,"Actual dyld image array extent exceeds guarded allowance");byte[] raw=remoteBytes(array,Math.toIntExact(bytes));ByteBuffer rows=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+                    List<Map<String,Object>> images=new ArrayList<>();long remaining=byteLimit-bytes;
+                    for(int index=0;index<count;index++){
+                        int at=Math.multiplyExact(index,stride);long image=rows.getLong(at+Math.toIntExact(layout.get("dyld_image_load_address"))),path=rows.getLong(at+Math.toIntExact(layout.get("dyld_image_file_path")));
+                        require(image>0&&path>0&&remaining>0,"Actual dyld image address, path or evidence budget unavailable");
+                        byte[] name=remoteCString(path,Math.toIntExact(Math.min(4096L,remaining)),page);remaining-=Math.addExact(name.length,1);
+                        String text=new String(name,StandardCharsets.UTF_8);require(Arrays.equals(name,text.getBytes(StandardCharsets.UTF_8))&&text.startsWith("/"),"Actual Darwin loader image path is not exact UTF-8 absolute path");
+                        images.add(Json.obj("load_address",Long.toString(image),"file_path_address",Long.toString(path),"path",text,"file_mod_date",Long.toUnsignedString(rows.getLong(at+Math.toIntExact(layout.get("dyld_image_file_mod_date"))))));
+                    }
+                    require(Arrays.equals(raw,remoteBytes(array,raw.length)),"Actual stopped Darwin image table changed during observation");
+                    result.put("state","DYLD_IMAGE_ARRAY_OBSERVED");result.put("image_array_sha256",Archive.sha256(raw));result.put("images",images);
+                }
+                require(Arrays.equals(prefix,remoteBytes(address,prefixLength)),"Actual stopped Darwin dyld info changed during observation");
+            }
+            require(Arrays.equals(first,dyldInfo(infoBytes,infoWords)),"Actual Darwin kernel dyld location changed during observation");verify();
+            result.put("pre_initializer_barrier_proved",false);return Map.copyOf(result);
+        }
+        private byte[] dyldInfo(int bytes,int words)throws Exception{
+            try(ResourceScope scope=ResourceScope.newConfinedScope()){
+                MemorySegment data=nativeBuffer(bytes,scope),count=nativeBuffer(4,scope);MemoryAccess.setInt(count,words);
+                success(integer(Calls.TASK_INFO,port,17,data.address(),count.address()),"TASK_DYLD_INFO actual target readback");
+                require(MemoryAccess.getInt(count)==words,"Actual Darwin TASK_DYLD_INFO count differs");return data.toByteArray();
+            }
+        }
+        private byte[] remoteBytes(long address,int bytes)throws Exception{
+            require(address>0&&bytes>0&&address<=Long.MAX_VALUE-bytes,"Actual Darwin remote read extent invalid");
+            try(ResourceScope scope=ResourceScope.newConfinedScope()){
+                MemorySegment data=nativeBuffer(bytes,scope),actual=nativeBuffer(8,scope);
+                success(integer(Calls.VM_READ,port,address,(long)bytes,data.address().toRawLongValue(),actual.address()),"mach_vm_read_overwrite actual loader readback");
+                require(MemoryAccess.getLong(actual)==bytes,"Actual Darwin remote read is partial");return data.toByteArray();
+            }
+        }
+        private byte[] remoteCString(long address,int maximum,int page)throws Exception{
+            java.io.ByteArrayOutputStream name=new java.io.ByteArrayOutputStream();
+            for(int index=0;index<maximum;){
+                long at=Math.addExact(address,index);int count=Math.min(maximum-index,Math.min(256,page-Math.floorMod(at,page)));
+                byte[] values=remoteBytes(at,count);
+                for(byte value:values){if(value==0){require(name.size()>0,"Actual Darwin image name empty");return name.toByteArray();}name.write(value);}
+                index+=count;
+            }
+            throw new IOException("Actual Darwin image path not terminated within guarded extent");
         }
         int port(){if(closed)throw new IllegalStateException("Actual guarded task port closed");return port;}
         @Override public void close()throws Exception{if(!closed){closed=true;success(integer(Calls.CLOSE,self,port),"guarded Mach task right release");}}

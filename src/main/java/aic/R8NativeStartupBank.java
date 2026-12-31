@@ -69,6 +69,43 @@ final class R8NativeStartupBank {
     }
     static long tokenCount(FunctionEntry entry){return entry.function().signature().parameters().stream().filter(p->p.type().kind()==TypeKind.EFFECT_TOKEN).count();}
 
+    /** The receiving function observes the actual moved descriptor and its
+     * unique live chain in the protected recipient scope before user entry. */
+    static void verifyReceivedTokens(R8WordBuilder b,Root root,Reg recipientScope,Reg recipientLifetime,FunctionEntry entry,List<Slot> decoded,Label unknown){
+        require(entryArguments(entry)&&tokenCount(entry)>0&&decoded.size()==entry.args().slots().size(),"Actual startup token recipient signature differs");
+        Reg directory=root.directory(),recipient=lookup(b,table(b,directory,OWNER,unknown),recipientScope,unknown);
+        equal(b,field(b,recipient,OWNER,"actor_id"),root.actor(),unknown);equal(b,field(b,recipient,OWNER,"lifetime_id"),recipientLifetime,unknown);
+        expectedField(b,recipient,OWNER,"scope_kind",R8NativeSidecars.enumCode("ENUM_SCOPE_KIND","FUNCTION_FRAME"),unknown);
+        Table descriptors=table(b,directory,DESCRIPTOR,unknown);Reg kind=b.literal(R8NativeSidecars.enumCode("TYPE_KIND_CODE","effect_token"));
+        Reg live=b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","LIVE")),held=b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNKNOWN"));
+        List<Reg> domains=new ArrayList<>();
+        for(int i=0;i<decoded.size();i++){
+            Slot slot=decoded.get(i);if(slot.type().kind()!=TypeKind.EFFECT_TOKEN)continue;
+            Reg descriptor=valueDescriptor(b,directory,slot.registers().get(0),"effect_token",b.literal(entry.args().slots().get(i).typeIndex()),unknown);
+            equal(b,field(b,descriptor,DESCRIPTOR,"owner_actor_id"),root.actor(),unknown);equal(b,field(b,descriptor,DESCRIPTOR,"scope_id"),recipientScope,unknown);
+            Reg payload=fixedPayload(b,directory,descriptor,"EFFECT_TOKEN_PAYLOAD",unknown),domain=field(b,payload,TOKEN,"domain");
+            constant(b,field(b,payload,TOKEN,"sequence"),0,unknown);constant(b,field(b,payload,TOKEN,"predecessor"),0,unknown);
+            verifyDomain(b,directory,domain,slot.type().field("effect_domain"),unknown);
+            for(Reg prior:domains)constant(b,eq(b,domain,prior),0,unknown);domains.add(domain);
+            Reg cursor=b.literal(0);Label scan=b.label("startup-received-token-chain-scan"),next=b.label("startup-received-token-chain-next"),done=b.label("startup-received-token-chain-checked");
+            b.mark(scan);b.branchZero(ult(b,cursor,descriptors.used()),done);Reg other=row(b,descriptors,cursor,unknown);
+            b.branchZero(eq(b,field(b,other,DESCRIPTOR,"value_kind"),kind),next);b.branchZero(eq(b,field(b,other,DESCRIPTOR,"owner_actor_id"),root.actor()),next);
+            Reg state=field(b,other,DESCRIPTOR,"state");constant(b,eq(b,state,held),0,unknown);b.branchZero(eq(b,state,live),next);
+            Reg otherPayload=fixedPayload(b,directory,other,"EFFECT_TOKEN_PAYLOAD",unknown);
+            b.branchZero(eq(b,field(b,otherPayload,TOKEN,"domain"),domain),next);equal(b,other,descriptor,unknown);
+            b.mark(next);b.move(cursor,checkedAdd(b,cursor,b.literal(1),unknown));b.jump(scan);b.mark(done);
+        }
+    }
+
+    private static void verifyDomain(R8WordBuilder b,Reg directory,Reg domain,String exact,Label unknown){
+        byte[] name=exact.getBytes(StandardCharsets.US_ASCII);require(name.length>0&&exact.equals(new String(name,StandardCharsets.US_ASCII)),"Exact entry token domain is unavailable");
+        Reg domainRow=lookup(b,table(b,directory,IDENTITY,unknown),domain,unknown);
+        expectedField(b,domainRow,IDENTITY,"namespace_kind",R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","EFFECT_DOMAIN"),unknown);
+        constant(b,field(b,domainRow,IDENTITY,"byte_count"),name.length,unknown);
+        Table text=slice(b,directory,field(b,domainRow,IDENTITY,"exact_ascii_bytes"),"BYTE",unknown);constant(b,text.used(),name.length,unknown);
+        for(int n=0;n<name.length;n++)constant(b,loadByte(b,text.base(),n),name[n]&255,unknown);
+    }
+
     /** Preflight every actual startup descriptor under the directory gate before publishing any
      * argument START. The read-only bank selects a descriptor but its bits alone grant no token. */
     static TokenTransfer prepareTokenTransfer(R8WordBuilder b,Root root,FrameTicket ticket,FunctionEntry entry,List<Slot> decoded,
@@ -90,13 +127,7 @@ final class R8NativeStartupBank {
             equal(b,field(b,original,DESCRIPTOR,"owner_actor_id"),root.actor(),unknown);equal(b,field(b,original,DESCRIPTOR,"scope_id"),ticket.parentScope(),unknown);
             Reg payload=fixedPayload(b,directory,original,"EFFECT_TOKEN_PAYLOAD",unknown),domain=field(b,payload,TOKEN,"domain");
             constant(b,field(b,payload,TOKEN,"sequence"),0,unknown);constant(b,field(b,payload,TOKEN,"predecessor"),0,unknown);
-            byte[] name=source.type().field("effect_domain").getBytes(StandardCharsets.US_ASCII);
-            require(name.length>0&&source.type().field("effect_domain").equals(new String(name,StandardCharsets.US_ASCII)),"Exact entry token domain is unavailable");
-            Reg domainRow=lookup(b,table(b,directory,IDENTITY,unknown),domain,unknown);
-            expectedField(b,domainRow,IDENTITY,"namespace_kind",R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","EFFECT_DOMAIN"),unknown);
-            constant(b,field(b,domainRow,IDENTITY,"byte_count"),name.length,unknown);
-            Table text=slice(b,directory,field(b,domainRow,IDENTITY,"exact_ascii_bytes"),"BYTE",unknown);constant(b,text.used(),name.length,unknown);
-            for(int n=0;n<name.length;n++)constant(b,loadByte(b,text.base(),n),name[n]&255,unknown);
+            verifyDomain(b,directory,domain,source.type().field("effect_domain"),unknown);
             for(TokenMove prior:moves){constant(b,eq(b,original,prior.original()),0,unknown);constant(b,eq(b,domain,prior.domain()),0,unknown);}
             Reg cursor=b.literal(0);Label scan=b.label("startup-token-chain-scan"),next=b.label("startup-token-chain-next"),done=b.label("startup-token-chain-checked");
             b.mark(scan);b.branchZero(ult(b,cursor,descriptors.used()),done);Reg candidate=row(b,descriptors,cursor,unknown);

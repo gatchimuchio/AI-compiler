@@ -292,7 +292,7 @@ public final class R8GuardLauncher {
     }
     static List<String> argv(R8HostProviders.Installation installation){
         List<String> argv=new ArrayList<>();argv.add(installation.supervisorJava().path().toString());
-        if(installation.facts().controlArchitecture()!=R8HostProviders.Architecture.RISCV64)
+        if(installation.facts().controlArchitecture()!=R8HostProviders.Architecture.RISCV64||R8HostProviders.rv64FfiSource(installation)!=null)
             argv.addAll(List.of("--add-modules","jdk.incubator.foreign","--enable-native-access=ALL-UNNAMED"));
         argv.addAll(List.of("-cp",installation.supervisorJar().path().toString(),ENTRY));return List.copyOf(argv);
     }

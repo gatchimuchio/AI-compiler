@@ -59,6 +59,23 @@ final class R8LinuxClock {
 
     private R8LinuxClock() {}
 
+    /** Runtime part of the independently source-pinned RV64 JDK17 ABI qualification.
+     * Exercise actual LP64 size, integer return, pointer out-parameter and LP64D
+     * floating-point return conventions through the installed linker and libc. */
+    static void requireRv64Binding(){
+        if(!"Linux".equals(System.getProperty("os.name"))||!"riscv64".equals(System.getProperty("os.arch"))||Runtime.version().feature()!=17)throw new IllegalStateException("Actual RV64 Linux JDK17 control ABI required");
+        try(ResourceScope scope=ResourceScope.newConfinedScope()){
+            if(CLinker.C_INT.byteSize()!=4||CLinker.C_LONG.byteSize()!=8||CLinker.C_POINTER.byteSize()!=8||CLinker.C_DOUBLE.byteSize()!=8)throw new IllegalStateException("Actual RV64 LP64D C ABI type geometry differs");
+            MethodHandle getpid=sym("getpid",MethodType.methodType(int.class),FunctionDescriptor.of(CLinker.C_INT));
+            if((int)getpid.invokeExact()!=ProcessHandle.current().pid())throw new IllegalStateException("Actual RV64 FFM process identity differs");
+            MethodHandle convert=sym("strtod",MethodType.methodType(double.class,MemoryAddress.class,MemoryAddress.class),FunctionDescriptor.of(CLinker.C_DOUBLE,CLinker.C_POINTER,CLinker.C_POINTER));
+            MemorySegment input=CLinker.toCString("1.25",scope),end=MemorySegment.allocateNative(8,8,scope);
+            double value=(double)convert.invokeExact(input.address(),end.address());
+            if(Double.doubleToRawLongBits(value)!=Double.doubleToRawLongBits(1.25d)||!MemoryAccess.getAddress(end).equals(input.address().addOffset(4)))throw new IllegalStateException("Actual RV64 JDK17 LP64D floating-point/pointer ABI differs");
+            if(boottime()<=0)throw new IllegalStateException("Actual RV64 Linux boot clock unavailable");
+        }catch(Throwable failure){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual source-selected RV64 JDK17 LP64D runtime binding unavailable: "+failure.getClass().getSimpleName());}
+    }
+
     /** Actual LP64 Linux CPU mask. Bound includes every processor index representable in the retained mask. */
     static byte[] cpuAffinity(int tid)throws Exception{
         if(tid<=0)throw new IllegalArgumentException("Actual native actor identity unavailable");
@@ -66,6 +83,21 @@ final class R8LinuxClock {
             MemorySegment mask=MemorySegment.allocateNative(8192,8,scope);mask.fill((byte)0);
             if((int)GET_AFFINITY.invokeExact(tid,mask.byteSize(),mask.address())!=0)throw new IllegalStateException("Actual Linux CPU affinity unavailable");return mask.toByteArray();
         }catch(Throwable failure){if(failure instanceof Exception e)throw e;throw new IllegalStateException("Actual Linux affinity binding unavailable",failure);}
+    }
+    /** Actual Linux RISC-V hwprobe over the exact admitted target CPU mask.
+     * The kernel supplies the intersection of boolean feature bits. */
+    static byte[] rvHardwareQuery(byte[] affinity)throws Exception{
+        if(!"riscv64".equals(System.getProperty("os.arch"))||affinity.length!=8192||java.util.BitSet.valueOf(affinity).isEmpty())throw new IllegalArgumentException("Actual RV64 target affinity unavailable");
+        try(ResourceScope scope=ResourceScope.newConfinedScope()){
+            MethodHandle hwprobe=sym("syscall",MethodType.methodType(long.class,long.class,MemoryAddress.class,long.class,long.class,MemoryAddress.class,long.class),
+                    FunctionDescriptor.of(CLinker.C_LONG,CLinker.C_LONG,CLinker.asVarArg(CLinker.C_POINTER),CLinker.asVarArg(CLinker.C_LONG),CLinker.asVarArg(CLinker.C_LONG),CLinker.asVarArg(CLinker.C_POINTER),CLinker.asVarArg(CLinker.C_LONG)));
+            MemorySegment pairs=MemorySegment.allocateNative(5*16,8,scope).fill((byte)0),mask=MemorySegment.allocateNative(affinity.length,8,scope);
+            mask.copyFrom(MemorySegment.ofArray(affinity));for(int i=0;i<5;i++)MemoryAccess.setLongAtOffset(pairs,16L*i,i);
+            long result=(long)hwprobe.invokeExact(258L,pairs.address(),5L,(long)affinity.length,mask.address(),0L);
+            if(result!=0||!java.util.Arrays.equals(affinity,mask.toByteArray()))throw new IllegalStateException("Actual RISC-V hardware query failed or changed the target CPU set");
+            for(int i=0;i<5;i++)if(MemoryAccess.getLongAtOffset(pairs,16L*i)!=i)throw new IllegalStateException("Actual RISC-V hardware query key unavailable");
+            return pairs.toByteArray();
+        }catch(Throwable failure){if(failure instanceof Exception e)throw e;throw new IllegalStateException("Actual RISC-V hardware probe binding unavailable",failure);}
     }
     static void cpuAffinity(int tid,byte[] exact)throws Exception{
         if(tid<=0||exact.length!=8192||java.util.BitSet.valueOf(exact).isEmpty())throw new IllegalArgumentException("Actual native CPU affinity mask differs");
@@ -152,9 +184,9 @@ final class R8LinuxClock {
      * Use TSYNC for the existing trusted bootstrap JVM as well as inheriting across exec. */
     static int installNoChildProcessFilter()throws Exception{
         String arch=System.getProperty("os.arch","");boolean x64=arch.equals("amd64")||arch.equals("x86_64");
-        boolean a64=arch.equals("aarch64")||arch.equals("arm64");
-        if(!x64&&!a64)throw new IllegalStateException("Actual Linux no-process filter ABI unavailable");
-        int architecture=x64?0xc000003e:0xc00000b7,clone=x64?56:220;
+        boolean a64=arch.equals("aarch64")||arch.equals("arm64"),rv64=arch.equals("riscv64");
+        if(!x64&&!a64&&!rv64)throw new IllegalStateException("Actual Linux no-process filter ABI unavailable");
+        int architecture=x64?0xc000003e:rv64?0xc00000f3:0xc00000b7,clone=x64?56:220;
         int kill=0x80000000,deny=0x00050001,nosys=0x00050026,allow=0x7fff0000;
         int threadMask=0x00010000|0x00000100|0x00000800; // CLONE_THREAD|CLONE_VM|CLONE_SIGHAND
         List<Filter> program=new ArrayList<>(List.of(new Filter(0x20,0,0,4),new Filter(0x15,1,0,architecture),new Filter(0x06,0,0,kill),new Filter(0x20,0,0,0)));

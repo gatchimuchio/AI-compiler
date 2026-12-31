@@ -306,7 +306,8 @@ final class R8LinuxGuard implements Provider {
             require(current.parent.equals(parent)&&current.known&&!current.finalized,"existing run domain mismatch");
             current.census();
         }
-        boolean nativeGate = !"riscv64".equals(System.getProperty("os.arch"));
+        boolean rv64="riscv64".equals(System.getProperty("os.arch"));boolean nativeGate=!rv64||m.get("actualRv64FfiSource") instanceof R8HostProviders.PinnedFile;
+        if(rv64&&nativeGate)R8LinuxClock.requireRv64Binding();
         String supervisorUnit = string(m,"supervisorUnit");
         require(supervisorUnit.matches("[A-Za-z0-9_.@-]+[.]service"), "invalid supervisor unit identity");
         Map<String,Object> independentLifetime=actors.linuxIndependentWorkloadStop(parent);
@@ -350,7 +351,9 @@ final class R8LinuxGuard implements Provider {
         Map<String,Object> advanceLoader(java.util.function.Function<String,Map<Long,byte[]>> barriers)throws IOException{return meter.advanceLoader(barriers);}
         Map<String,Object> queryLoader(long function,long linkMap,int request,R8NativeLedgerBootstrap.Region scratch)throws IOException{return meter.loaderQuery(function,linkMap,request,scratch);}
         byte[] publishLoaderAnchor(long address,byte[] exact,byte[] virgin,String mappingLine)throws IOException{return meter.publishLoaderAnchor(address,exact,virgin,mappingLine);}
-        Map<String,Object> installServiceCallbacks(List<R8LinuxLinkMeter.ServiceCallback> selected)throws IOException{return meter.installServiceCallbacks(selected);}
+        R8EffectBroker.Lease serviceLease()throws IOException{return meter.serviceLease();}
+        long serviceDeadline(){return meter.serviceDeadline();}
+        Map<String,Object> installServiceCallbacks(List<R8LinuxLinkMeter.ServiceCallback> selected,R8LinuxServiceEffects backend)throws IOException{return meter.installServiceCallbacks(selected,backend);}
         R8GuardChannel.Ref installNativeCall(R8LinuxLinkMeter.NativeCallPlan call)throws IOException{return meter.installNativeCall(call);}
         void installExecutableStartup(R8LinuxStartupCallWitness witness)throws IOException{meter.installExecutableStartup(witness);}
         void installPublicCopyGrants(R8LinuxPublicCopyGrants.Prepared prepared)throws IOException{meter.installPublicCopyGrants(prepared);}

@@ -54,6 +54,9 @@ final class R8NativeServiceEvidenceRegistry {
     private final Map<BigInteger,Ref> events=new HashMap<>();
     private long nextControllerIdentity=1;
 
+    synchronized Ref retainedEvent(BigInteger event){return events.get(event);}
+    synchronized boolean hasRetainedEvents(){return !events.isEmpty();}
+
     R8NativeServiceEvidenceRegistry(R8GuardSupervisor supervisor,R8ProtectedNativeManagedPlan.Binding binding,
                                     R8ProtectedNativeManagedPlan.LeaseIdentity lease){
         this.supervisor=Objects.requireNonNull(supervisor);this.binding=Objects.requireNonNull(binding);this.lease=Objects.requireNonNull(lease);

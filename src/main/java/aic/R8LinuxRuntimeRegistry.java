@@ -42,6 +42,8 @@ final class R8LinuxRuntimeRegistry {
     Map<String,List<RecordImage>> rows(){Map<String,List<RecordImage>> result=new LinkedHashMap<>();rows.forEach((kind,values)->result.put(kind,values.stream().sorted(Comparator.comparing(r->r.word(r.geometry().fields().get(0).name()))).toList()));return Map.copyOf(result);}
     Region backing(){return backing;}
     byte[] backingBytes(){return bytes.toByteArray();}
+    int backingExtent(){return bytes.size();}
+    int sliceCount(){return slices.size();}
     List<RecordImage> componentRows(long slice){return components.getOrDefault(slice,List.of());}
     RecordImage add(String kind,long... fields){BigInteger[] words=Arrays.stream(fields).mapToObj(BigInteger::valueOf).toArray(BigInteger[]::new);return add(kind,words);}
     RecordImage add(String kind,BigInteger... words){RecordImage row=image(kind,words);List<RecordImage> table=rows.get(kind);require(table!=null,"Actual non-table startup row");table.add(row);return row;}
@@ -114,7 +116,7 @@ final class R8LinuxRuntimeRegistry {
         require(backing==null&&staticPlans.isEmpty(),"Actual static registration reservation repeated");
         Ref executable=ref(supervisor.readNativeAdmissionContent(binding.plan().payload()).get("executable_or_loader_ref"));Map<R8ModuleResolver.ModuleKey,StaticScope> scopes=new LinkedHashMap<>();Set<List<Object>> declarations=new HashSet<>();
         for(var source:globals){
-            check.check();require(Set.of(R8Product.Target.T_LX,R8Product.Target.T_LA).contains(binding.grant().target())&&source.image().equals(executable),"Actual non-main or non-Linux static initialization admission unavailable");
+            check.check();require(Set.of(R8Product.Target.T_LX,R8Product.Target.T_LA,R8Product.Target.T_LR).contains(binding.grant().target())&&source.image().equals(executable),"Actual non-main or non-Linux static initialization admission unavailable");
             var module=staticTypes.get(source.module());require(module!=null&&declarations.add(List.of(source.module(),source.global())),"Actual retained static source repeated or unrelated");var decl=module.graph().globals().get(source.global());require(decl!=null&&R8LinuxGlobalStorage.supportsDeclaration(decl)&&decl.type().id().equals(source.type()),"Actual declared static type requires qualified initializer custody");var layout=module.layouts().get(source.type());require(layout.size().longValueExact()==source.bytes()&&R8CoreTypes.unsigned(decl.syntax().field("alignment"),64).longValueExact()==source.alignment()&&R8TypedCore.text(decl.syntax(),"storage").equals(source.storage())&&R8TypedCore.text(decl.syntax(),"mutability").equals(source.mutability()),"Actual retained global storage differs from independently rebuilt DP07 layout");
             StaticScope scope=scopes.get(source.module());if(scope==null){long moduleId=name("MODULE",0,0,0,0,source.module().moduleId()),moduleGeneration=name("MODULE_GENERATION",moduleId,0,0,0,source.module().sourceSha256()),owner=id(),lifetime=id();scope=new StaticScope(moduleId,moduleGeneration,owner,lifetime);scopes.put(source.module(),scope);add("OwnerScopeRecord",owner,actor,code("ENUM_SCOPE_KIND","MODULE"),moduleGeneration,lifetime);}
             long global=name("GLOBAL",scope.module(),0,0,0,source.global()),allocation=id(),generation=id(),contract=id(),type=R8Budget.unsigned(module.indices().get(source.type())),init=id(),cell=id(),path=slice("PATH_STEP",0,new byte[0]);
@@ -141,7 +143,12 @@ final class R8LinuxRuntimeRegistry {
     }
     private static R8EvidenceStore.ContentRef typedRef(R8NativeStartupSources.ModuleSource module){Ref ref=module.inputs().get("typed_ir_ref");return R8EvidenceStore.ContentRef.present(ref.artifactId(),ref.mediaType(),ref.sizeBytes(),ref.sha256(),ref.location());}
     void allocate(R8LinuxRuntimeBackings physical,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
-        require(backing==null&&bytes.size()>0,"Actual immutable registry population unavailable");backing=physical.allocate("IMMUTABLE_TYPE_IDENTITY_DATA",bytes.size(),8,check);
+        require(backing==null&&bytes.size()>0,"Actual immutable registry population unavailable");
+        allocate(physical.allocate("IMMUTABLE_TYPE_IDENTITY_DATA",bytes.size(),8,check));
+    }
+    void allocate(Region actualBacking){
+        require(backing==null&&bytes.size()>0&&actualBacking.bytes()==bytes.size()&&actualBacking.address().mod(n(8)).signum()==0,"Actual immutable registry backing extent differs");
+        backing=actualBacking;
         for(Slice slice:slices){
             BigInteger address=slice.count()==0?BigInteger.ZERO:backing.address().add(n(slice.offset()));
             add("SliceDescriptor",n(slice.id()),n(slice.generation()),n(code("ENUM_SLICE_KIND",slice.kind())),n(R8NativeSidecars.sliceStride(slice.kind())),n(slice.count()),n(slice.count()),address,n(slice.bytes().length),n(slice.count()==0?0:backing.charge()),n(code("ENUM_ALLOC_STATE","LIVE")));

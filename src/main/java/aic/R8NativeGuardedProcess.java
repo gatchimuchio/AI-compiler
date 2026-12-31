@@ -63,7 +63,7 @@ final class R8NativeGuardedProcess {
         control.put("actualNativeEffectLease",lease);control.put("actualNativeOutputSlots",List.copyOf(outputSlots));
         if(signingScope!=null)control.put("actualNativeSignScope",signingScope);
         control.put("actualActorAuthority",supervisor.nativeActorAuthority());
-        if(linuxConsumer)control.put("actualGuardSupervisor",supervisor);
+        if(linuxConsumer||windowsConsumer||darwinConsumer)control.put("actualGuardSupervisor",supervisor);
         R8ExecutionGuard.Spec spec=new R8ExecutionGuard.Spec(selected.runId(),selected.operationId(),selected.domain(),selected.argv(),selected.workingDirectory(),selected.stdin(),selected.stdout(),selected.stderr(),selected.environment(),selected.approvedRoot(),selected.wallMs(),selected.cpuMs(),selected.rssBytes(),selected.processLimit(),selected.outputLimit(),selected.allowedEffects(),control);
         lease.claimNativeProcessActivation(permission,spec.runId(),spec.operationId());
         Objects.requireNonNull(prepareOutputSlots).run();

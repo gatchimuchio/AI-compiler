@@ -192,6 +192,11 @@ final class R8WindowsFileIdentity {
         String sha256() { return sha256; }
         long size() { return size; }
         String fileId() { return identity.volume+":"+identity.id; }
+        synchronized boolean matchesDebugHandle(MemoryAddress candidate) throws IOException {
+            verify();
+            return candidate!=null&&!candidate.equals(NULL)&&candidate.toRawLongValue()!=-1L
+                    &&identity.equals(queryIdentity(candidate))&&deviceName.equalsIgnoreCase(devicePath(candidate));
+        }
         synchronized void verify() throws IOException {
             if (handle==null || !identity.equals(queryIdentity(handle)) || !identity.equals(observe(path))
                     || !deviceName.equalsIgnoreCase(devicePath(handle)))

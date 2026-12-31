@@ -142,8 +142,8 @@ final class R8LinuxPublicCopyGrants {
             R8LinuxNativeAbiWitness.verifyStop(supervisor,before,identity,process);same(before.installation().wire(),entry.get("actual_installation_ref"),"Actual copy entry installation differs");
             var installed=proof(supervisor,before.installation(),"ACTUAL_LINUX_NATIVE_CALL_TRAP_INSTALLATION");same(reserved.planRef().wire(),installed.get("abi_plan_ref"),"Actual copy ABI plan differs");
             same(Long.toString(callSp),entry.get("caller_stack_pointer"),"Actual copy call stack differs");same(Long.toString(before.continuation()),entry.get("actual_return_address"),"Actual copy entry continuation differs");
-            byte[] entryStack=raw(entry,"actual_stack_ref");boolean x64="T-LX".equals(reserved.plan().get("target_id"));
-            var regs=R8LinuxSyscallTrace.decodeCallRegisters(x64,raw(entry,"actual_raw_gp_ref"),raw(entry,"actual_raw_fp_ref"));
+            byte[] entryStack=raw(entry,"actual_stack_ref");var nativeTarget=R8Product.Target.from(Json.text(reserved.plan().get("target_id")));
+            var regs=R8LinuxSyscallTrace.decodeCallRegisters(nativeTarget,raw(entry,"actual_raw_gp_ref"),raw(entry,"actual_raw_fp_ref"));
             same(Long.toString(regs.pc()),entry.get("program_counter"),"Actual copy entry PC differs");same(Long.toString(regs.sp()),entry.get("stack_pointer"),"Actual copy entry SP differs");
             List<Map<String,Object>> observations=new ArrayList<>();long total=0;
             for(Demand d:reserved.demands()){

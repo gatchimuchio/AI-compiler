@@ -194,7 +194,7 @@ final class R8NativeMappedLedgerFactory {
         boolean exactRoute=switch(target){
             case T_LX->inputs instanceof Linux&&host.grant.host()==R8Product.Host.LINUX&&facts.nativeArchitecture()==R8HostProviders.Architecture.X86_64;
             case T_LA->inputs instanceof Linux&&host.grant.host()==R8Product.Host.LINUX&&facts.nativeArchitecture()==R8HostProviders.Architecture.AARCH64;
-            case T_LR->inputs instanceof Riscv&&host.grant.host()==R8Product.Host.LINUX&&facts.nativeArchitecture()==R8HostProviders.Architecture.RISCV64;
+            case T_LR->(inputs instanceof Riscv||inputs instanceof Linux&&R8HostProviders.rv64FfiSource(host.prepared.install)!=null)&&host.grant.host()==R8Product.Host.LINUX&&facts.nativeArchitecture()==R8HostProviders.Architecture.RISCV64;
             case T_WX->inputs instanceof Windows&&host.grant.host()==R8Product.Host.WINDOWS&&facts.nativeArchitecture()==R8HostProviders.Architecture.X86_64;
             case T_WA->inputs instanceof Windows&&host.grant.host()==R8Product.Host.WINDOWS&&facts.nativeArchitecture()==R8HostProviders.Architecture.AARCH64;
             case T_MX->inputs instanceof Darwin&&host.grant.host()==R8Product.Host.MACOS&&facts.nativeArchitecture()==R8HostProviders.Architecture.X86_64;

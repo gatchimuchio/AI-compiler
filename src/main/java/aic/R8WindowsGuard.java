@@ -85,6 +85,9 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         private volatile R8EvidenceStore.ContentRef sharedImage;
         private volatile R8WindowsFileIdentity.PinnedImage sharedImagePin;
         private volatile R8GuardChannel.Ref sharedImagePinObservation;
+        private R8WindowsLoaderPlan loaderPlan;
+        private R8GuardChannel.Ref loaderStop;
+        private long loadedImageBase,loadedTeb,stoppedEntry;
         private volatile ArmedIsolation liveIsolation;
         private final java.util.concurrent.locks.ReentrantLock access=new java.util.concurrent.locks.ReentrantLock();private volatile boolean closed,closeFailure,handlesClosed,retainedForLive;
         private NativeRootGate(R8ExecutionGuard.Spec spec,Born born,long creation,RunJob run,GroupJob group,MemoryAddress leaf,String sid,R8GuardActorActivation activation,R8WindowsFileIdentity.PinnedImage imagePin,Map<String,Object> actualGuard)throws R8ExecutionGuard.GuardFailure{
@@ -184,6 +187,156 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             });
         }
         R8GuardChannel.Ref sharedImagePinEvidence(){return sharedImagePinObservation;}
+        R8GuardChannel.Ref actualLoaderStop(){return loaderStop;}
+
+        /** Run the approved Windows loader only. The actual PE entry is stopped by a
+         * hardware execution breakpoint before its first instruction and the exact
+         * primary thread is re-suspended and detached before ordinary startup. */
+        void stopAtNativeEntry(R8WindowsLoaderPlan plan,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+            if(loaderPlan!=null||loaderStop!=null||liveIsolation==null)throw fail("Actual Windows loader gate is not armed or was already attempted",false);
+            loaderPlan=java.util.Objects.requireNonNull(plan);
+            if(!access.tryLock())throw fail("Actual Windows loader gate already in use",false);
+            boolean eventPending=false,detached=false,entryArmed=false;
+            long eventPid=0,eventTid=0,imageBase=0,entry=0,teb=0,initialBreakpoint=0;
+            try(ResourceScope scope=ResourceScope.newConfinedScope()){
+                verify(proof.root());check.check();
+                // SDK Win64 DEBUG_EVENT (union offset 16, extent 176) and x64 CONTEXT.
+                MemorySegment event=mem(176,scope);
+                MemorySegment context=MemorySegment.allocateNative(1232,16,scope).fill((byte)0);
+                long recordLimit=((R8Policy.Grant)spec.control().get("grant")).profile().cap("record_count");
+                for(long ordinal=0;ordinal<recordLimit;ordinal++){
+                    check.check();event.fill((byte)0);
+                    if(api.i("WaitForDebugEvent",event.address(),25)==0){
+                        if(api.i("GetLastError")==121){ordinal--;continue;}
+                        throw fail("Actual Windows loader debug event unavailable",true);
+                    }
+                    eventPending=true;eventPid=Integer.toUnsignedLong(getI(event,4));eventTid=Integer.toUnsignedLong(getI(event,8));
+                    int code=getI(event,0);
+                    if(eventPid!=born.pid()||eventTid!=born.threadId())throw fail("Unadmitted process or thread observed during guarded loader initialization",true);
+                    if(code==3){ // CREATE_PROCESS_DEBUG_EVENT: no payload has executed.
+                        if(entryArmed)throw fail("Repeated actual Windows loader process creation",true);
+                        MemoryAddress file=getP(event,16),process=getP(event,24),thread=getP(event,32);
+                        try {
+                            if(!valid(file)||!imagePin.matchesDebugHandle(file)||api.i("CompareObjectHandles",process,retainedProcess)==0||api.i("CompareObjectHandles",thread,retainedThread)==0)
+                                throw fail("Actual Windows debug process image or retained actor differs",true);
+                            imageBase=getP(event,40).toRawLongValue();teb=getP(event,56).toRawLongValue();entry=Math.addExact(imageBase,plan.entry());
+                            if(imageBase<=0||teb<=0||entry<=0||!plan.rootHash().equals(imagePin.sha256()))throw fail("Actual Windows debug image base or entry unavailable",true);
+                            ImagePage page=imagePage(retainedProcess,BigInteger.valueOf(entry));
+                            if(page.state()!=0x1000||page.type()!=0x1000000||!page.allocation().equals(BigInteger.valueOf(imageBase))||!Set.of(0x10,0x20).contains(page.protection())||!imagePin.deviceName().equalsIgnoreCase(mappedImageName(retainedProcess,BigInteger.valueOf(entry))))throw fail("Actual PE entry is outside exact pinned executable mapping",true);
+                        }finally{if(valid(file))api.ok("CloseHandle",file);}
+                        // Preserve image code. Reserve a single execution break in DR0; no
+                        // borrowed or preexisting debug-register state is accepted.
+                        getDebugContext(context);
+                        for(int offset:new int[]{72,80,88,96})if(getJ(context,offset)!=0)throw fail("Unexpected preexisting physical debug breakpoint",true);
+                        if((getJ(context,112)&0xffff00ffL)!=0)throw fail("Unexpected preexisting physical debug control",true);
+                        setJ(context,72,entry);setJ(context,112,getJ(context,112)|1);
+                        api.ok("SetThreadContext",retainedThread,context.address());getDebugContext(context);
+                        if(getJ(context,72)!=entry||(getJ(context,112)&0xffff00ffL)!=1)throw fail("Actual native entry execution breakpoint readback differs",true);
+                        entryArmed=true;
+                        api.ok("ContinueDebugEvent",(int)eventPid,(int)eventTid,0x00010002);eventPending=false;
+                        if(api.i("ResumeThread",retainedThread)!=1)throw fail("Actual loader-only primary resume count differs",true);
+                        continue;
+                    }
+                    if(!entryArmed)throw fail("Actual loader event precedes selected process admission",true);
+                    if(code==6){ // LOAD_DLL_DEBUG_EVENT: validate before allowing loader execution.
+                        MemoryAddress source=getP(event,16);
+                        try{if(!valid(source))throw fail("Actual loader DLL file handle unavailable",true);plan.observe(source,getP(event,24).toRawLongValue());}
+                        finally{if(valid(source))api.ok("CloseHandle",source);}
+                    }else if(code==1){
+                        int exception=getI(event,16);long address=getP(event,32).toRawLongValue();boolean first=getI(event,168)==1;
+                        if(exception==0x80000003&&first&&initialBreakpoint==0&&address>0&&plan.trustedInitialBreakpoint(mappedImageName(retainedProcess,BigInteger.valueOf(address)))){
+                            getDebugContext(context);
+                            if(getJ(context,72)!=entry||(getJ(context,112)&0xffff00ffL)!=1)throw fail("Actual loader execution breakpoint was lost before payload entry",true);
+                            initialBreakpoint=address;
+                        }else if(exception==0x80000004&&first&&address==entry&&initialBreakpoint>0){
+                            // The execution breakpoint is reported before execution of the PE entry.
+                            getDebugContext(context);
+                            if(getJ(context,248)!=entry||getJ(context,72)!=entry||(getJ(context,104)&1)==0||(getJ(context,112)&0xffff00ffL)!=1)throw fail("Actual entry debug trap register identity differs",true);
+                            if(api.i("SuspendThread",retainedThread)!=0)throw fail("Actual stopped primary thread cannot be exclusively re-suspended",true);
+                            setJ(context,72,0);setJ(context,104,getJ(context,104)&~15L);setJ(context,112,getJ(context,112)&~1L);
+                            api.ok("SetThreadContext",retainedThread,context.address());getDebugContext(context);
+                            if(getJ(context,248)!=entry||getJ(context,72)!=0||(getJ(context,112)&0xffff00ffL)!=0)throw fail("Actual entry execution breakpoint retirement differs",true);
+                            api.ok("ContinueDebugEvent",(int)eventPid,(int)eventTid,0x00010002);eventPending=false;
+                            api.ok("DebugActiveProcessStop",(int)born.pid());detached=true;
+                            MemorySegment debugger=mem(4,scope);api.ok("CheckRemoteDebuggerPresent",retainedProcess,debugger.address());
+                            if(getI(debugger,0)!=0)throw fail("Actual loader debugger detachment unavailable",true);
+                            verify(proof.root());getDebugContext(context);
+                            if(getJ(context,248)!=entry)throw fail("Actual payload entry was no longer suspended at the approved boundary",true);
+                            loaderStop=plan.stopped(proof.evidence(),proof.root(),imageBase,entry,teb,born.threadId(),initialBreakpoint);
+                            loadedImageBase=imageBase;loadedTeb=teb;stoppedEntry=entry;return;
+                        }else throw fail("Unadmitted exception or breakpoint before guarded native entry",true);
+                    }else throw fail("Unadmitted Windows debug event before guarded native entry: "+code,true);
+                    api.ok("ContinueDebugEvent",(int)eventPid,(int)eventTid,0x00010002);eventPending=false;
+                }
+                throw fail("Actual loader debug event record allowance exhausted",true);
+            }catch(IOException|RuntimeException|R8ExecutionGuard.GuardFailure failure){
+                // Do not allow a rejected DLL/exception to continue. Terminate under
+                // the exact Job constraints first, then release the terminating event.
+                if(!detached)try{
+                    if(api.i("TerminateProcess",retainedProcess,1)==0)run.incomplete=true;
+                    else{
+                        if(eventPending)api.ok("ContinueDebugEvent",(int)eventPid,(int)eventTid,0x00010002);
+                        api.ok("DebugActiveProcessStop",(int)born.pid());
+                    }
+                }catch(RuntimeException|R8ExecutionGuard.GuardFailure stop){run.incomplete=true;failure.addSuppressed(stop);}
+                var refused=fail("Actual protected Windows loader startup unavailable: "+failure.getMessage(),true);refused.addSuppressed(failure);throw refused;
+            }finally{access.unlock();closeIfIdle();}
+        }
+        private void getDebugContext(MemorySegment context)throws R8ExecutionGuard.GuardFailure{
+            context.fill((byte)0);int requested=0x00100011;setI(context,48,requested);
+            api.ok("GetThreadContext",retainedThread,context.address());
+            if((getI(context,48)&requested)!=requested)throw fail("Actual x64 loader control and debug context unavailable",true);
+        }
+        record PhysicalTls(long base,long index,long vector,long vectorExtent,long block,long blockExtent,long slot,
+                           long actualIndexAddress,long actualOffsetAddress,long templateOffset,R8GuardChannel.Ref loaderStop){ }
+        /** Reobserve the actual static TLS vector after the loader stop. The offset
+         * is derived by the independent linked image consumer, never by the payload. */
+        PhysicalTls observeLoaderTls(R8ActorLedger.ActorRecord root,long indexRva,long offsetRva,long templateOffset,long templateExtent,
+                                      long byteLimit,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+            if(loaderStop==null||loadedImageBase<=0||loadedTeb<=0||stoppedEntry<=0||indexRva<=0||offsetRva<=0||templateOffset<0||templateExtent<8||templateOffset>templateExtent-8||(templateOffset&7)!=0||templateExtent>byteLimit)
+                throw fail("Actual Windows loader TLS contract or entry stop unavailable",false);
+            return withSuspendedRoot(root,(process,gateRef)->{
+                check.check();long indexAddress=Math.addExact(loadedImageBase,indexRva),offsetAddress=Math.addExact(loadedImageBase,offsetRva);
+                ImagePage indexPage=imagePage(process,BigInteger.valueOf(indexAddress)),offsetPage=imagePage(process,BigInteger.valueOf(offsetAddress));
+                if(!pinnedImageWord(process,indexPage,indexAddress,4,false)||!pinnedImageWord(process,offsetPage,offsetAddress,4,true))throw fail("Actual TLS index or immutable SECREL word is outside pinned PE image",false);
+                long index=Integer.toUnsignedLong(java.nio.ByteBuffer.wrap(readLoaderMemory(process,indexAddress,4)).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt());
+                long actualOffset=Integer.toUnsignedLong(java.nio.ByteBuffer.wrap(readLoaderMemory(process,offsetAddress,4)).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt());
+                if(actualOffset!=templateOffset)throw fail("Actual linked Windows TLS SECREL differs from the selected loader template offset",false);
+                // Win64 TEB.ThreadLocalStoragePointer at GS:0x58 (adopted recipe).
+                long tebSlot=Math.addExact(loadedTeb,0x58),vector=readLoaderWord(process,tebSlot);
+                if(vector<=0||(vector&7)!=0)throw fail("Actual Windows thread-local-storage vector unavailable",false);
+                long indexOffset=Math.multiplyExact(index,8),entry=Math.addExact(vector,indexOffset);ImagePage vectorPage=imagePage(process,BigInteger.valueOf(vector));
+                long vectorExtent=extent(vectorPage,vector,byteLimit);
+                if(indexOffset>vectorExtent-8)throw fail("Actual Windows loader TLS module index outside the observed vector",false);
+                long block=readLoaderWord(process,entry);if(block<=0||(block&7)!=0)throw fail("Actual selected Windows module TLS block unavailable",false);
+                ImagePage blockPage=imagePage(process,BigInteger.valueOf(block));
+                if(templateExtent>extent(blockPage,block,byteLimit))throw fail("Actual module TLS template exceeds the physical private allocation",false);
+                long slot=Math.addExact(block,templateOffset);
+                if(readLoaderWord(process,slot)!=0)throw fail("Actual selected native worker-local TLS root slot is already populated",false);
+                check.check();try(ResourceScope scratch=ResourceScope.newConfinedScope()){
+                    MemorySegment control=MemorySegment.allocateNative(1232,16,scratch);getDebugContext(control);
+                    if(getJ(control,248)!=stoppedEntry||readLoaderWord(process,tebSlot)!=vector||readLoaderWord(process,entry)!=block||readLoaderWord(process,slot)!=0||!indexPage.equals(imagePage(process,BigInteger.valueOf(indexAddress)))||!offsetPage.equals(imagePage(process,BigInteger.valueOf(offsetAddress)))||!vectorPage.equals(imagePage(process,BigInteger.valueOf(vector)))||!blockPage.equals(imagePage(process,BigInteger.valueOf(block)))||Integer.toUnsignedLong(java.nio.ByteBuffer.wrap(readLoaderMemory(process,indexAddress,4)).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt())!=index||Integer.toUnsignedLong(java.nio.ByteBuffer.wrap(readLoaderMemory(process,offsetAddress,4)).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt())!=templateOffset)
+                        throw fail("Actual stopped Windows TLS observation changed during readback",false);
+                }
+                return new PhysicalTls(loadedImageBase,index,vector,vectorExtent,block,templateExtent,slot,indexAddress,offsetAddress,templateOffset,loaderStop);
+            });
+        }
+        private boolean pinnedImageWord(MemoryAddress process,ImagePage page,long address,long bytes,boolean readonly)throws R8ExecutionGuard.GuardFailure{
+            BigInteger at=BigInteger.valueOf(address);
+            return page.state()==0x1000&&page.type()==0x1000000&&page.allocation().equals(BigInteger.valueOf(loadedImageBase))&&page.base().compareTo(at)<=0&&at.add(BigInteger.valueOf(bytes)).compareTo(page.base().add(BigInteger.valueOf(page.size())))<=0&&(!readonly?Set.of(2,4,8).contains(page.protection()):page.protection()==2)&&imagePin.deviceName().equalsIgnoreCase(mappedImageName(process,at));
+        }
+        private long extent(ImagePage page,long address,long byteLimit)throws R8ExecutionGuard.GuardFailure{
+            BigInteger at=BigInteger.valueOf(address);long bytes=page.base().add(BigInteger.valueOf(page.size())).subtract(at).longValueExact();
+            if(page.state()!=0x1000||page.type()!=0x20000||page.protection()!=4||page.base().compareTo(at)>0||bytes<8||bytes>byteLimit)throw fail("Actual Windows TLS backing is not a bounded committed private RW extent",false);
+            return bytes;
+        }
+        private long readLoaderWord(MemoryAddress process,long address)throws R8ExecutionGuard.GuardFailure{return java.nio.ByteBuffer.wrap(readLoaderMemory(process,address,8)).order(java.nio.ByteOrder.LITTLE_ENDIAN).getLong();}
+        private byte[] readLoaderMemory(MemoryAddress process,long address,int count)throws R8ExecutionGuard.GuardFailure{
+            try(ResourceScope scratch=ResourceScope.newConfinedScope()){
+                MemorySegment bytes=mem(count,scratch),actual=mem(8,scratch);api.ok("ReadProcessMemory",process,MemoryAddress.ofLong(address),bytes.address(),(long)count,actual.address());
+                if(getJ(actual,0)!=count)throw fail("Actual Windows loader memory read incomplete",true);return bytes.toByteArray();
+            }
+        }
         private void bindIsolation(ArmedIsolation armed)throws R8ExecutionGuard.GuardFailure{
             if(closed||liveIsolation!=null||armed==null)throw fail("Actual native mapping isolation admission differs",false);
             liveIsolation=armed;
@@ -429,6 +582,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             if(!access.tryLock())throw fail("Protected native mapping operation remains active before release",false);
             try{
                 verify(proof.root());
+                if(loaderStop==null)throw fail("Actual pre-payload Windows loader entry stop unavailable",false);
                 if(sharedImage!=null){
                     if(sharedImagePin==null||sharedImagePinObservation==null)throw fail("Actual shared image pin incomplete before release",false);
                     try{sharedImagePin.verify();}catch(IOException failed){throw fail("Actual shared image pin changed before release",false);}
@@ -438,7 +592,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         }
         void closeForStop(){closed=true;retainedForLive=false;closeIfIdle();}
         private void closeIfIdle(){if(closed&&!retainedForLive&&access.tryLock())try{closeRetained();}finally{access.unlock();}}
-        private void closeRetained(){if(handlesClosed)return;for(MemoryAddress handle:List.of(retainedProcess,retainedThread,retainedRun,retainedGroup,retainedLeaf))try{if(api.i("CloseHandle",handle)==0)closeFailure=true;}catch(RuntimeException failed){closeFailure=true;}if(!imagePin.closeKnown())closeFailure=true;if(sharedImagePin!=null&&!sharedImagePin.closeKnown())closeFailure=true;handlesClosed=true;}
+        private void closeRetained(){if(handlesClosed)return;for(MemoryAddress handle:List.of(retainedProcess,retainedThread,retainedRun,retainedGroup,retainedLeaf))try{if(api.i("CloseHandle",handle)==0)closeFailure=true;}catch(RuntimeException failed){closeFailure=true;}if(!imagePin.closeKnown())closeFailure=true;if(sharedImagePin!=null&&!sharedImagePin.closeKnown())closeFailure=true;if(loaderPlan!=null&&!loaderPlan.retire())closeFailure=true;handlesClosed=true;}
         boolean actualHandlesClosed(){return handlesClosed&&!closeFailure;}
     }
     enum SettlementState { KNOWN_COMPLETE, KNOWN_PARTIAL, UNKNOWN }
@@ -494,6 +648,9 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             bind("OpenProcess",P,I,I,I);bind("GetProcessTimes",I,P,P,P,P,P);
             bind("GetThreadId",I,P);bind("GetProcessIdOfThread",I,P);bind("GetThreadTimes",I,P,P,P,P,P);
             bind("GetThreadContext",I,P,P);bind("GetSystemInfo",null,P);
+            bind("SetThreadContext",I,P,P);bind("SuspendThread",I,P);
+            bind("WaitForDebugEvent",I,P,I);bind("ContinueDebugEvent",I,I,I,I);
+            bind("DebugActiveProcessStop",I,I);bind("CheckRemoteDebuggerPresent",I,P,P);
             bind("GetProcessMemoryInfo",I,P,P,I);bind("GetProcessImageFileNameW",I,P,P,I);
             bind("GetMappedFileNameW",I,P,P,P,I);bind("VirtualQueryEx",J,P,P,P,J);bind("ReadProcessMemory",I,P,P,P,J,P);bind("WriteProcessMemory",I,P,P,P,J,P);bind("VirtualProtectEx",I,P,P,J,I,P);
             bind("WaitForSingleObject",I,P,I);
@@ -910,7 +1067,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         }
     }
 
-    private Born spawn(R8ExecutionGuard.Spec spec) throws R8ExecutionGuard.GuardFailure {
+    private Born spawn(R8ExecutionGuard.Spec spec,boolean loaderDebug) throws R8ExecutionGuard.GuardFailure {
         MemoryAddress in=NULL,out=NULL,err=NULL,parentRead=NULL,parentWrite=NULL;
         boolean handed=false;
         try(ResourceScope s=ResourceScope.newConfinedScope()){
@@ -956,7 +1113,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 setI(startup,0,112);setI(startup,60,256);
                 setP(startup,80,in);setP(startup,88,out);setP(startup,96,err);setP(startup,104,attrs.address());
                 api.ok("CreateProcessW",wstr(spec.argv().get(0),s),wstr(quote(spec.argv()),s),
-                        NULL,NULL,1,0x00080404,environment(spec.environment(),s),
+                        NULL,NULL,1,0x00080404|(loaderDebug?0x00000002:0),environment(spec.environment(),s),
                         wstr(spec.workingDirectory().toString(),s),startup.address(),info.address());
                 Pipes pipes=valid(parentRead)&&valid(parentWrite)?new Pipes(parentRead,parentWrite):null;
                 handed=true;
@@ -1039,13 +1196,17 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             }
             throw fail("Actual domain admission unavailable: "+e.getMessage(),false);
         }
-        Born born=null;ArmedIsolation armed=null;boolean counted=false,creationInvoked=false;R8GuardActorActivation actor=null;NativeRootGate nativeGate=null;R8WindowsFileIdentity.PinnedImage imagePin=null;
+        Born born=null;ArmedIsolation armed=null;boolean counted=false,creationInvoked=false,debugCreated=false;R8GuardActorActivation actor=null;NativeRootGate nativeGate=null;R8WindowsFileIdentity.PinnedImage imagePin=null;R8WindowsLoaderPlan loaderPlan=null;
         try {
             Map<String,Object> leafReadback=configure(job,spec.cpuMs(),spec.rssBytes(),spec.processLimit(),cpus);
             actor=R8GuardActorActivation.beginRootOrCompiler(spec,prep);
-            if(actor.isNativeRoot())imagePin=R8FileIdentity.pinWindowsExecutable(Path.of(spec.argv().get(0)),text(c,"executableSha256"),
-                    Math.min(268435456L,profile.cap("per_file_bytes")));
-            creationInvoked=true;born=spawn(spec);
+            long loaderDeadline=Math.addExact(System.nanoTime(),Math.min(5_000_000_000L,Math.multiplyExact(spec.wallMs(),1_000_000L)));
+            R8SymbolJson.Checkpoint loaderCheck=()->{if(System.nanoTime()-loaderDeadline>=0)throw new AicException("E_DEADLINE","Actual Windows loader start deadline elapsed");};
+            if(actor.isNativeRoot()){
+                loaderPlan=R8WindowsLoaderPlan.admit(spec,loaderCheck);
+                imagePin=R8FileIdentity.pinWindowsExecutable(Path.of(spec.argv().get(0)),text(c,"executableSha256"),Math.min(268435456L,profile.cap("per_file_bytes")));
+            }
+            creationInvoked=true;born=spawn(spec,loaderPlan!=null);debugCreated=loaderPlan!=null;
             long created=processCreation(born.process());
             if(actor!=null)actor.born(born.pid(),Long.toUnsignedString(created),Map.of("provider",PROVIDER_ID,"pid",Long.toString(born.pid()),"creation_ticks",Long.toUnsignedString(created),"suspended_before_resume",true));
             verifyChild(spec,born.process());verifyAppContainer(api,born.process(),sid);
@@ -1069,7 +1230,17 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             }
             armed=bounded(()->verifier.armActual(admission,domain),5_000_000_000L);
             if(armed==null)throw fail("Effect broker not armed for actual PID",false);
-            if(nativeGate!=null)nativeGate.bindIsolation(armed);
+            if(nativeGate!=null){
+                nativeGate.bindIsolation(armed);
+                RunJob activeRun=run;
+                R8SymbolJson.Checkpoint guardedLoaderCheck=()->{
+                    loaderCheck.check();
+                    if(timeNs()-activeRun.lastNs>=250_000_000L)try{parentSample(activeRun);}catch(R8ExecutionGuard.GuardFailure unavailable){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual loader Job monitoring unavailable");}
+                    if(activeRun.incomplete||activeRun.violation)throw new AicException("E_RESOURCE_LIMIT","Actual loader Job admission terminated");
+                };
+                R8WindowsLoaderPlan actualLoader=java.util.Objects.requireNonNull(loaderPlan);loaderPlan=null;
+                nativeGate.stopAtNativeEntry(actualLoader,guardedLoaderCheck);debugCreated=false;
+            }
             if(run.sessions==0)run.lastNs=timeNs();
             parentSample(run);
             if(run.incomplete||run.violation)throw fail("Initial suspended Job census/control proof incomplete",false);
@@ -1079,17 +1250,24 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             return pending;
         }catch(Exception e){
             boolean stopped=born==null;
-            boolean pinClosed=imagePin==null||imagePin.closeKnown();
-            if(!pinClosed)run.incomplete=true;
-            if(nativeGate!=null){nativeGate.closeForStop();if(!nativeGate.actualHandlesClosed())run.incomplete=true;}
             if(armed!=null)try{ArmedIsolation losing=armed;bounded(()->{losing.closeAdmissions();return true;},50_000_000L);}catch(Exception x){run.incomplete=true;}
             if(born!=null){
                 try{
-                    api.i("TerminateProcess",born.process(),1);
+                    int terminated=api.i("TerminateProcess",born.process(),1);
+                    if(debugCreated&&terminated!=0){
+                        try(ResourceScope scope=ResourceScope.newConfinedScope()){
+                            MemorySegment debugger=mem(4,scope);
+                            if(api.i("CheckRemoteDebuggerPresent",born.process(),debugger.address())!=0&&getI(debugger,0)!=0&&api.i("DebugActiveProcessStop",(int)born.pid())==0)run.incomplete=true;
+                        }
+                    }
                     stopped=api.i("WaitForSingleObject",born.process(),5000)==WAIT_OBJECT;
                 }catch(RuntimeException x){stopped=false;}
                 finally{api.close(born.thread());api.close(born.process());born.closePipe();}
             }
+            boolean pinClosed=imagePin==null||imagePin.closeKnown();
+            if(loaderPlan!=null)pinClosed&=loaderPlan.retire();
+            if(!pinClosed)run.incomplete=true;
+            if(nativeGate!=null){nativeGate.closeForStop();if(!nativeGate.actualHandlesClosed())run.incomplete=true;}
             api.close(job);
             if(counted)run.sessions--;
             boolean actorKnown=actor==null||actor.terminate(stopped,creationInvoked,Map.of("provider",PROVIDER_ID,"creation_invoked",creationInvoked,"wait_for_terminated",stopped,"reason","Actual guarded arm failure"));
@@ -1325,7 +1503,15 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 catch(IOException e){brokerComplete=false;}
                 boolean complete=quiet&&brokerComplete&&!run.incomplete&&requestDelay<=100_000_000L
                         && timeNs()-stopClock<=STOP_NS&&System.nanoTime()<=deadline&&last.total()==observed.size();
-                if(nativeGate!=null&&!nativeGate.actualHandlesClosed()){complete=false;evidence.put("native_root_gate_handles_closed",false);}
+                if(nativeGate!=null){
+                    // Only retire the retained native-root observation handles after the
+                    // actor and effect observations have had their final opportunity to
+                    // use them. Session.close() is later than this completeness decision.
+                    nativeGate.closeForStop();
+                    boolean handlesClosed=nativeGate.actualHandlesClosed();
+                    evidence.put("native_root_gate_handles_closed",handlesClosed);
+                    if(!handlesClosed)complete=false;
+                }
                 evidence.put("final_cpu_100ns_ticks",Long.toString(last.ticks()));
                 evidence.put("final_active",last.active());evidence.put("final_pids",remaining);
                 evidence.put("total_associated",last.total());evidence.put("observed_actors",observed.size());

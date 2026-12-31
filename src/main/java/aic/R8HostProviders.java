@@ -26,6 +26,21 @@ final class R8HostProviders {
     enum ProgramRole { LINK_TOOL,SIGN_TOOL,SERVICE_CHILD }
     enum LaunchKind { WORKER,LINK_TOOL,SIGN_TOOL,NATIVE_ARTIFACT,SERVICE_CHILD }
     enum ProofRole { OS_BUILD,SDK_IDENTITY,PRIVILEGE_SCOPE,ISOLATION,MEASUREMENT,STOP_AUTHORITY,SERVICE_PEER }
+    /** Independent SDK approval may select a source-reviewed JDK17 RV64 native linker backport.
+     * The stock JDK17 port has no such ABI. Both actual JDK binaries and the exact
+     * reviewed ABI source remain tied to the immutable approved SDK selection. */
+    static PinnedFile rv64FfiSource(Installation installation){
+        if(installation.facts().controlArchitecture()!=Architecture.RISCV64)return null;
+        PinnedFile sdk=installation.proofFiles().get(ProofRole.SDK_IDENTITY);if(sdk==null)return null;
+        byte[] metadata=R8GuardLauncher.readPinnedMetadata(sdk);Object parsed;
+        try{parsed=Json.parse(metadata);}catch(RuntimeException notJson){return null;}
+        if(!(parsed instanceof Map<?,?>))return null;Object selected=Json.object(parsed).get("rv64_jdk17_ffi");if(selected==null)return null;
+        Map<String,Object> proof=Json.object(selected);
+        require(proof.keySet().equals(Set.of("control_abi","supervisor_java_sha256","worker_java_sha256","abi_source"))&&"Linux RV64 LP64D".equals(proof.get("control_abi"))&&installation.supervisorJava().sha256().equals(proof.get("supervisor_java_sha256"))&&installation.workerJava().sha256().equals(proof.get("worker_java_sha256")),"Actual independently approved RV64 JDK17 LP64D selection differs");
+        Map<String,Object> selectedSource=Json.object(proof.get("abi_source"));require(selectedSource.keySet().equals(Set.of("path","sha256","size_bytes")),"Actual RV64 JDK17 ABI source pin differs");
+        PinnedFile source=new PinnedFile(Path.of(Json.text(selectedSource.get("path"))),Json.text(selectedSource.get("sha256")),R8Budget.unsigned(selectedSource.get("size_bytes")));
+        require(source.sizeBytes()>0,"Actual RV64 JDK17 ABI source unavailable");verifyBound(source);return source;
+    }
     record Selection(R8Product.Host host,R8Product.Target target,R8Product.Operation operation,byte[] authorizationBytes){
         Selection{
             Objects.requireNonNull(host);Objects.requireNonNull(operation);
@@ -312,11 +327,12 @@ final class R8HostProviders {
         R8ExecutionGuard.Provider provider(){return provider;}
         String providerId(){return prepared.providerId;}
         Map<String,Object> providerProfile(ProviderEvidence retained){
-            Installation i=prepared.install;HostFacts f=i.facts();boolean nio=f.controlArchitecture()==Architecture.RISCV64;
+            Installation i=prepared.install;HostFacts f=i.facts();PinnedFile rvFfi=rv64FfiSource(i);boolean nio=f.controlArchitecture()==Architecture.RISCV64&&rvFfi==null;
             List<Map<String,Object>> sources=new ArrayList<>();
             sources.add(retained.asset(SUPPLY,prepared.providerId));
             sources.add(retained.asset("DP20_RevisedProviderJavaConstruction.jsonl","same-jar-construction-design"));
             i.proofFiles().forEach((role,pin)->sources.add(retained.pin(pin,"host-proof-"+role.name())));
+            if(rvFfi!=null){R8LinuxClock.requireRv64Binding();sources.add(retained.pin(rvFfi,"approved-rv64-jdk17-abi-source"));}
             if(grant.permittedActions().contains(R8Policy.Action.LINK)&&i.approvedPrograms().stream().anyMatch(program->program.role()==ProgramRole.LINK_TOOL))
                 sources.add(retained.metadata("native-link-host-inputs",nativeLinkInputs(retained,sources)));
             if(grant.permittedActions().contains(R8Policy.Action.SIGN))
@@ -332,7 +348,7 @@ final class R8HostProviders {
             argv.addAll(List.of("-cp",i.supervisorJar().path().toString(),ENTRY));
             String abi=switch(grant.host()){
                 case WINDOWS->"Win64 x86-64";
-                case LINUX->nio?"Linux RV64 NIO/systemd":f.controlArchitecture()==Architecture.AARCH64?"Linux AArch64":"System V AMD64";
+                case LINUX->nio?"Linux RV64 NIO/systemd":f.controlArchitecture()==Architecture.RISCV64?"Linux RV64 LP64D":f.controlArchitecture()==Architecture.AARCH64?"Linux AArch64":"System V AMD64";
                 case MACOS->f.controlArchitecture()==Architecture.AARCH64?"Darwin arm64":"Darwin x86-64";
             };
             Map<String,Object> approval=new LinkedHashMap<>(prepared.approvalRecord);
@@ -411,10 +427,12 @@ final class R8HostProviders {
                 c.put("cpuQuotaCpus",f.cpuQuotaCpus());c.put("compilerTaskLimit",f.compilerTaskLimit());c.put("supervisorUnit",f.supervisorUnit());
                 PinnedFile privilege=i.proofFiles().get(ProofRole.PRIVILEGE_SCOPE);verifyBound(privilege);
                 c.put("linuxPrivilegeScopeSha256",privilege.sha256());
+                if(i.facts().controlArchitecture()==Architecture.RISCV64){PinnedFile source=rv64FfiSource(i);if(source!=null){R8LinuxClock.requireRv64Binding();c.put("actualRv64FfiSource",source);}}
             }else if(i.facilities() instanceof MacFacilities m){
                 putPin(c,"java",i.supervisorJava());putPin(c,"jar",i.supervisorJar());putPin(c,"sandboxProfile",m.sandboxProfile());
                 putPin(c,"procInfoHeader",m.procInfoHeader());putPin(c,"resourceHeader",m.resourceHeader());
                 putPin(c,"spawnHeader",m.spawnHeader());putPin(c,"eventHeader",m.eventHeader());
+                c.put("actualDarwinSdkIdentityPin",i.proofFiles().get(ProofRole.SDK_IDENTITY));
                 c.put("guardControlRoot",m.guardControlRoot().toString());c.put("startupVaBytes",m.startupVaBytes());
                 c.put("osVersion",i.facts().osVersion());require(l.macIsolation()!=null,"Actual scoped Darwin isolation unavailable");
                 c.put("macHostIsolation",l.macIsolation());

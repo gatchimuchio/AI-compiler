@@ -20,7 +20,7 @@ final class R8InstalledGuardRuntime implements R8GuardAssembly.RuntimeIntegratio
     private boolean stopped;
     private R8LinuxModelActor modelActor;
     private Map<String,Object> modelReadback;
-    private R8LinuxInstalledNativeAuthority nativeAuthority;
+    private R8NativeManagedAuthority.AdmissionProducer nativeAdmission;
     private Map<String,Object> nativeReadback;
     private final R8LinuxLinkMeter linuxLinkMeter=new R8LinuxLinkMeter();
 
@@ -56,9 +56,14 @@ final class R8InstalledGuardRuntime implements R8GuardAssembly.RuntimeIntegratio
                                              java.util.function.Supplier<R8GuardSupervisor> supervisor)throws IOException{
         var fields=scope(actual).fields();
         if(fields.contains("native_steps")){
-            if(actual.host()!=R8Product.Host.LINUX)throw blocked("Actual protected native runtime producer unavailable on the selected host");
-            nativeAuthority=R8LinuxInstalledNativeAuthority.install(actual,host,stage,actors,supervisor);
-            nativeReadback=Map.copyOf(nativeAuthority.readback());
+            switch(actual.host()){
+                case LINUX->{
+                    var authority=R8LinuxInstalledNativeAuthority.install(actual,host,stage,actors,supervisor);
+                    nativeAdmission=R8NativeManagedAuthority.linux(supervisor,host,authority);nativeReadback=Map.copyOf(authority.readback());
+                }
+                case WINDOWS->throw blocked("Actual Windows isolation and managed native startup/terminal authority unavailable");
+                case MACOS->throw blocked("Actual Darwin pre-payload loader/startup and terminal authority unavailable");
+            }
         }
         if(fields.contains("model_logical_attempts")){
             if(actual.host()!=R8Product.Host.LINUX)throw blocked("Actual measured model egress controller unavailable on the selected host");
@@ -69,7 +74,7 @@ final class R8InstalledGuardRuntime implements R8GuardAssembly.RuntimeIntegratio
     @Override public R8NativeManagedAuthority.AdmissionProducer nativeManagedAdmission(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant actual,
             R8HostProviders.Bound host,R8PrivateStage stage,java.util.function.Supplier<R8GuardSupervisor> supervisor){
         if(actual!=grant)throw blocked("Actual installed native runtime authority differs");
-        return nativeAuthority==null?null:R8NativeManagedAuthority.linux(supervisor,host,nativeAuthority);
+        return nativeAdmission;
     }
     @Override public R8InstalledModelAuthority.MeasuredActor modelMeasuredActor(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant actual,
             R8HostProviders.Bound host,R8PrivateStage stage,java.util.function.Supplier<R8GuardSupervisor> supervisor){
@@ -149,7 +154,7 @@ final class R8InstalledGuardRuntime implements R8GuardAssembly.RuntimeIntegratio
                 if(nativeReadback==null)throw blocked("Actual installed protected native runtime controller unavailable");
                 Object cap=Json.object(nativeReadback.get("actual_control_limits")).get(field);
                 if(R8Budget.unsigned(cap)!=p.cap(field))throw blocked("Actual installed native controller limit differs");
-                yield Json.obj("controller","R8LinuxInstalledNativeAuthority/R8ProtectedNativeManagedPlan","actual_installation",nativeReadback,
+                yield Json.obj("controller","R8NativeManagedAuthority/R8ProtectedNativeManagedPlan","actual_installation",nativeReadback,
                         "actual_limit",Long.toString(p.cap(field)),"actual_scope","PRE_ADMISSION_INSTALLATION; exact lease, machine code and protected mapping proof required before native release");
             }
             case "parse_depth","record_count","max_identifiers","max_modules","max_functions","max_blocks","max_nodes","max_constants","max_types" -> {

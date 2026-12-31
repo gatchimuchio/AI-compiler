@@ -37,7 +37,7 @@ final class R8LinuxServiceEffects {
     }
     /** Actual serialized cursor and held file identity, observed before dispatch. */
     record SeekAdmission(HandleKey handle,String fileSlot,EffectKey effect,long cursor,long originBase,Ref evidence){}
-    private record Handle(HandleKey key,FileAllowance allowance,OpenMode mode,int fd,FileIdentity identity,String pathSha256){}
+    private record Handle(HandleKey key,FileAllowance allowance,OpenMode mode,int fd,FileIdentity identity,String pathSha256,String resourceId){}
     private static final class Identity {IdentityKey key;final FileIdentity actual;final FileAllowance allowance;final int fd;Identity(FileIdentity actual,FileAllowance allowance,int fd){this.actual=actual;this.allowance=allowance;this.fd=fd;}}
     private record ScopedFile(FileAllowance allowance,byte[] relative,String pathHash){ScopedFile{relative=relative.clone();}}
     private record Pending(Admission admission,EffectKey effect,Ref start){ }
@@ -68,7 +68,7 @@ final class R8LinuxServiceEffects {
                 fd=api.openAt2(rootFd.fd(),scoped.relative(),flags|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK,create?0600:0);created=create;
                 if(created){files.merge(scoped.allowance().slotId(),1L,Math::addExact);}identity=identity(fd);require(identity.regular()&&(!created||((identity.mode()&077)==0&&identity.links()==1))&&(before==null||before.sameFile(identity)),"Actual opened file identity or regular-file proof differs");
                 if(mode==OpenMode.TRUNCATE_EXISTING_W){api.truncate(fd);truncated=true;FileIdentity after=identity(fd);require(identity.sameFile(after)&&after.size()==0,"Actual native truncation readback differs");identity=after;}
-                require(identity.sameFile(metadata(rootFd.fd(),scoped.relative())),"Actual exact opened name differs from held object");HandleKey key=key(admitted);require(handles.putIfAbsent(key,new Handle(key,scoped.allowance(),mode,fd,identity,scoped.pathHash()))==null,"Actual owned handle repeated");published=true;
+                require(identity.sameFile(metadata(rootFd.fd(),scoped.relative())),"Actual exact opened name differs from held object");HandleKey key=key(admitted);require(handles.putIfAbsent(key,new Handle(key,scoped.allowance(),mode,fd,identity,scoped.pathHash(),effect.resourceId()))==null,"Actual owned handle repeated");published=true;
                 return Actual.completed(Json.obj("owned_handle",keyWire(key),"actual_file_identity",identity.wire(),"created",created,"truncated",truncated,"handle_issued",true,"file_slot",scoped.allowance().slotId()));
             }catch(NativeFailure failure){if(created||truncated)return new Actual(R8EffectRuntime.Kind.PARTIAL,failure.error,Json.obj("created",created,"truncated",truncated,"handle_issued",false,"actual_file_identity",identity==null?null:identity.wire()),null);throw failure;}
             finally{if(fd>=0&&!published)api.closeKnown(fd);}
@@ -110,11 +110,17 @@ final class R8LinuxServiceEffects {
         grant.requireEffect(effect.effectId(),effect.serviceId(),effectLease.plan.operationId(),effect.resourceId());
         Usage bound=effectLease.reservation.effects().get(effect),used=effects.getOrDefault(effect,new Usage(0,0));
         require(bound!=null&&used.uses()<bound.uses(),"Actual seek effect reservation exhausted or absent");
-        Handle actual=handle(key,false,false);FileIdentity identity=identity(actual.fd());
+        Handle actual=handle(key,false,false);require(Objects.equals(actual.resourceId(),effect.resourceId()),"Actual seek resource differs from the trusted handle issuance");FileIdentity identity=identity(actual.fd());
         require(identity.regular()&&actual.identity().sameFile(identity)&&identity.size()>=0,"Actual seek file identity or extent differs");
         long cursor=cursor(actual.fd(),identity),base=switch(origin){case BEGIN->0;case CURRENT->cursor;case END->identity.size();};
         Ref proof=supervisor.retainMetadata("linux-owned-stream-seek-admission",Json.obj("kind","ACTUAL_LINUX_OWNED_STREAM_SEEK_ADMISSION","identity",effectLease.plan.identity(),"lease_id",effectLease.id,"effect_id",effect.effectId(),"resource_id",effect.resourceId(),"owned_handle",keyWire(key),"actual_file_slot",actual.allowance().slotId(),"actual_file_identity",identity.wire(),"actual_cursor",Long.toString(cursor),"actual_origin",origin.name(),"actual_origin_base",Long.toString(base),"actual_dispatch_started",false));
         return new SeekAdmission(key,actual.allowance().slotId(),effect,cursor,base,proof);
+    }
+    synchronized EffectKey seekEffect(HandleKey key,String effectId){
+        Handle actual=handle(key,false,false);
+        EffectKey effect=new EffectKey(effectId,"io.stream.seek",actual.resourceId());
+        require(effectLease.reservation.effects().containsKey(effect),"Actual held stream has no exact seek effect reservation");
+        return effect;
     }
     synchronized Result seek(Ticket ticket,EffectKey effect,HandleKey handle,long offset,Origin origin,long deadline){
         Admission admitted=admit(ticket,effect,"io.stream.seek",0,deadline);Handle actual=handle(handle,false,false);
@@ -149,7 +155,7 @@ final class R8LinuxServiceEffects {
     }
     private Map<String,Object> ticketMaterial(Admission admitted){supervisor.verifyControllerNativeProof(admitted.actualTicketReservation());Map<String,Object> material=supervisor.readNativeAdmissionContent(admitted.actualTicketReservation());require("ACTUAL_NATIVE_SERVICE_TERMINAL_TICKET_RESERVATION".equals(material.get("kind"))&&effectLease.id.equals(material.get("lease_id"))&&admitted.key().wire().equals(material.get("key")),"Actual service ticket reservation scope differs");return material;}
     private void verifyFileResource(Admission admitted,ScopedFile file){Map<String,Object> material=ticketMaterial(admitted);require(file.allowance().slotId().equals(material.get("actual_file_slot"))&&file.pathHash().equals(material.get("actual_relative_path_sha256"))&&R8FileIdentity.identity(target.local().plan().approvedRoot()).equals(material.get("actual_file_root_identity")),"Actual typed rooted file operand differs from ticket reservation");}
-    private void verifyHandleResource(Admission admitted,Handle handle){Map<String,Object> material=ticketMaterial(admitted);require(handle.allowance().slotId().equals(material.get("actual_file_slot"))&&keyWire(handle.key()).equals(material.get("actual_owned_service_handle")),"Actual typed owned service handle differs from ticket reservation");}
+    private void verifyHandleResource(Admission admitted,Handle handle){Map<String,Object> material=ticketMaterial(admitted);require(handle.allowance().slotId().equals(material.get("actual_file_slot"))&&keyWire(handle.key()).equals(material.get("actual_owned_service_handle"))&&Objects.equals(handle.resourceId(),material.get("actual_effect_resource_id")),"Actual typed owned service handle differs from ticket reservation");}
     private Pending begin(Ticket ticket,Admission admitted,EffectKey effect,Map<String,Object> request){
         require(registry.claimDispatch(ticket)==admitted,"Actual service dispatch ticket occurrence changed");Ref started=supervisor.retainMetadata("linux-os-service-dispatch-intent",Json.obj("kind","ACTUAL_LINUX_OS_SERVICE_DISPATCH_INTENT","identity",effectLease.plan.identity(),"lease_id",effectLease.id,"key",admitted.key().wire(),"actual_provider_registration_ref",admitted.providerRegistration().wire(),"actual_ticket_reservation_ref",admitted.actualTicketReservation().wire(),"effect_id",effect.effectId(),"service_id",effect.serviceId(),"resource_id",effect.resourceId(),"actual_operand_scope",request));Usage used=effects.getOrDefault(effect,new Usage(0,0));effects.put(effect,new Usage(Math.addExact(used.uses(),1),used.bytes()));return new Pending(admitted,effect,started);
     }
@@ -200,6 +206,7 @@ final class R8LinuxServiceEffects {
     synchronized Map<EffectKey,Usage> cumulativeEffects(){return Map.copyOf(effects);}
     synchronized List<Ref> observations(){return List.copyOf(observations);}
     synchronized boolean unknown(){return unknown;}
+    synchronized boolean continuationSourceAvailable(){return !unknown&&!retired&&!handles.isEmpty()&&registry.hasRetainedEvents();}
     synchronized void retireAfterKnownQuiescence(Ref terminal){supervisor.verifyControllerNativeProof(terminal);var ledger=supervisor.nativeActorAuthority().ledger().snapshot();require(!ledger.nativeDelegated()&&!ledger.unresolved()&&ledger.actors().stream().noneMatch(row->row.actor().admission().intent().domain()==R8ActorLedger.Domain.NATIVE&&row.state()!=R8ActorLedger.State.RETIRED),"Actual service actor history has not retired");require(!retired,"Actual service custody retirement already attempted");retired=true;try{for(Handle actual:handles.values()){verifyHandleUnchecked(actual);api.closeKnown(actual.fd());}for(Identity actual:identities.values()){require(actual.actual.sameFile(identity(actual.fd)),"Actual held file identity retirement differs");api.closeKnown(actual.fd);}handles.clear();identities.clear();supervisor.retainMetadata("linux-native-service-custody-retirement",Json.obj("kind","ACTUAL_LINUX_NATIVE_SERVICE_CUSTODY_RETIREMENT","identity",effectLease.plan.identity(),"lease_id",effectLease.id,"actual_native_terminal_ref",terminal.wire(),"actual_all_owned_handles_closed",true,"service_observation_refs",observations.stream().map(Ref::wire).toList()));}catch(IOException|RuntimeException failure){unknown=true;throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual native service custody retirement unresolved");}}
     private void verifyHandleUnchecked(Handle handle){try{verifyHandle(handle);}catch(IOException failure){unknown=true;throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual native service handle retirement identity unresolved");}}
 

@@ -123,7 +123,7 @@ final class R8LinuxServiceTerminalPublisher {
         supervisor.verifyNativeAdmissionReference(source.typedIr());
         require(source.effect().serviceId().equals(site.source().service())&&lease.reservation.effects().containsKey(source.effect())&&source.handleDescriptor()==call.word("handle")&&source.token()==call.word("effect"),"Actual seek operands or effect lease differ");
         for(long id:new long[]{source.actor(),source.actorGeneration(),source.scope(),source.worker(),source.workerGeneration(),source.semanticSequence(),source.ordinal(),source.outcomeReservation(),source.outcomeSequence(),source.token(),source.domain(),source.handleDescriptor()})require(id>0,"Actual active service occurrence identity unavailable");
-        require(source.sequence()>=0&&source.predecessor()>=0&&source.scope()==backing(Role.CONTROL_FRAME).scope()&&source.actor()==backing(Role.CONTROL_FRAME).owner(),"Actual owner of ticket-controlled roles differs");
+        require(source.sequence()>=0&&source.predecessor()>=0&&source.scope()>0&&source.actor()==backing(Role.CONTROL_FRAME).owner(),"Actual owner of ticket-controlled roles differs");
         require((source.predecessorRef()==null)==(source.predecessor()==0),"Actual input token predecessor availability differs");
         if(source.predecessorRef()!=null)supervisor.verifyControllerNativeProof(source.predecessorRef());
         require(token(source.token(),source.sequence()).equals(source.canonicalToken()),"Actual canonical input token differs");

@@ -129,8 +129,9 @@ final class R8LinuxProtectedMapping {
         try{
             R8Policy.Grant grant=request.binding().grant();require(grant.host()==R8Product.Host.LINUX&&(request.action()==R8Policy.Action.EXECUTE||request.action()==R8Policy.Action.VERIFY),"Actual Linux native runtime authorization required");grant.require(request.action());grant.require(R8Policy.Action.WRITE_STAGING);
             grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,request.approvedRoot(),true);require(request.maximumCharge()<=grant.profile().cap("native_heap"),"Protected mapping exceeds selected native heap cap");
-            String architecture=System.getProperty("os.arch","").toLowerCase(Locale.ROOT);require(System.getProperty("os.name","").startsWith("Linux")&&Set.of("amd64","x86_64","aarch64","arm64").contains(architecture)&&Files.getFileStore(PROC).type().equals("proc"),"Qualified Linux LP64 native-access/procfs route unavailable");
-            require(grant.target()==(architecture.equals("amd64")||architecture.equals("x86_64")?R8Product.Target.T_LX:R8Product.Target.T_LA),"Actual Linux native target differs from mapping host architecture");
+            String architecture=System.getProperty("os.arch","").toLowerCase(Locale.ROOT);require(System.getProperty("os.name","").startsWith("Linux")&&Set.of("amd64","x86_64","aarch64","arm64","riscv64").contains(architecture)&&Files.getFileStore(PROC).type().equals("proc"),"Qualified Linux LP64 native-access/procfs route unavailable");
+            require(grant.target()==switch(architecture){case "amd64","x86_64"->R8Product.Target.T_LX;case "aarch64","arm64"->R8Product.Target.T_LA;case "riscv64"->R8Product.Target.T_LR;default->null;},"Actual Linux native target differs from mapping host architecture");
+            if(architecture.equals("riscv64"))R8LinuxClock.requireRv64Binding();
             api=new Native();host=host(request,api,architecture,check);authority.verifyHost(request,host);
             rounded=round(request.bytes(),host.pageBytes());require(rounded<=request.maximumCharge(),"Actual page-rounded mapping exceeds reservation ceiling");
         }catch(IOException|RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){var error=unavailable("Actual qualified Linux protected mapping preflight unavailable",false);error.addSuppressed(failure);throw error;}

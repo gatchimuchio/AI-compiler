@@ -26,6 +26,7 @@ final class R8LinuxServiceCallback {
         Successor{Objects.requireNonNull(evidence);canonicalToken=Map.copyOf(canonicalToken);}
     }
     interface SourceAuthority {
+        List<R8LinuxLinkMeter.CallbackRegion> writable();
         Source observe(Invocation actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
         long identity(R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
         Ref begin(Source actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
@@ -34,11 +35,12 @@ final class R8LinuxServiceCallback {
     }
     static final class Controller implements R8LinuxLinkMeter.CallbackHandler {
         private final R8LinuxServiceTerminalPublisher publisher;
+        private final SourceAuthority authority;
         Controller(R8LinuxStartupCoordinator.Target target,R8EffectBroker.Lease lease,R8NativeServiceEvidenceRegistry registry,R8LinuxServiceEffects backend,
                    R8LinuxServiceTerminalBootstrap.Installation installation,Bound bound,SourceAuthority authority,long deadline){
-            publisher=new R8LinuxServiceTerminalPublisher(target,lease,registry,backend,installation,bound,authority,deadline);
+            this.authority=Objects.requireNonNull(authority);publisher=new R8LinuxServiceTerminalPublisher(target,lease,registry,backend,installation,bound,authority,deadline);
         }
-        List<R8LinuxLinkMeter.CallbackRegion> writable(){return publisher.writable();}
+        List<R8LinuxLinkMeter.CallbackRegion> writable(){var ranges=new ArrayList<>(publisher.writable());ranges.addAll(authority.writable());return ranges.stream().distinct().toList();}
         @Override public R8LinuxLinkMeter.CallbackResult invoke(R8LinuxLinkMeter.CallbackEntry actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{return publisher.invoke(actual,memory);}
     }
     record Region(long address,long extent){

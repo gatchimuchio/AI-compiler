@@ -31,8 +31,9 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
     record Preallocation(Binding binding,LeaseIdentity lease,R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,
                          R8WindowsStartupAllocator allocator,LocalPlan plan,R8WindowsStartupAllocator.LocalPrepared receiptBacking,
                          R8WindowsMemoryBootstrapController.Preallocated memory,R8WindowsRuntimeTablesController.Preallocated runtime,
-                         R8WindowsServiceTerminalBootstrap.Preallocated serviceTerminals,R8WindowsArenaBootstrap.Prepared arena){
-        Preallocation{for(Object value:List.of(binding,lease,heap,supervisor,allocator,plan,receiptBacking,memory,runtime,serviceTerminals))Objects.requireNonNull(value);}
+                         R8WindowsServiceTerminalBootstrap.Preallocated serviceTerminals,R8WindowsArenaBootstrap.Prepared arena,
+                         R8NativeStartupSources.Retained startupSources,Map<String,R8LinuxStartupEndpoint.Ids> loaderIds){
+        Preallocation{for(Object value:List.of(binding,lease,heap,supervisor,allocator,plan,receiptBacking,memory,runtime,serviceTerminals,startupSources))Objects.requireNonNull(value);loaderIds=Map.copyOf(loaderIds);}
     }
     record Local(Preallocation preallocation,R8NativeMappedLedgerFactory.Initialized ledger){
         Local{Objects.requireNonNull(preallocation);Objects.requireNonNull(ledger);}
@@ -73,7 +74,9 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
         /** Bind the physically observed root conversion into the same actual native managed transaction source. */
         Ref attachRootAccounting(Local actual,RuntimeTransactions transactions,R8WindowsRootLedgerAccounting.Result rootAccounting,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         /** Actually install and observe the protected startup endpoint used by generated native code. */
-        Ref publishStartup(TargetMaterial actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
+        default Ref publishStartup(TargetMaterial actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+            return R8WindowsStartupEndpoint.publish(actual,null,check);
+        }
     }
 
     private final Binding binding;
@@ -168,7 +171,10 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
             var runtime=R8WindowsRuntimeTablesController.preallocate(allocator,heap,supervisor,plan.runtime(),check);
             var terminal=R8WindowsServiceTerminalBootstrap.preallocate(allocator,heap,supervisor,plan.serviceTerminals(),check);
             var arena=plan.arena()==null?null:R8WindowsArenaBootstrap.preallocate(allocator,heap,supervisor,plan.arena(),check);
-            Preallocation preallocation=new Preallocation(binding,lease,heap,supervisor,allocator,plan,receipt,memory,runtime,terminal,arena);
+            var startupSources=R8NativeStartupSources.read(binding,supervisor,check);
+            Map<String,R8LinuxStartupEndpoint.Ids> loaderIds=new LinkedHashMap<>();
+            for(var anchor:startupSources.loaderAnchors())require(loaderIds.putIfAbsent(anchor.key(),new R8LinuxStartupEndpoint.Ids(heap.allocateIdentity(),heap.allocateIdentity(),heap.allocateIdentity()))==null,"Actual Windows loader observation reservation repeated");
+            Preallocation preallocation=new Preallocation(binding,lease,heap,supervisor,allocator,plan,receipt,memory,runtime,terminal,arena,startupSources,loaderIds);
             Map<Allocation,Ref> roles=new LinkedHashMap<>();addRoles(roles,memory.roles());addRoles(roles,runtime.roles());addRoles(roles,terminal.roles());
             if(arena!=null)addRoles(roles,arena.roles());
             addRoles(roles,Objects.requireNonNull(provider.allocateOtherRoles(preallocation,check)));
@@ -311,6 +317,7 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
         require(workerRoot!=null,"Actual startup root observation missing");
         same(proof,"kind","ACTUAL_NATIVE_WINDOWS_STARTUP_ENDPOINT");same(proof,"identity",binding.plan().identity());same(proof,"lease_id",lease.leaseId());
         same(proof,"actual_root_gate_ref",root.evidence().wire());same(proof,"actual_root_birth_ref",scope.root().birth().observation().wire());
+        Ref loaderStop=Objects.requireNonNull(scope.gate().actualLoaderStop());supervisor.verifyControllerNativeProof(loaderStop);same(proof,"actual_loader_stop_ref",loaderStop.wire());
         same(proof,"actual_primary_thread_ref",scope.actualPrimaryThread().wire());same(proof,"actual_worker_root_ref",workerRoot.actualObservation().wire());
         same(proof,"actual_memory_publication_ref",actual.memory().publication().observed().wire());same(proof,"actual_runtime_publication_ref",actual.runtime().publication().observed().wire());
         same(proof,"actual_ledger_custody_ref",actual.ledgerCustody().custody().wire());same(proof,"actual_actor_meter_binding_ref",actual.ledgerCustody().meterBinding().wire());

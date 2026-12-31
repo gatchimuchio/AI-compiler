@@ -36,7 +36,7 @@ final class R8LinuxControlPlane implements R8GuardLauncher.ControlPlane {
     @Override public synchronized R8GuardLauncher.ControlReservation reserve(R8HostProviders.Selection selection,R8HostProviders.Installation installation,R8GuardLauncher.RunRequest run,R8GuardLauncher.Bounds bounds,long deadline){
         require(reservation==null&&selection.host()==R8Product.Host.LINUX&&Runtime.version().feature()==17&&System.nanoTime()<deadline,"Actual Linux control reservation unavailable");
         require(installation.facilities() instanceof R8HostProviders.LinuxFacilities,"Actual Linux facility unavailable");
-        require(installation.facts().controlArchitecture()!=R8HostProviders.Architecture.RISCV64,"Actual Linux LP64 FFM control binding unavailable");
+        if(installation.facts().controlArchitecture()==R8HostProviders.Architecture.RISCV64){require(R8HostProviders.rv64FfiSource(installation)!=null,"Actual standard RV64 NIO/systemd pre-exec custody mechanism unavailable");R8LinuxClock.requireRv64Binding();}
         R8HostProviders.LinuxFacilities l=(R8HostProviders.LinuxFacilities)installation.facilities();
         // Existing owner-pinned privilege scope must provide the independently preconfigured control cgroup and bounds.
         R8HostProviders.prepare(selection,installation,ledger);

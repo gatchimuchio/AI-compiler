@@ -96,6 +96,10 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
         Map<String,Object> armed=pending.evidence();require(mac.proof().equals(gate)&&gate.evidence().wire().equals(armed.get("actualNativeRootGate"))&&Boolean.TRUE.equals(armed.get("actualNativeImageSuspended"))&&Boolean.FALSE.equals(armed.get("payloadReleased")),"Actual pending Darwin gate differs from native managed root");
         darwinStartupAttempted=true;
         try{
+            prepared.supervisor().verifyControllerNativeProof(gate.evidence());
+            Map<String,Object> gateProof=prepared.supervisor().readNativeAdmissionContent(gate.evidence()),
+                    guardObservation=Json.object(gateProof.get("actual_guard_observation"));
+            require(Objects.equals(guardObservation.get("actual_initial_dyld_state"),mac.observeDyld(root)),"Actual Darwin loader state changed since protected exec suspension");
             R8MacProtectedMapping mapping=((R8NativeMappedLedgerFactory.DarwinView)prepared.mapping().localView()).actual();
             var target=mapping.mapTarget(mac,root,launchCheck);
             var accounting=R8MacRootLedgerAccounting.consume(binding,prepared.heap(),prepared.supervisor(),prepared.ledger(),mapping,local,mac,root,launchCheck);
