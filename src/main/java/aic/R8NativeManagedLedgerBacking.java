@@ -16,6 +16,7 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
     }
     interface LinuxBootstrap extends Bootstrap {
         R8LinuxStartupBank inputBank();
+        List<R8LinuxProtectedMapping.ManagerTransfer> runtimeTransfers(int firstDescriptor,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         Ref completeTarget(Prepared prepared,LeaseIdentity lease,R8NativeLocalLedgerReservation.Result reservation,R8LinuxProtectedMapping.TargetView commonLedger,R8LinuxRootLedgerAccounting.Result rootAccounting,R8LinuxGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         LinuxTerminal terminal(Prepared prepared,LeaseIdentity lease,R8NativeLocalLedgerReservation.Result reservation,Map<String,Object> actualKernelExit,Map<String,Long> actualStreamAndFileCounters,Map<String,Long> actualFileEntries)throws R8ExecutionGuard.GuardFailure;
     }
@@ -44,7 +45,7 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
     boolean supportsLinuxStartup(){return bootstrap instanceof LinuxBootstrap;}
     synchronized List<R8LinuxProtectedMapping.ManagerTransfer> beginLinuxManagerTransfer(LeaseIdentity actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         own(actual);require(!uncertain&&!settlementAttempted&&!linuxStartupAttempted&&supportsLinuxStartup()&&prepared.mapping().localView() instanceof R8NativeMappedLedgerFactory.LinuxView,"Actual reserved Linux common ledger unavailable");
-        try{var common=((R8NativeMappedLedgerFactory.LinuxView)prepared.mapping().localView()).actual().beginManagerTransfer(prepared.heap(),prepared.supervisor(),check);R8LinuxStartupBank bank=((LinuxBootstrap)bootstrap).inputBank();return bank==null?List.of(common):List.of(common,bank.beginTransfer(check));}catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){uncertain=true;throw failure;}
+        try{var common=((R8NativeMappedLedgerFactory.LinuxView)prepared.mapping().localView()).actual().beginManagerTransfer(prepared.heap(),prepared.supervisor(),check);var linux=(LinuxBootstrap)bootstrap;R8LinuxStartupBank bank=linux.inputBank();var transfers=new ArrayList<R8LinuxProtectedMapping.ManagerTransfer>();transfers.add(common);if(bank!=null)transfers.add(bank.beginTransfer(check));transfers.addAll(linux.runtimeTransfers(3+transfers.size(),check));R8LinuxProtectedMapping.verifyTransferPopulation(transfers);return List.copyOf(transfers);}catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){uncertain=true;throw failure;}
     }
     synchronized Ref prepareLinuxTarget(LeaseIdentity actual,R8ProtectedActorAuthority authority,R8ExecutionGuard.Pending pending,R8SymbolJson.Checkpoint launchCheck)throws R8ExecutionGuard.GuardFailure{
         own(actual);require(!uncertain&&!settlementAttempted&&!linuxStartupAttempted&&supportsLinuxStartup()&&binding.grant().host()==R8Product.Host.LINUX&&prepared.supervisor().nativeActorAuthority()==authority&&prepared.mapping().localView() instanceof R8NativeMappedLedgerFactory.LinuxView,"Actual protected Linux startup source or common ledger unavailable");

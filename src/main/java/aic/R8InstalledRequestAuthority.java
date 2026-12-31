@@ -227,12 +227,17 @@ final class R8InstalledRequestAuthority implements R8RequestIntake.SourceAuthori
                 .orElseThrow(()->new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual adopted/approved profile unavailable: "+identity.get("id")));
     }
     R8RequestScope.AuthorizationAttempt authorizeRunning(Operation operation,R8RequestScope.Input input,ContentRef admission,ContentRef resource){
+        return R8RequestScope.authorizeRunning(store,journal,operation,boundInput(input),grant,approvalResolver(),admission,resource);
+    }
+    R8RequestScope.Matched match(R8RequestScope.Input input){
+        return R8RequestScope.match(store,boundInput(input),grant,approvalResolver());
+    }
+    private R8RequestScope.Input boundInput(R8RequestScope.Input input){
         var projection=new R8RequestScope.SourceProjection(){
             @Override public ContentRef original(ContentRef actual){return R8InstalledRequestAuthority.this.original(actual);}
             @Override public Map<String,Object> original(Map<String,Object> actual){return map(rewrite(actual,true));}
         };
-        var bound=new R8RequestScope.Input(input.phase(),input.raw(),input.acquisition(),input.context(),input.request(),input.plan(),input.authorization(),owner,input.guard(),input.profiles(),input.model(),input.operationId(),input.directEdit(),projection);
-        return R8RequestScope.authorizeRunning(store,journal,operation,bound,grant,approvalResolver(),admission,resource);
+        return new R8RequestScope.Input(input.phase(),input.raw(),input.acquisition(),input.context(),input.request(),input.plan(),input.authorization(),owner,input.guard(),input.profiles(),input.model(),input.operationId(),input.directEdit(),projection);
     }
 
     @Override public R8RequestIntake.Confirmation observe(RunIdentity identity,R8RequestIntake.Acquired acquired,ContentRef candidateRef,Map<String,Object> candidate){

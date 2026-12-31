@@ -130,6 +130,16 @@ final class R8EditCandidateCoordinator {
     Result process(Baseline base,Operation extract,R8ModelExtraction.Result extracted,R8SemanticDemand.Published demand,R8ScopedMeaning.Published meaning,
                    ContentRef preparedPrompt,R8Budget budget,R8SemanticValidation.DomainVerifier domains,Ledger ledgers,List<ContentRef> actualProfiles,
                    List<Dependency> originalDependencies,ContentRef parentRevision,ContentRef repairCause,String prefix){
+        return processConstructed(base,extract,extracted,demand,meaning,preparedPrompt,budget,
+                (parse,structural,start,label)->validator.validate(parse,structural,base.scope.grant(),base.scope.profiles().target(),start,budget,domains,label),
+                ledgers,actualProfiles,originalDependencies,parentRevision,repairCause,prefix);
+    }
+    @FunctionalInterface interface CandidateValidation {
+        R8SemanticValidation.Result actual(Operation parse,R8FormatCodec.Structural structural,ContentRef resource,String prefix);
+    }
+    Result processConstructed(Baseline base,Operation extract,R8ModelExtraction.Result extracted,R8SemanticDemand.Published demand,R8ScopedMeaning.Published meaning,
+                   ContentRef preparedPrompt,R8Budget budget,CandidateValidation domains,Ledger ledgers,List<ContentRef> actualProfiles,
+                   List<Dependency> originalDependencies,ContentRef parentRevision,ContentRef repairCause,String prefix){
         Objects.requireNonNull(base);Objects.requireNonNull(extracted);Objects.requireNonNull(demand);Objects.requireNonNull(meaning);Objects.requireNonNull(budget);Objects.requireNonNull(domains);Objects.requireNonNull(ledgers);
         if(base.store!=store||extract.stage()!=R8Product.Stage.EXTRACT||!extracted.accepted())throw invalid("Actual accepted extraction and immutable editing baseline required");base.scope.requireCurrent(store);R8SemanticDemand.Attempt attempt=demand.demand().attempt();String id=attempt.attemptId();
         if(!id.equals(extract.attemptId())||!attempt.run().equals(store.identity())||!attempt.operationId().equals(base.scope.operationId())||!base.scope.recordRef().equals(demand.demand().scope())||!demand.rootProof().equals(meaning.rootProof())||(attempt.phase()!=R8SemanticDemand.Phase.EDIT&&attempt.phase()!=R8SemanticDemand.Phase.REPAIR))throw invalid("Actual editing model demand differs from original scope");
@@ -151,7 +161,7 @@ final class R8EditCandidateCoordinator {
         }else if(extracted.representation()!=R8ModelExtraction.Representation.SYMBOL)throw invalid("An edit requires a private Patch or permitted full Symbol");
         ContentRef parseStart=ledger(ledgers,prefix+"-parse-admission");Operation parse=start(R8Product.Stage.PARSE_VALIDATE,id,prefix+"-parse",inputs,prerequisites(journal,extract,originalDependencies),parseStart);
         R8FormatCodec.Selection modelSelection=codec.resolve(base.selection.formatRef,base.selection.semanticRef,R8FormatCodec.InputRole.MODEL_EXTRACTION);
-        R8FormatCodec.Structural structural=codec.decode(parse,raw,modelSelection,prefix+"-decode");R8SemanticValidation.Result validation=validator.validate(parse,structural,base.scope.grant(),base.scope.profiles().target(),parseStart,budget,domains,prefix+"-validate");
+        R8FormatCodec.Structural structural=codec.decode(parse,raw,modelSelection,prefix+"-decode");R8SemanticValidation.Result validation=domains.actual(parse,structural,parseStart,prefix+"-validate");
         R8ScopeContainment.Result containment=null;Status status=validation.status();List<Diagnostic> diagnostics=validation.diagnostics();
         if(status==Status.PASS){
             try{containment=R8ScopeContainment.check(store,journal,parse,base.scope,structural,validation.accepted(),preparedPrompt,demand,meaning,profiles,prefix+"-scope");}

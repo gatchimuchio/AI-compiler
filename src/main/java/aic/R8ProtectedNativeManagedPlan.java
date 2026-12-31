@@ -36,6 +36,16 @@ final class R8ProtectedNativeManagedPlan implements R8EffectBroker.ManagedPlan {
             require(stepAllowance>=0,"Invalid protected step allowance");
         }
     }
+    /** Controller-verified final native receipt, available only after accepted settlement. */
+    record TerminalProof(String leaseId,Ref settlement,Ref snapshot,Ref stepEvidence,long admittedSteps,
+                         long remainingSteps,boolean gateClosed,int gateReason,String denialWinner,boolean liveLeaseResourcesRemain){
+        TerminalProof{Objects.requireNonNull(settlement);Objects.requireNonNull(snapshot);Objects.requireNonNull(stepEvidence);text(leaseId);Objects.requireNonNull(denialWinner);}
+        boolean resourceDenial(){return gateClosed&&Set.of(R8ManagedMeter.GateReason.STEP_LIMIT.code,R8ManagedMeter.GateReason.CPU_LIMIT.code,
+                R8ManagedMeter.GateReason.RSS_LIMIT.code,R8ManagedMeter.GateReason.HEAP_LIMIT.code,R8ManagedMeter.GateReason.THREAD_LIMIT.code).contains(gateReason);}
+        Map<String,Object> wire(){return Json.obj("lease_id",leaseId,"settlement_ref",settlement.wire(),"actual_snapshot_ref",snapshot.wire(),"step_evidence_ref",stepEvidence.wire(),
+                "admitted_steps",Long.toString(admittedSteps),"remaining_steps",Long.toString(remainingSteps),"gate_closed",gateClosed,
+                "gate_reason",Integer.toString(gateReason),"denial_winner",denialWinner,"live_lease_resources_remain",liveLeaseResourcesRemain);}
+    }
     record LeaseIdentity(String runId,String sessionId,String operationId,String actorId,String leaseId,String guardIdentity,
                          Ref action,Ref binding,Ref authorization,Ref resourceProfile){
         LeaseIdentity{for(String value:List.of(runId,sessionId,operationId,actorId,leaseId,guardIdentity))text(value);Objects.requireNonNull(action);Objects.requireNonNull(binding);Objects.requireNonNull(authorization);Objects.requireNonNull(resourceProfile);}
@@ -87,6 +97,7 @@ final class R8ProtectedNativeManagedPlan implements R8EffectBroker.ManagedPlan {
     private final Map<String,Long> cumulativeBounds;
     private final Set<CounterKey> expectedCounterPopulation;
     private final AtomicBoolean attempted=new AtomicBoolean();
+    private volatile TerminalProof terminalProof;
 
     R8ProtectedNativeManagedPlan(Binding binding,NativeBacking backing,ProtectedReader reader){
         this.binding=Objects.requireNonNull(binding);this.backing=Objects.requireNonNull(backing);this.reader=Objects.requireNonNull(reader);
@@ -108,6 +119,11 @@ final class R8ProtectedNativeManagedPlan implements R8EffectBroker.ManagedPlan {
     @Override public ManagedMode mode(){return ManagedMode.PROTECTED_NATIVE;}
     @Override public Set<String> cumulativeFields(){return cumulativeBounds.keySet();}
     @Override public Map<String,Long> bounds(){return cumulativeBounds;}
+    Binding actualGuardBinding(){return binding;}
+    TerminalProof terminalProof(Lease actual){
+        require(actual.plan.equals(binding.plan())&&actual.reservation.managed()==this,"Actual terminal proof lease differs");
+        TerminalProof proof=terminalProof;require(proof!=null&&actual.id.equals(proof.leaseId()),"Actual protected native settlement proof unavailable");return proof;
+    }
 
     boolean supportsWindowsStartup(){return binding.grant().host()==R8Product.Host.WINDOWS&&backing instanceof R8NativeManagedLedgerBacking actual&&actual.supportsWindowsStartup();}
     boolean supportsDarwinStartup(){return binding.grant().host()==R8Product.Host.MACOS&&backing instanceof R8NativeManagedLedgerBacking actual&&actual.supportsDarwinStartup();}
@@ -161,7 +177,7 @@ final class R8ProtectedNativeManagedPlan implements R8EffectBroker.ManagedPlan {
             R8NativeBootstrapHeap.RootAccountingResult root=actualBacking.observedRootAccounting(lease);if(root==null)return;
             require(previous.transition()==Transition.RESERVE&&root.bootstrapPrimaryThreadConsumed()==1,"Actual root accounting must follow its original reservation");
             Map<String,Object> proof=metadata(root.completion());
-            String rootKind=switch(binding.grant().host()){case WINDOWS->"ACTUAL_NATIVE_WINDOWS_ROOT_LEDGER_ACCOUNTING_COMPLETE";case MACOS->"ACTUAL_NATIVE_DARWIN_ROOT_LEDGER_ACCOUNTING_COMPLETE";default->throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual native root accounting provider differs");};
+            String rootKind=switch(binding.grant().host()){case WINDOWS->"ACTUAL_NATIVE_WINDOWS_ROOT_LEDGER_ACCOUNTING_COMPLETE";case MACOS->"ACTUAL_NATIVE_DARWIN_ROOT_LEDGER_ACCOUNTING_COMPLETE";case LINUX->"ACTUAL_NATIVE_LINUX_ROOT_LEDGER_ACCOUNTING_COMPLETE";};
             require(rootKind.equals(proof.get("kind"))&&binding.plan().identity().equals(proof.get("identity"))&&lease.leaseId().equals(proof.get("lease_id"))
                     &&previous.evidence().wire().equals(proof.get("actual_reservation_receipt_ref"))&&root.before().snapshotRef().wire().equals(proof.get("before_snapshot_ref"))&&root.after().snapshotRef().wire().equals(proof.get("after_snapshot_ref"))
                     &&root.beforeFullSha256().equals(proof.get("before_full_backing_sha256"))&&root.afterFullSha256().equals(proof.get("actual_full_backing_sha256"))&&Boolean.TRUE.equals(proof.get("all_other_ledger_bytes_verified_preserved")),"Actual root accounting proof belongs to another reservation");
@@ -204,7 +220,11 @@ final class R8ProtectedNativeManagedPlan implements R8EffectBroker.ManagedPlan {
                 verifyReceipt(lease,terminal,Transition.SETTLE,previous,settlementId,previous.nativeReservation());
                 Snapshot before=snapshot(lease,terminal.beforeSnapshot()),after=snapshot(lease,terminal.afterSnapshot());
                 verifyContinuation(latest,before);verifyRelease(terminal,before,after,previous,effectiveCounters);verifyFiles(files,terminal);
-                previous=terminal;latest=after;effectiveCounters=terminal.counters();settled=true;backing.acceptVerifiedSettlement(lease,binding,terminal);
+                backing.acceptVerifiedSettlement(lease,binding,terminal);
+                boolean live=terminal.counters().values().stream().anyMatch(amount->amount.live()!=0)||terminal.frames().values().stream().anyMatch(amount->amount.live()!=0);
+                previous=terminal;latest=after;effectiveCounters=terminal.counters();settled=true;
+                terminalProof=new TerminalProof(lease.leaseId(),terminal.evidence(),terminal.afterSnapshot(),terminal.actualStepEvidence(),terminal.admittedSteps(),
+                        after.remaining(),after.gate().closed(),after.gate().reason(),after.winner().toString(),live);
             }catch(RuntimeException failure){uncertain=true;throw failure;}
         }
 

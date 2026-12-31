@@ -33,6 +33,10 @@ public final class R8GuardAssembly {
         RequiredControlScope requiredScope(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant);
         R8GuardEvidence.ActualControl control(R8ControlInventory.Definition definition,R8ExecutionGuard.Spec spec,R8Policy.Grant grant,R8GuardEvidence.Retainer retain);
         R8EffectBroker.Provider effectProvider(R8Policy.Grant grant,R8Budget budget);
+        default void installAuthorities(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant,R8HostProviders.Bound host,
+                                        R8PrivateStage stage,R8Budget budget,R8LocalApprovalLedger ledger,byte[] authorization,
+                                        java.util.function.Supplier<R8GuardSupervisor> supervisor)throws IOException{ }
+        default void closeRuntime(){ }
         /** Installed measured model actor, with real egress control and a protected credential source. */
         default R8InstalledModelAuthority.MeasuredActor modelMeasuredActor(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant grant,R8HostProviders.Bound host,R8PrivateStage stage,java.util.function.Supplier<R8GuardSupervisor> supervisor){return null;}
         /** Host installation supplies the actual protected native runtime admission producer when present. */
@@ -65,7 +69,8 @@ public final class R8GuardAssembly {
         }
         @Override public void serve(R8GuardLauncher.VerifiedBootstrap verified,R8GuardChannel.Transport transport)throws IOException{
             require(ledger!=null&&actualPeer!=null,"Independent inherited controller admission absent");
-            assemble(verified,transport,actualPeer,ledger,new R8InstalledGuardRuntime());
+            R8InstalledGuardRuntime runtime=new R8InstalledGuardRuntime();
+            try{assemble(verified,transport,actualPeer,ledger,runtime);}finally{runtime.closeRuntime();}
         }
     }
     private static Map<String,Object> verifyPeerAndDomain(R8GuardLauncher.BootstrapClaim claim,R8GuardLauncher.ChildPeer child,R8LocalApprovalLedger ledger){
@@ -290,6 +295,7 @@ public final class R8GuardAssembly {
         same(childLimit,(long)activeActors.childLimit(),"Actual actor ledger child cap differs");
         require(!activeActors.knownLimitViolation(),"Observed whole-run actor cap violation");
         runtime.attachActorAuthority(authority);
+        runtime.installAuthorities(verified,grant,host,stage,budget,ledger,auth,()->holder[0]);
         RequiredControlScope required=runtime.requiredScope(verified,grant);inventory.requireScope(required.fields(),required.stages());
         R8GuardChannel.Ref actualJava=storePin(stage,pre,budget,request.workerLaunch().executable(),"actual-worker-java");
         R8GuardChannel.Ref actualJar=storePin(stage,pre,budget,boot.installation().supervisorJar(),"supervisor-jar");

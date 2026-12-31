@@ -237,7 +237,7 @@ final class R8ModelTransport {
             if(!valid){Arrays.fill(copy,'\0');throw invalid("E_MODEL_CONFIG","Approved model credential encoding is invalid");}
             return new Credential(copy);
         }
-        private String header(){return "Bearer "+new String(value);}
+        String header(){return "Bearer "+new String(value);}
         @Override public void close(){Arrays.fill(value,'\0');}
     }
 
@@ -277,7 +277,7 @@ final class R8ModelTransport {
         long remaining=deadline-System.nanoTime();if(remaining<=0)throw invalid("E_DEADLINE","Actual model dispatch deadline reached");
         return Math.max(1,TimeUnit.NANOSECONDS.toMillis(remaining));
     }
-    private static String safeRequestId(String actual,Credential credential){
+    static String safeRequestId(String actual,Credential credential){
         if(actual==null||actual.isBlank()||actual.length()>256||!actual.chars().allMatch(c->c>=32&&c<=126)||containsSecret(actual,credential,false))return null;
         return actual;
     }
@@ -301,7 +301,7 @@ final class R8ModelTransport {
             require(!containsSecret(bytes,credential,false),"E_PERMISSION","Prepared model payload contains approved credential material");
         }
     }
-    private static boolean containsSecret(byte[] bytes,Credential credential,boolean partial){return containsSecret(new String(bytes,StandardCharsets.UTF_8),credential,partial);}
+    static boolean containsSecret(byte[] bytes,Credential credential,boolean partial){return containsSecret(new String(bytes,StandardCharsets.UTF_8),credential,partial);}
 
     private static final class SinglePost implements HttpRequest.BodyPublisher {
         private final HttpRequest.BodyPublisher delegate;private final NetworkSession network;private final AtomicBoolean subscribed=new AtomicBoolean();

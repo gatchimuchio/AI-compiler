@@ -59,10 +59,13 @@ final class R8LinuxProtectedMapping {
     /** Retain exact possibly live handle/address when the actual preparation or retirement result is unresolved. */
     record Custody(int descriptor,BigInteger address,long mappedBytes,boolean viewObserved,boolean localViewReleased,boolean localHandleClosed){ }
     record ManagerTransfer(Path source,String device,String inode,long bytes,long address,Ref admission,int descriptor,String role){
-        ManagerTransfer{Objects.requireNonNull(source);Objects.requireNonNull(admission);require(bytes>0&&address>0&&(descriptor==3&&"COMMON_LEDGER".equals(role)||descriptor==4&&"STARTUP_INPUT_BANK".equals(role)),"Actual protected manager transfer extent unavailable");}
-        String name(){return descriptor==3?"aic-protected-ledger":"aic-protected-input-bank";}
+        ManagerTransfer{Objects.requireNonNull(source);Objects.requireNonNull(admission);require(bytes>0&&address>0&&descriptor>=3&&role!=null&&!role.isBlank()&&(descriptor==3)=="COMMON_LEDGER".equals(role)&&(!"STARTUP_INPUT_BANK".equals(role)||descriptor==4),"Actual protected manager transfer extent unavailable");}
+        String name(){return transferName(descriptor,role);}
         Map<String,Object> wire(){return Json.obj("device",device,"inode",inode,"bytes",Long.toString(bytes),"descriptor",Integer.toString(descriptor),"name",name());}
     }
+    static String transferName(int descriptor,String role){return "COMMON_LEDGER".equals(role)?"aic-protected-ledger":"STARTUP_INPUT_BANK".equals(role)?"aic-protected-input-bank":"aic-protected-runtime-"+descriptor;}
+    static boolean validTransferName(int descriptor,String name){return descriptor==3?"aic-protected-ledger".equals(name):descriptor>=4&&(name.equals("aic-protected-runtime-"+descriptor)||descriptor==4&&name.equals("aic-protected-input-bank"));}
+    static void verifyTransferPopulation(List<ManagerTransfer> transfers){require(!transfers.isEmpty()&&transfers.size()<=Integer.MAX_VALUE-3,"Actual manager backing population unavailable");Set<String> identities=new HashSet<>();for(int i=0;i<transfers.size();i++){ManagerTransfer t=transfers.get(i);require(t.descriptor()==i+3&&validTransferName(t.descriptor(),t.name())&&identities.add(t.device()+":"+t.inode()),"Actual manager backing descriptor order or identity differs");}}
     record TargetView(Ref admission,Ref observed,R8ProtectedActorAuthority.NativeGate gate,String sha256){TargetView{Objects.requireNonNull(admission);Objects.requireNonNull(observed);Objects.requireNonNull(gate);require(sha256.matches("[0-9a-f]{64}"),"Actual Linux target backing digest unavailable");}}
     /** These calls belong to the installed protected controller and actual common resource ledger.
      * They must authenticate immutable scope, establish exclusive bootstrap, and meter actual backing and overhead. */
@@ -191,13 +194,20 @@ final class R8LinuxProtectedMapping {
     /** A separate input-bank allocation is reserved before common ledger initialization;
      * it remains fresh until the actual target is gated. */
     synchronized ManagerTransfer beginInputBankTransfer(R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        return beginFreshManagerTransfer(heap,supervisor,4,"STARTUP_INPUT_BANK",check);
+    }
+    synchronized ManagerTransfer beginRuntimeTransfer(R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,int descriptor,String role,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        require(descriptor>=4&&!Set.of("COMMON_LEDGER","STARTUP_INPUT_BANK").contains(role),"Actual runtime backing transfer role differs");
+        return beginFreshManagerTransfer(heap,supervisor,descriptor,role,check);
+    }
+    private ManagerTransfer beginFreshManagerTransfer(R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,int descriptor,String assignedRole,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         require(state==State.ALLOCATED&&transfer==null&&request.binding().equals(heap.binding()),"Actual Linux input-bank allocation is not fresh");
         try{
             observe(check);var held=heap.reservationFor(allocation);Ref role=heap.bootstrapRoleAssignment(held);heap.verifyFreshBootstrapRole(held,role);
-            require("STARTUP_INPUT_BANK".equals(supervisor.readNativeAdmissionContent(role).get("role")),"Actual Linux startup input-bank role differs");
+            require(assignedRole.equals(supervisor.readNativeAdmissionContent(role).get("role")),"Actual Linux fresh bootstrap role differs");
             Path source=Path.of("/proc",Long.toString(actual.host().pid()),"fd",Integer.toString(actual.descriptor()));require(Files.isSameFile(source,fdPath(actual.descriptor())),"Actual manager startup input-bank source differs");
-            Ref proof=supervisor.retainMetadata("linux-native-bank-manager-transfer",Json.obj("kind","ACTUAL_NATIVE_BOOTSTRAP_MAPPING_ADMISSION","identity",heap.binding().plan().identity(),"lease_id",heap.lease().leaseId(),"allocation_ref",allocation.receipt().wire(),"actual_role_assignment_ref",role.wire(),"manager_open_file_path",source.toString(),"manager_fd_name","aic-protected-input-bank","target_descriptor","4","actual_device",actual.device(),"actual_inode",actual.inode(),"actual_extent",Long.toString(actual.mappedBytes()),"actual_payload_unstarted",true));
-            heap.beginDelegation(held,proof);transfer=new ManagerTransfer(source,actual.device(),actual.inode(),actual.mappedBytes(),actual.address().longValueExact(),proof,4,"STARTUP_INPUT_BANK");return transfer;
+            Ref proof=supervisor.retainMetadata("linux-native-fresh-manager-transfer",Json.obj("kind","ACTUAL_NATIVE_BOOTSTRAP_MAPPING_ADMISSION","identity",heap.binding().plan().identity(),"lease_id",heap.lease().leaseId(),"allocation_ref",allocation.receipt().wire(),"actual_role_assignment_ref",role.wire(),"manager_open_file_path",source.toString(),"manager_fd_name",transferName(descriptor,assignedRole),"target_descriptor",Integer.toString(descriptor),"actual_device",actual.device(),"actual_inode",actual.inode(),"actual_extent",Long.toString(actual.mappedBytes()),"actual_payload_unstarted",true));
+            heap.beginDelegation(held,proof);transfer=new ManagerTransfer(source,actual.device(),actual.inode(),actual.mappedBytes(),actual.address().longValueExact(),proof,descriptor,assignedRole);return transfer;
         }catch(IOException|RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
     }
     synchronized Ref publishInputBank(R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,R8LinuxGuard.NativeRootGate gate,R8NativeRuntimeTablesBootstrap.WorkerRoot root,
@@ -239,6 +249,35 @@ final class R8LinuxProtectedMapping {
             String digest=verifyTargetBytes(gate,check);Ref proof=supervisor.retainMetadata("linux-native-ledger-target-view",Json.obj("kind","ACTUAL_NATIVE_BOOTSTRAP_LINUX_TARGET_VIEW","identity",heap.binding().plan().identity(),"lease_id",heap.lease().leaseId(),"allocation_ref",allocation.receipt().wire(),"mapping_admission_ref",transfer.admission().wire(),"actual_gate_ref",gate.proof().evidence().wire(),"actual_root_birth_ref",gate.proof().root().birth().observation().wire(),"actual_role_assignment_ref",heap.bootstrapRoleAssignment(held).wire(),"source_content","LOCALLY_INITIALIZED","actual_ledger_reservation_completion_ref",heap.localLedgerTransactionCompletion(held).wire(),"target_mapping_identity",allocation.mappingIdentity(),"target_region_address",allocation.base().toString(),"target_region_bytes",Long.toString(allocation.mappedBytes()),"target_current_protection","LINUX_MAP_SHARED_RW_NX","local_and_target_sha256",digest,"actual_syscall_and_vma",actualMap,"actual_exact_same_va",true,"actual_complete_target_byte_readback",true,"actual_native_payload_unstarted",true));
             heap.observeLinuxTargetView(held,transfer.admission(),gate.proof(),proof);target=new TargetView(transfer.admission(),proof,gate.proof(),digest);return target;
         }catch(IOException|RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
+    }
+
+    /** Map a physically precharged, fresh runtime extent in the actual held target. */
+    synchronized TargetView mapFreshRuntime(R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,R8LinuxGuard.NativeRootGate gate,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        require(state==State.ALLOCATED&&transfer!=null&&!Set.of("COMMON_LEDGER","STARTUP_INPUT_BANK").contains(transfer.role())&&target==null&&request.binding().equals(heap.binding()),"Actual runtime mapping is not fresh");
+        try{
+            observe(check);var held=heap.reservationFor(allocation);heap.verifyBootstrapDelegation(held,transfer.admission());supervisor.nativeActorAuthority().verifyNativeGate(heap.lease().operationId(),gate.proof());
+            Path descriptor=Path.of("/proc",Long.toString(gate.pid()),"fd",Integer.toString(transfer.descriptor()));verifyTransferredDescriptor(descriptor,transfer.device(),transfer.inode(),transfer.bytes());Map<String,Object> actualMap=gate.mapLedger(transfer);
+            verifyView(parseMaps(gate.mappings(),check),key(fdPath(actual.descriptor())),actual.address(),actual.mappedBytes());require(Files.notExists(descriptor),"Actual runtime backing descriptor retained");
+            String digest=verifyTargetBytes(gate,check);java.security.MessageDigest zero=java.security.MessageDigest.getInstance("SHA-256");byte[] zeros=new byte[65536];for(long left=allocation.mappedBytes();left>0;){int n=(int)Math.min(left,zeros.length);zero.update(zeros,0,n);left-=n;}
+            require(digest.equals(HexFormat.of().formatHex(zero.digest())),"Actual fresh runtime backing was not zero");
+            Ref proof=supervisor.retainMetadata("linux-native-fresh-runtime-target-view",runtimeViewWire(heap,gate,"ACTUAL_NATIVE_BOOTSTRAP_LINUX_FRESH_TARGET_VIEW",digest,Json.obj("actual_syscall_and_vma",actualMap,"source_content","FRESH_ZERO","actual_complete_target_zero_readback",true)));
+            heap.observeLinuxFreshRuntime(held,transfer.admission(),gate.proof(),proof);target=new TargetView(transfer.admission(),proof,gate.proof(),digest);return target;
+        }catch(IOException|java.security.NoSuchAlgorithmException|RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
+    }
+    private Map<String,Object> runtimeViewWire(R8NativeBootstrapHeap heap,R8LinuxGuard.NativeRootGate gate,String kind,String digest,Map<String,Object> details){
+        Map<String,Object> proof=new LinkedHashMap<>(Json.obj("kind",kind,"identity",heap.binding().plan().identity(),"lease_id",heap.lease().leaseId(),"allocation_ref",allocation.receipt().wire(),"mapping_admission_ref",transfer.admission().wire(),"actual_gate_ref",gate.proof().evidence().wire(),"actual_root_birth_ref",gate.proof().root().birth().observation().wire(),"actual_role_assignment_ref",heap.bootstrapRoleAssignment(heap.reservationFor(allocation)).wire(),"target_mapping_identity",allocation.mappingIdentity(),"target_region_address",allocation.base().toString(),"target_region_bytes",Long.toString(allocation.mappedBytes()),"target_current_protection","LINUX_MAP_SHARED_RW_NX","local_and_target_sha256",digest,"actual_exact_same_va",true,"actual_complete_target_byte_readback",true,"actual_native_payload_unstarted",true));proof.putAll(details);return proof;
+    }
+    synchronized String gatedReadback(Claim claim,R8LinuxGuard.NativeRootGate gate,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        require(state==State.CLAIMED&&start.equals(claim)&&target!=null&&target.gate().equals(gate.proof()),"Actual runtime initialization claim or mapped target differs");
+        try{fence(claim);observe(check);verifyView(parseMaps(gate.mappings(),check),key(fdPath(actual.descriptor())),actual.address(),actual.mappedBytes());return verifyTargetBytes(gate,check);}
+        catch(IOException|RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
+    }
+    synchronized TargetView finishGatedRuntime(R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,Claim claim,Ref actualPublication,R8LinuxGuard.NativeRootGate gate,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        try{
+            String digest=gatedReadback(claim,gate,check);var held=heap.reservationFor(allocation);
+            Ref proof=supervisor.retainMetadata("linux-native-initialized-runtime-target-view",runtimeViewWire(heap,gate,"ACTUAL_NATIVE_BOOTSTRAP_LINUX_INITIALIZED_TARGET_VIEW",digest,Json.obj("initial_target_view_ref",target.observed().wire(),"actual_gated_initialization_publication_ref",actualPublication.wire())));
+            heap.observeLinuxInitializedRuntime(held,transfer.admission(),gate.proof(),claim,actualPublication,proof,digest);state=State.LOCALLY_PUBLISHED;target=new TargetView(transfer.admission(),proof,gate.proof(),digest);return target;
+        }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
     }
 
     private String verifyTargetBytes(R8LinuxGuard.NativeRootGate gate,R8SymbolJson.Checkpoint check)throws IOException{

@@ -22,9 +22,12 @@ final class R8OrdinaryRunWorker {
         Result{profiles=List.copyOf(profiles);executions=List.copyOf(executions);}
     }
     private record Candidate(R8RequestScope.Matched matched,R8SemanticDemand.Attempt attempt,
-                             R8ModelPreparation.Prepared prepared,R8ModelExtraction.Result extracted,Operation extraction){}
+                             R8ModelPreparation.Prepared prepared,R8ModelExtraction.Result extracted,Operation extraction,R8ModelAttemptRecord.Result generation){}
     private record Effects(Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> usage,ContentRef permission){}
-    private record Validated(R8SemanticDomains.Validation validation,ContentRef revision){}
+    private record Validated(R8SemanticDomains.Validation validation,ContentRef revision,Operation terminal,
+                             R8ModelAttemptRecord.Result generation,List<Dependency> preservation){}
+    private record Original(Operation operation,ContentRef validation,R8FormatCodec.Selection selection,R8RequestScope.Matched scope){}
+    private record RepairSource(ContentRef plan,ContentRef priorRevision,Operation priorTerminal){}
     private final R8GuardWorker.Session worker;private final R8EvidenceStore store;private final R8StageJournal journal;
     private final R8Policy.Grant grant;private final R8Budget budget;private final Map<String,ContentRef> inputs;
     private final ContentRef guard,authorization,resources,target,admission,provider;
@@ -69,7 +72,7 @@ final class R8OrdinaryRunWorker {
             journal.declareAttempt(priorIntake,R8StageJournal.AttemptKind.INTAKE,acquired.rawRef(),null,none(),phaseOperation);
             var attempt=new R8SemanticDemand.Attempt(store.identity(),priorIntake,R8SemanticDemand.Phase.INTAKE,phaseOperation);
             Candidate candidate=candidate(attempt,acquire,acquired,null,null,profiles,prefix+"-intake");
-            if(candidate==null)return failedLast(none(),profileRefs,null,null,List.of());
+            if(candidate==null||!candidate.extracted().accepted())return failedLast(none(),profileRefs,null,null,List.of());
             intakeCause=candidate.extracted().wrapper();
             Operation confirm=journal.open(R8Product.Stage.REQUEST_CHECK,null,prefix+"-confirm",refs(acquired.rawRef(),acquired.acquisitionRef(),acquired.contextRef(),intakeCause),
                     List.of(journal.dependency(candidate.extraction(),DependencyUse.CONFIRMED_INTAKE,intakeCause)));
@@ -85,26 +88,71 @@ final class R8OrdinaryRunWorker {
         R8IntentPlanner.Plan plan=new R8IntentPlanner(store.identity(),store,journal,grant,intake).plan(fixed,oracle,ids,authority,profiles.admitted(),admission);
         if(!plan.readyForAuthorization())return failure(fixed.operation(),fixed.requestEnvelope(),profiles.admitted(),oracle.mode(),plan.emittedKind(),List.of());
         String operation=Json.text(fixed.envelope().get("operation"));
-        // The D17 coordinator owns preservation and repair. Do not route an edit through the generation path.
-        if(!"GENERATE".equals(operation))return refuseKnownStage(R8Product.Stage.EDIT_CHECK,prefix+"-edit-admission",fixed.requestEnvelope(),profiles.admitted(),oracle.mode(),plan.emittedKind(),
-                "Actual original-base edit and repair domain assembly is unavailable");
-        String attemptId=run+"-generate",modelOperation=ids.id(R8IntentPlanner.Kind.MODEL_GENERATE);
-        journal.declareAttempt(attemptId,R8StageJournal.AttemptKind.GENERATE,fixed.requestEnvelope(),priorIntake,priorIntake==null?none():intakeCause,modelOperation);
-        var attempt=new R8SemanticDemand.Attempt(store.identity(),attemptId,R8SemanticDemand.Phase.GENERATE,modelOperation);
-        Candidate generated=candidate(attempt,fixed.operation(),fixed.acquired(),plan,oracle,profiles,prefix+"-generate");
-        if(generated==null)return failedLast(fixed.requestEnvelope(),profiles.admitted(),oracle.mode(),plan.emittedKind(),List.of());
         ContentRef optimization=input("run-optimization-profile");Map<String,Object> actualOptimization=store.readJson(optimization);
         R8Schema.ofAsset(R8LegalIR.SCHEMA).validate("OptimizationProfile",actualOptimization);
         var execution=store.readJson(profiles.execution());var optimizationId=ProfileRef.read(execution.get("optimization_profile"));
         require("DP12-OPTIMIZATION".equals(optimizationId.id())&&"1".equals(optimizationId.version())&&optimization.sha256().equals(optimization.sha256()),"E_PROFILE_UNKNOWN","Actual confirmed optimization selection differs");
         // Build provenance consumes these five actual profiles in the established native order.
         List<ContentRef> buildProfiles=refs(profiles.format(),profiles.semantic(),profiles.target(),profiles.resource(),optimization,profiles.execution(),profiles.model());
-        var validated=validate(generated,plan,profiles,buildProfiles,prefix+"-validation");var validation=validated.validation();
-        if(journal.view(validation.operation()).status()!=Status.PASS)return failure(validation.operation(),fixed.requestEnvelope(),buildProfiles,oracle.mode(),plan.emittedKind(),List.of());
+        R8FormatCodec codec=new R8FormatCodec(store,journal,grant,guard,authorization,resources);
+        R8FormatCodec.Selection selection=codec.resolve(profiles.format(),profiles.semantic(),R8FormatCodec.InputRole.NORMAL_SYMBOL_INPUT);
+        boolean editing=!"GENERATE".equals(operation);
+        Original original=editing?original(fixed,plan,profiles,codec,selection,prefix+"-original"):null;
+        if(editing&&original==null)return failedLast(fixed.requestEnvelope(),buildProfiles,oracle.mode(),plan.emittedKind(),List.of());
+        if("EDIT".equals(operation)&&journal.view(original.operation()).status()!=Status.PASS)
+            return failure(original.operation(),fixed.requestEnvelope(),buildProfiles,oracle.mode(),plan.emittedKind(),List.of());
+        R8SemanticDemand.Phase candidatePhase=R8SemanticDemand.Phase.valueOf(operation);
+        String attemptId=run+"-"+operation.toLowerCase(java.util.Locale.ROOT);
+        String operationId=ids.id(R8IntentPlanner.Kind.valueOf("MODEL_"+operation));
+        var attempt=new R8SemanticDemand.Attempt(store.identity(),attemptId,candidatePhase,operationId);
+        R8RequestScope.Matched matched=null;RepairSource repair=null;R8EditTransaction.Baseline baseline=null;
+        if(editing){
+            matched=authority.match(scopeInput(attempt.operationId(),fixed.acquired(),plan,profiles));
+            if(candidatePhase==R8SemanticDemand.Phase.REPAIR){
+                if(!Set.of(Status.FAIL,Status.REJECTED).contains(journal.view(original.operation()).status()))
+                    return refuseKnownStage(R8Product.Stage.EDIT_CHECK,prefix+"-repair-defect",fixed.requestEnvelope(),buildProfiles,oracle.mode(),plan.emittedKind(),"Explicit repair requires an actual uniquely repairable original-base defect");
+                ContentRef diagnostic=actualDiagnostic(original.operation());
+                if(!diagnostic.present())return failure(original.operation(),fixed.requestEnvelope(),buildProfiles,oracle.mode(),plan.emittedKind(),List.of());
+                var resolver=repairResolver(matched,original,prefix+"-repair");
+                R8RequestScope.Matched repairScope=matched;
+                var admitted=new R8RepairAdmission(store,journal,budget,resolver,null,()->model.repairCapacity(repairScope,prefix+"-repair-capacity"))
+                        .admitInitial(matched,attempt,diagnostic,prefix+"-repair");
+                if(admitted.status()!=Status.PASS)return repairRefusal(admitted,prefix+"-repair-refused",fixed.requestEnvelope(),buildProfiles,oracle.mode(),plan.emittedKind());
+                repair=new RepairSource(admitted.planRef(),null,null);baseline=resolver.baseline(attemptId);
+            }else baseline=R8EditTransaction.admit(store,matched,selection,original.validation(),journal,prefix+"-base");
+        }
+        journal.declareAttempt(attemptId,R8StageJournal.AttemptKind.valueOf(operation),fixed.requestEnvelope(),
+                repair!=null?null:priorIntake,repair!=null?repair.plan():priorIntake==null?none():intakeCause,operationId);
+        Candidate generated=candidate(attempt,fixed.operation(),fixed.acquired(),plan,oracle,profiles,prefix+"-candidate",matched,original,repair);
+        if(generated==null)return failedLast(fixed.requestEnvelope(),buildProfiles,oracle.mode(),plan.emittedKind(),List.of());
+        Validated validated=validateCandidate(generated,baseline,original,repair,plan,profiles,buildProfiles,codec,selection,prefix+"-validation");
+        if(grant.permittedActions().contains(R8Policy.Action.MODEL_REPAIR)&&journal.view(validated.terminal()).status()!=Status.PASS&&validated.generation()!=null&&
+                validated.generation().status()==R8ModelAttemptRecord.GenerationStatus.FAIL){
+            ContentRef cause=actualDiagnostic(validated.terminal());
+            if(cause.present()){
+                String nextId=run+"-followup",nextOperation=ids.id(R8IntentPlanner.Kind.MODEL_REPAIR)+"-followup";
+                var next=new R8SemanticDemand.Attempt(store.identity(),nextId,R8SemanticDemand.Phase.REPAIR,nextOperation);
+                R8RequestScope.Matched followup=authority.match(scopeInput(next.operationId(),fixed.acquired(),plan,profiles));
+                R8EditRepair resolver=editing?repairResolver(followup,original,prefix+"-followup"):null;
+                var admitted=new R8RepairAdmission(store,journal,budget,resolver,null,()->model.repairCapacity(followup,prefix+"-followup-capacity")).admitPrior(followup,next,validated.generation(),cause,
+                        R8RepairAdmission.Mode.AUTHORIZED_AUTOMATIC_FOLLOWUP,prefix+"-followup");
+                if(admitted.status()==Status.PASS){
+                    var retry=new RepairSource(admitted.planRef(),validated.revision(),validated.terminal());
+                    journal.declareAttempt(nextId,R8StageJournal.AttemptKind.REPAIR,fixed.requestEnvelope(),attemptId,retry.plan(),nextOperation);
+                    Candidate repaired=candidate(next,fixed.operation(),fixed.acquired(),plan,oracle,profiles,prefix+"-followup",followup,original,retry);
+                    if(repaired==null)return failedLast(fixed.requestEnvelope(),buildProfiles,oracle.mode(),plan.emittedKind(),List.of());
+                    validated=validateCandidate(repaired,editing?resolver.baseline(nextId):null,original,retry,plan,profiles,buildProfiles,codec,selection,prefix+"-followup-validation");
+                    generated=repaired;attemptId=nextId;
+                }else repairRefusal(admitted,prefix+"-followup-refused",fixed.requestEnvelope(),buildProfiles,oracle.mode(),plan.emittedKind());
+            }
+        }
+        if(journal.view(validated.terminal()).status()!=Status.PASS)
+            return failure(validated.terminal(),fixed.requestEnvelope(),buildProfiles,oracle.mode(),plan.emittedKind(),List.of());
+        var validation=validated.validation();
         var prepared=new R8GuardedCompilationWorker.Prepared(store,journal,grant,budget,fixed.requestEnvelope(),guard,authorization,resources,target,
-                buildProfiles,Json.object(actualOptimization.get("selection")),plan,validation,List.of(validation));
+                buildProfiles,Json.object(actualOptimization.get("selection")),plan,validation,List.of(validation),validated.preservation());
         var built=R8GuardedCompilationWorker.buildNative(worker,prepared,provider,admission,attemptId);
-        skip(R8Product.Stage.EDIT_CHECK,prefix+"-generation-no-edit",plan.intentPlan(),"Generation has no original edit preservation operation");
+        if(!editing)skip(R8Product.Stage.EDIT_CHECK,prefix+"-generation-no-edit",plan.intentPlan(),"Generation has no original edit preservation operation");
         List<R8NativeRunCoordinator.Result> nativeRuns=new ArrayList<>();
         if(oracle.mode()==R8RequestOracle.Mode.COMPILE_ONLY){
             if(plan.emittedKind()==R8Product.ArtifactKind.OBJECT)skip(R8Product.Stage.LINK,prefix+"-object-no-link",plan.intentPlan(),"Direct object emission does not link");
@@ -127,56 +175,161 @@ final class R8OrdinaryRunWorker {
             if(oracle.mode()==R8RequestOracle.Mode.VERIFY_WITHIN_SCOPE)return refuseKnownStage(R8Product.Stage.VERIFY,prefix+"-verification",fixed.requestEnvelope(),buildProfiles,oracle.mode(),plan.emittedKind(),"Actual D16 independent verdict assembly unavailable");
             skip(R8Product.Stage.VERIFY,prefix+"-execute-no-verify",plan.intentPlan(),"Confirmed execute-unverified scope");
         }
-        return new Result(Status.PASS,"NONE","Actual requested native build and applicable execution retained",fixed.requestEnvelope(),built.artifact(),buildProfiles,oracle.mode(),plan.emittedKind(),nativeRuns,validated.revision(),validation.operation());
+        return new Result(Status.PASS,"NONE","Actual requested native build and applicable execution retained",fixed.requestEnvelope(),built.artifact(),buildProfiles,oracle.mode(),plan.emittedKind(),nativeRuns,validated.revision(),validated.terminal());
     }
 
+    private R8RequestScope.Input scopeInput(String operation,R8RequestIntake.Acquired acquired,R8IntentPlanner.Plan plan,R8RequestScope.Profiles profiles){
+        return new R8RequestScope.Input(plan==null?R8RequestScope.Phase.RAW_INTAKE:R8RequestScope.Phase.CONFIRMED_OPERATION,
+                acquired.rawRef(),acquired.acquisitionRef(),acquired.contextRef()!=null&&acquired.contextRef().present()?acquired.contextRef():null,
+                plan==null?null:plan.requestEnvelope(),plan==null?null:plan.intentPlan(),
+                authorization,authority.ownerApproval(),guard,profiles,model.modelScope(profiles.model(),grant),operation);
+    }
+    private List<ContentRef> scopeInputs(R8RequestScope.Input input){
+        return refs(input.profiles().admitted(),input.raw(),input.context(),input.acquisition(),input.request(),input.plan(),authorization,guard,admission,
+                authority.ownerApproval(),input.model().adapter(),input.model().settings());
+    }
+    private R8SemanticDomains.Authorities semanticAuthorities(R8IntentPlanner.Plan plan){
+        return new R8SemanticDomains.Authorities(authorization,dependencies.approvals(),dependencies.acquisition(),
+                plan.effectAdmissions().get(plan.operationIds().id(R8IntentPlanner.Kind.PARSE_VALIDATE)),null,
+                graph->dependencies.registrations(graph,Map.of(),List.of()));
+    }
+    private Original original(R8RequestIntake.Fixed fixed,R8IntentPlanner.Plan plan,R8RequestScope.Profiles profiles,
+                              R8FormatCodec codec,R8FormatCodec.Selection selection,String prefix){
+        ContentRef base=R8ModelAttemptRecord.taggedRef(fixed.envelope().get("base_symbol"));
+        ContentRef contract=R8ModelAttemptRecord.taggedRef(fixed.envelope().get("edit_contract"));store.verifyPresent(base);store.verifyPresent(contract);
+        String attempt=prefix+"-base",authorizationId=prefix+"-authorization";
+        journal.declareAttempt(attempt,R8StageJournal.AttemptKind.DIRECT,base,null,none());
+        var authInput=scopeInput(authorizationId,fixed.acquired(),plan,profiles);var inputs=scopeInputs(authInput);
+        Operation auth=local(R8Product.Stage.AUTHORIZATION,attempt,authorizationId,inputs,List.of(journal.dependency(fixed.operation(),DependencyUse.RUN_LEVEL,none())));
+        var authorized=authority.authorizeRunning(auth,authInput,admission,admission);
+        if(authorized.status()!=Status.PASS)return null;
+        journal.registerOriginalBaseRead(attempt,auth,authorized.matched());
+        Operation parse=local(R8Product.Stage.PARSE_VALIDATE,attempt,prefix+"-validate",refs(inputs,base,contract,authorized.matched().recordRef()),List.of(prior(auth)));
+        R8FormatCodec.Structural structural=codec.decodeAndConvert(parse,base,selection,selection,prefix+"-symbol");
+        var validation=R8SemanticDomains.validate(store,journal,codec,parse,structural,grant,target,admission,budget,semanticAuthorities(plan),prefix+"-validate");
+        bindDiagnostics(parse,validation.result().diagnostics(),validation.result().report(),profiles.admitted(),prefix+"-defect");
+        journal.finishWithBindings(parse,validation.result().status(),List.of(),validation.result().diagnostics(),admission);
+        return new Original(parse,validation.result().report(),selection,authorized.matched());
+    }
+    private R8EditRepair repairResolver(R8RequestScope.Matched matched,Original original,String prefix){
+        return new R8EditRepair(store,matched,original.selection(),original.validation(),new R8EditEvidence(store,journal),prefix+"-base");
+    }
+    private List<Dependency> originalDependencies(Original original){
+        return original==null?List.of():List.of(journal.dependency(original.operation(),DependencyUse.ORIGINAL_BASE,original.validation()));
+    }
     private Candidate candidate(R8SemanticDemand.Attempt attempt,Operation requestCheck,R8RequestIntake.Acquired acquired,
-            R8IntentPlanner.Plan plan,R8RequestOracle.Report oracle,R8RequestScope.Profiles profiles,String prefix){
-        ContentRef request=plan==null?null:plan.requestEnvelope(),intent=plan==null?null:plan.intentPlan();var modelScope=model.modelScope(profiles.model(),grant);
-        var phase=plan==null?R8RequestScope.Phase.RAW_INTAKE:R8RequestScope.Phase.CONFIRMED_OPERATION;
-        var authInput=new R8RequestScope.Input(phase,acquired.rawRef(),acquired.acquisitionRef(),acquired.contextRef()!=null&&acquired.contextRef().present()?acquired.contextRef():null,request,intent,
-                authorization,authority.ownerApproval(),guard,profiles,modelScope,attempt.operationId());
-        List<ContentRef> scopeInputs=refs(profiles.admitted(),acquired.rawRef(),acquired.contextRef(),acquired.acquisitionRef(),request,intent,authorization,guard,authority.ownerApproval(),modelScope.adapter(),modelScope.settings());
+             R8IntentPlanner.Plan plan,R8RequestOracle.Report oracle,R8RequestScope.Profiles profiles,String prefix){
+        return candidate(attempt,requestCheck,acquired,plan,oracle,profiles,prefix,null,null,null);
+    }
+    private Candidate candidate(R8SemanticDemand.Attempt attempt,Operation requestCheck,R8RequestIntake.Acquired acquired,
+            R8IntentPlanner.Plan plan,R8RequestOracle.Report oracle,R8RequestScope.Profiles profiles,String prefix,
+            R8RequestScope.Matched matched,Original original,RepairSource repair){
+        var authInput=scopeInput(attempt.operationId(),acquired,plan,profiles);var scopeInputs=scopeInputs(authInput);
         Operation auth=local(R8Product.Stage.AUTHORIZATION,attempt.attemptId(),attempt.operationId(),scopeInputs,List.of(journal.dependency(requestCheck,DependencyUse.RUN_LEVEL,none())));
-        var authorized=authority.authorizeRunning(auth,authInput,admission,admission);if(authorized.status()!=Status.PASS)return null;
-        var matched=authorized.matched();
-        Operation preparation=local(R8Product.Stage.MODEL_PREPARE,attempt.attemptId(),prefix+"-prepare",refs(scopeInputs,matched.recordRef()),List.of(prior(auth)));
+        if(matched==null){
+            var authorized=authority.authorizeRunning(auth,authInput,admission,admission);if(authorized.status()!=Status.PASS)return null;
+            matched=authorized.matched();
+        }else R8RequestScope.finishAuthorization(store,journal,auth,matched,admission,admission);
+        List<Dependency> preparationDependencies=new ArrayList<>(List.of(prior(auth)));preparationDependencies.addAll(originalDependencies(original));
+        if(repair!=null&&repair.priorTerminal()!=null)preparationDependencies.add(journal.dependency(repair.priorTerminal(),DependencyUse.REPAIR_CAUSE,repair.plan()));
+        List<ContentRef> prepareInputs=refs(scopeInputs,matched.recordRef(),original==null?null:original.validation(),repair==null?null:repair.plan());
+        Operation preparation=local(R8Product.Stage.MODEL_PREPARE,attempt.attemptId(),prefix+"-prepare",prepareInputs,preparationDependencies);
         R8ModelPreparation.Prepared prepared;
         try{
-            prepared=new R8ModelPreparation(store,journal).prepare(preparation,matched,attempt,acquired,plan,null,null,oracle,budget,null,null,null,model.secretAccess(matched),prefix+"-prompt");
+            prepared=new R8ModelPreparation(store,journal).prepare(preparation,matched,attempt,acquired,plan,null,repair==null?null:repair.plan(),oracle,budget,null,null,null,model.secretAccess(matched),prefix+"-prompt");
             journal.finishWithBindings(preparation,Status.PASS,List.of(),List.of(),admission);
-        }catch(AicException failure){finishFailure(preparation,failure,admission);return null;}
+        }catch(AicException failure){finishFailure(preparation,failure,admission);
+            R8ModelAttemptRecord.retainClosed(store,journal,attempt,matched,admission,prefix+"-preparation-attempt");return null;}
         List<ContentRef> promptInputs=refs(prepared.demand().branchFacts(),prepared.modelRequest(),prepared.prompt(),prepared.prepared(),prepared.projection(),prepared.demand().rootProof(),prepared.meaning().closureProof(),prepared.meaning().renderRef(),matched.recordRef());
         Operation invoke=journal.open(R8Product.Stage.MODEL_INVOKE,attempt.attemptId(),prefix+"-invoke",promptInputs,List.of(prior(preparation)));
         journal.ready(invoke,promptInputs,admission);
         R8ModelEvidence.Published observed=model.invoke(journal,invoke,matched,prepared,profiles.admitted(),prefix+"-invoke",store::checkpointGuarded);
-        if(journal.view(invoke).status()!=Status.PASS)return null;
+        if(journal.view(invoke).status()!=Status.PASS){
+            R8ModelAttemptRecord.retainClosed(store,journal,attempt,matched,admission,prefix+"-invocation-attempt");return null;
+        }
         List<ContentRef> extractionInputs=refs(prepared.prepared(),observed.invocation(),observed.rawResponse(),observed.usage(),matched.recordRef());
         Operation extraction=local(R8Product.Stage.EXTRACT,attempt.attemptId(),prefix+"-extract",extractionInputs,List.of(prior(invoke)));
         Map<String,Object> visible=store.readJson(prepared.projected().requestContentRef());
         Set<R8ModelExtraction.Representation> permitted=Json.array(visible.get("allowed_representation_kinds")).stream().map(Json::text).map(R8ModelExtraction.Representation::valueOf).collect(java.util.stream.Collectors.toUnmodifiableSet());
         var result=new R8ModelExtraction(store,journal).extract(extraction,matched,prepared.prepared(),observed.invocation(),observed.rawResponse(),profiles.format(),profiles.semantic(),permitted,prefix+"-extract");
+        R8ModelAttemptRecord.Result generation=null;
         if(attempt.phase()==R8SemanticDemand.Phase.INTAKE||result.status()!=Status.PASS)
-            R8ModelAttemptRecord.close(store,journal,attempt,matched,extraction,result.status(),result.diagnostics(),admission,profiles.admitted(),prefix+"-attempt");
+            generation=R8ModelAttemptRecord.close(store,journal,attempt,matched,extraction,result.status(),result.diagnostics(),admission,profiles.admitted(),prefix+"-attempt");
         else journal.finishWithBindings(extraction,result.status(),List.of(),result.diagnostics(),admission);
-        return result.accepted()?new Candidate(matched,attempt,prepared,result,extraction):null;
+        return new Candidate(matched,attempt,prepared,result,extraction,generation);
     }
 
-    private Validated validate(Candidate candidate,R8IntentPlanner.Plan plan,R8RequestScope.Profiles profiles,List<ContentRef> buildProfiles,String prefix){
+    private Validated validateCandidate(Candidate candidate,R8EditTransaction.Baseline baseline,Original original,RepairSource repair,
+            R8IntentPlanner.Plan plan,R8RequestScope.Profiles profiles,List<ContentRef> buildProfiles,R8FormatCodec codec,
+            R8FormatCodec.Selection selection,String prefix){
+        ContentRef parent=repair==null?null:repair.priorRevision(),cause=repair==null?none():repair.plan();
+        if(!candidate.extracted().accepted()){
+            // The extraction failed before a private candidate was materialized.
+            var revisions=new R8EditRevision(store,journal);
+            ContentRef revision=baseline==null?revisions.retainGeneratedAttempt(candidate.matched(),selection,
+                    candidate.attempt().attemptId(),parent,candidate.generation(),null,prefix+"-revision"):
+                    revisions.retain(baseline,candidate.attempt().attemptId(),parent,cause,null,null,null,null,null,prefix+"-revision");
+            return new Validated(null,revision,candidate.extraction(),candidate.generation(),List.of());
+        }
+        if(baseline!=null){
+            R8SemanticDomains.Validation[] actual=new R8SemanticDomains.Validation[1];
+            var edited=new R8EditCandidateCoordinator(store,journal,codec,new R8SemanticValidation(store,journal,codec)).processConstructed(
+                    baseline,candidate.extraction(),candidate.extracted(),candidate.prepared().demand(),candidate.prepared().meaning(),candidate.prepared().prepared(),budget,
+                    (parse,structural,resource,label)->{
+                        actual[0]=R8SemanticDomains.validate(store,journal,codec,parse,structural,grant,target,resource,budget,semanticAuthorities(plan),label);
+                        bindDiagnostics(parse,actual[0].result().diagnostics(),actual[0].result().report(),buildProfiles,label+"-cause");
+                        return actual[0].result();
+                    },ignored->admission,buildProfiles,originalDependencies(original),parent,cause,prefix);
+            Operation terminal=journal.snapshot().stages().stream().filter(v->edited.generation().terminalStageRef().equals(v.latestStageRef()))
+                    .findFirst().orElseThrow(()->new AicException("E_ARTIFACT_CONFLICT","Actual edit terminal absent")).operation();
+            List<Dependency> preservation=edited.status()==Status.PASS?List.of(journal.dependency(terminal,DependencyUse.PRIOR_STAGE,edited.comparison().observation())):List.of();
+            return new Validated(actual[0],edited.revision(),terminal,edited.generation(),preservation);
+        }
         require(candidate.extracted().representation()==R8ModelExtraction.Representation.SYMBOL,"E_SCHEMA","Actual generation must produce a Symbol");
         var preparation=candidate.prepared();List<ContentRef> parseInputs=refs(preparation.demand().branchFacts(),candidate.extracted().payload(),candidate.extracted().wrapper(),
                 preparation.prepared(),preparation.demand().rootProof(),preparation.meaning().closureProof(),preparation.meaning().renderRef(),profiles.format(),profiles.semantic(),plan.intentPlan());
         Operation parse=local(R8Product.Stage.PARSE_VALIDATE,candidate.attempt().attemptId(),prefix+"-parse",parseInputs,List.of(prior(candidate.extraction())));
-        var codec=new R8FormatCodec(store,journal,grant,guard,authorization,resources);var selection=codec.resolve(profiles.format(),profiles.semantic(),R8FormatCodec.InputRole.MODEL_EXTRACTION);
-        var structural=codec.decodeAndConvert(parse,candidate.extracted().payload(),selection,selection,prefix+"-symbol");
-        var auth=new R8SemanticDomains.Authorities(authorization,dependencies.approvals(),dependencies.acquisition(),plan.effectAdmissions().get(plan.operationIds().id(R8IntentPlanner.Kind.PARSE_VALIDATE)),null,
-                graph->dependencies.registrations(graph,Map.of(),List.of()));
-        var validation=R8SemanticDomains.validate(store,journal,codec,parse,structural,grant,target,admission,budget,auth,prefix);
+        var modelSelection=codec.resolve(profiles.format(),profiles.semantic(),R8FormatCodec.InputRole.MODEL_EXTRACTION);
+        var structural=codec.decodeAndConvert(parse,candidate.extracted().payload(),modelSelection,modelSelection,prefix+"-symbol");
+        var validation=R8SemanticDomains.validate(store,journal,codec,parse,structural,grant,target,admission,budget,semanticAuthorities(plan),prefix);
         Status status=validation.result().status();List<R8StageJournal.Diagnostic> diagnostics=validation.result().diagnostics();
-        if(status==Status.PASS){var containment=R8ScopeContainment.check(store,journal,parse,candidate.matched(),structural,validation.result().accepted(),preparation.prepared(),preparation.demand(),preparation.meaning(),buildProfiles,prefix+"-containment");status=containment.status();diagnostics=containment.diagnostics();}
+        if(status==Status.PASS){
+            var containment=R8ScopeContainment.check(store,journal,parse,candidate.matched(),structural,validation.result().accepted(),preparation.prepared(),preparation.demand(),preparation.meaning(),buildProfiles,prefix+"-containment");
+            status=containment.status();diagnostics=containment.diagnostics();
+            if(status!=Status.PASS){
+                ContentRef diagnostic=ContentRef.read(store.readJson(containment.ref()).get("diagnostic_ref"));
+                store.verifyPresent(diagnostic);journal.bind(parse,R8StageJournal.Role.DIAGNOSTIC,"ACTUAL_CAUSE",diagnostic,refs(containment.ref(),validation.result().report()),buildProfiles);
+            }
+        }else bindDiagnostics(parse,diagnostics,validation.result().report(),buildProfiles,prefix+"-diagnostics");
         var generation=R8ModelAttemptRecord.close(store,journal,candidate.attempt(),candidate.matched(),parse,status,diagnostics,admission,buildProfiles,prefix+"-attempt");
-        ContentRef revision=new R8EditRevision(store,journal).retainGeneratedAttempt(candidate.matched(),selection,candidate.attempt().attemptId(),null,generation,null,prefix+"-revision");
-        return new Validated(validation,revision);
+        ContentRef revision=new R8EditRevision(store,journal).retainGeneratedAttempt(candidate.matched(),selection,candidate.attempt().attemptId(),parent,generation,null,prefix+"-revision");
+        return new Validated(validation,revision,parse,generation,List.of());
+    }
+    private void bindDiagnostics(Operation operation,List<R8StageJournal.Diagnostic> diagnostics,ContentRef parent,List<ContentRef> profiles,String prefix){
+        int index=0;
+        for(var diagnostic:diagnostics){
+            ContentRef ref=store.putJson(prefix+"-"+index,"DP19_Evidence.draft.schema.json","Diagnostic",diagnostic.wire());
+            journal.bind(operation,R8StageJournal.Role.DIAGNOSTIC,operation.stage().name()+"/"+index,ref,refs(parent),profiles);index++;
+        }
+    }
+    private ContentRef actualDiagnostic(Operation operation){
+        var diagnostics=journal.view(operation).diagnostics();
+        if(diagnostics.size()!=1)return none();Map<String,Object> expected=diagnostics.get(0).wire();
+        for(ContentRef binding:journal.snapshot().bindingRefs()){
+            Map<String,Object> row=store.readJson(binding);
+            if(operation.id().equals(row.get("operation_id"))&&"DIAGNOSTIC".equals(row.get("role"))){
+                ContentRef actual=ContentRef.read(row.get("content"));
+                if(actual.present()&&expected.equals(store.readJson(actual)))return actual;
+            }
+        }
+        return none();
+    }
+    private Result repairRefusal(R8RepairAdmission.Admission refused,String id,ContentRef request,List<ContentRef> profiles,
+                                 R8RequestOracle.Mode mode,R8Product.ArtifactKind kind){
+        var diagnostic=refused.diagnostics().get(0);
+        Operation operation=journal.open(diagnostic.stage(),null,id,refs(request),List.of());
+        journal.refuse(operation,refused.status(),refused.diagnostics(),admission);
+        return failure(operation,request,profiles,mode,kind,List.of());
     }
 
     private Effects effects(R8IntentPlanner.Plan plan){

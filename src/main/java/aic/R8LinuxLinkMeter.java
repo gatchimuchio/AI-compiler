@@ -97,6 +97,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
         Map<String,Object> nativeRegisters()throws IOException{return gateCall(()->{live();return R8LinuxSyscallTrace.registers(pid);});}
         long nativePrimaryThread()throws IOException{return gateCall(()->{live();try(var tasks=Files.list(proc.resolve("task"))){List<Path> observed=tasks.toList();need(observed.size()==1&&observed.get(0).getFileName().toString().equals(Integer.toString(pid)),"Actual Linux native primary thread population differs");return (long)pid;}});}
         String nativeMappings()throws IOException{return gateCall(()->{live();return text(proc.resolve("maps"));});}
+        byte[] nativeAuxVector()throws IOException{return gateCall(()->{live();try(var input=Files.newInputStream(proc.resolve("auxv"))){byte[] bytes=input.readNBytes(4097);need(bytes.length>0&&bytes.length<=4096&&bytes.length%16==0,"Actual Linux ELF auxiliary vector extent differs");return bytes;}});}
         byte[] nativeRead(long address,int length)throws IOException{return gateCall(()->{live();return R8LinuxSyscallTrace.read(pid,address,length);});}
         void nativeWrite(long address,byte[] bytes)throws IOException{byte[] exact=bytes.clone();gateCall(()->{live();need(address>0&&exact.length>0&&address<=Long.MAX_VALUE-exact.length,"Actual native memory extent differs");boolean matched=false;for(String row:text(proc.resolve("maps")).lines().toList()){String[] a=row.split("\\s+",3),range=a[0].split("-");if(range.length!=2||a.length<2)continue;long lo=Long.parseUnsignedLong(range[0],16),hi=Long.parseUnsignedLong(range[1],16);if(lo>=0&&hi>=0&&address>=lo&&address+exact.length<=hi&&a[1].startsWith("rw-")&&!a[1].contains("x")){matched=true;break;}}need(matched,"Actual writable nonexecutable target map unavailable");R8LinuxSyscallTrace.write(pid,address,exact);return null;});}
         private boolean execBoundaryNormalized;private final Map<Integer,R8LinuxProtectedMapping.ManagerTransfer> protectedBackings=new HashMap<>();
@@ -125,7 +126,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
         }
         Map<String,Object> sealNativeBank(R8LinuxProtectedMapping.ManagerTransfer transfer)throws IOException{
             return gateCall(()->{
-                live();need(transfer.descriptor()==4&&transfer.equals(protectedBackings.get(4)),"Actual startup bank mapping not observed");
+                live();need(transfer.descriptor()==4&&"STARTUP_INPUT_BANK".equals(transfer.role())&&transfer.equals(protectedBackings.get(4)),"Actual startup bank mapping not observed");
                 try{
                     long result=R8LinuxSyscallTrace.protectReadOnly(pid,transfer.address(),transfer.bytes(),deadline);need(result==0,"Actual native startup bank read-only protection unavailable");
                     String maps=text(proc.resolve("maps"));boolean exact=false;for(String row:maps.lines().toList()){

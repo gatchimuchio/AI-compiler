@@ -133,8 +133,9 @@ final class R8LinuxManagerChannel implements AutoCloseable {
         require(name.matches("aic-r8-[0-9a-f]{32}\\.service")&&slice.matches("[A-Za-z0-9_.-]+[.]slice")
                 &&user.matches("[A-Za-z_][A-Za-z0-9_-]*")&&!user.equals("root")&&isolation.isAbsolute()&&root.isAbsolute()
                 &&working.startsWith(root)&&!gateArgv.isEmpty()&&Path.of(gateArgv.get(0)).isAbsolute()
-                &&cpus>0&&wallMs>0&&memory>0&&tasks>0&&extent>0&&!transfers.isEmpty()&&transfers.size()<=2
+                &&cpus>0&&wallMs>0&&memory>0&&tasks>0&&extent>0&&!transfers.isEmpty()
                 &&transfers.stream().allMatch(t->t.source().toString().matches("/proc/"+ProcessHandle.current().pid()+"/fd/[0-9]+")),"Actual native transient unit scope unavailable");
+        R8LinuxProtectedMapping.verifyTransferPopulation(transfers);
         checkManager();Writer body=new Writer();body.string(name);body.string("fail");
         body.array(8,()->{
             body.property("Slice","s",()->body.string(slice));body.property("Type","s",()->body.string("exec"));

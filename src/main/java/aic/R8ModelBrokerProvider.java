@@ -52,7 +52,7 @@ final class R8ModelBrokerProvider implements R8EffectBroker.Provider {
         void stop();
     }
     static final class ProvedUnstarted extends RuntimeException {
-        private ProvedUnstarted(){super("Actual worker proved no HTTP handoff");}
+        ProvedUnstarted(){super("Actual worker proved no HTTP handoff");}
     }
     /** Actual same-process measured actor entry. A separate supervisor must call this through its guarded bridge. */
     static StartedDispatch startInMeasuredActor(LogicalSpec logical,DispatchSpec dispatch,SecretAccess secrets,long deadline){

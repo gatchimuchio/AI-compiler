@@ -36,6 +36,17 @@ final class R8InstalledModelClient {
     R8ModelTransport.SecretAccess secretAccess(R8RequestScope.Matched matched){matched.requireCurrent(store);return source(matched.profiles().model(),matched.grant()).credential();}
     private ContentRef control(String id,Map<String,Object> fields){Map<String,Object> row=new LinkedHashMap<>(fields);row.put("identity",worker.scope().identity());row.put("binding_ref",worker.scope().workerBinding().wire());return store.putModelControl(id,row);}
     private ContentRef observe(String operation,ContentRef query,long deadline){var response=worker.request(R8GuardChannel.Command.OBSERVE,Json.obj("binding_ref",worker.scope().workerBinding().wire(),"operation_id",operation,"observation_scope_ref",guard(query)),deadline);return register(response.body().get("observation_ref"));}
+    ContentRef repairCapacity(R8RequestScope.Matched matched,String prefix){
+        matched.requireCurrent(store);matched.grant().require(R8Policy.Action.MODEL_REPAIR);
+        String operation=matched.operationId();long deadline=worker.deadline();
+        ContentRef observation=observe(operation,control(prefix+"-query",Json.obj("schema","AIC.ModelCapacityScope/1",
+                "operation_id",operation,"purpose","REPAIR_ADMISSION")),deadline);
+        Map<String,Object> capacity=store.readJson(observation);
+        require("AIC.ModelCapacity/1".equals(capacity.get("schema"))&&"REPAIR_ADMISSION".equals(capacity.get("purpose"))&&
+                worker.scope().identity().equals(capacity.get("identity"))&&worker.scope().workerBinding().wire().equals(capacity.get("binding_ref"))&&
+                operation.equals(capacity.get("operation_id")),"Actual repair capacity source differs");
+        return observation;
+    }
     private record Reserved(ContentRef action,ContentRef lease,ContentRef reservation,String operation){}
     private record Started(ContentRef lease,ContentRef observed,R8GuardChannel.Effect effect){}
     private Reserved reserve(R8StageJournal.Operation stage,String actionOperation,R8EffectBroker.Operation kind,ContentRef payload,ContentRef endpoint,ContentRef proposal,List<String> controls,Instant expiry,String prefix,long deadline){
@@ -62,11 +73,15 @@ final class R8InstalledModelClient {
         require("SETTLED".equals(observed.get("state"))&&!Boolean.TRUE.equals(observed.get("unknown")),"Actual model operation settlement remains unknown");return result;
     }
     private record Physical(R8ModelBrokerProvider.Terminal terminal,ContentRef settlement){}
-    private Physical physical(R8StageJournal.Operation stage,Started logical,R8ModelBrokerProvider.LogicalSpec spec,R8ModelTransport.Purpose purpose,ContentRef logicalProposal,List<String> controls,Instant expiry,String prefix,long deadline,R8ModelTransport.CountResult count){
+    private Physical physical(R8StageJournal.Operation stage,Started logical,R8ModelBrokerProvider.LogicalSpec spec,R8ModelTransport.Purpose purpose,ContentRef logicalProposal,List<String> controls,Instant expiry,String prefix,long deadline,R8ModelTransport.CountResult count,R8ModelTransport.SecretAccess secret){
         var allowance=purpose==R8ModelTransport.Purpose.COUNT_INPUT_TOKENS?spec.count():spec.generation();
         ContentRef proposal=control(prefix+"-proposal",Json.obj("schema","AIC.ModelDispatchProposal/1","parent_lease_ref",guard(logical.lease()),"logical_proposal_ref",guard(logicalProposal),"parent_stage_operation_id",stage.id(),"purpose",purpose.name(),"dispatch_id",allowance.dispatchId()));
         Reserved reserved=reserve(stage,allowance.dispatchId(),R8EffectBroker.Operation.MODEL_DISPATCH,spec.request().bodyRef(purpose),allowance.endpointRef(),proposal,controls,expiry,prefix,deadline);
-        Started start=start(reserved,deadline);ContentRef observed=terminal(reserved,start,prefix,deadline);Map<String,Object> event=store.readJson(observed);
+        Started start;ContentRef observed;
+        try(R8LinuxModelWorker transport=R8LinuxModelWorker.begin(worker.metadataRoot(),spec,purpose,secret)){
+            start=start(reserved,deadline);observed=terminal(reserved,start,prefix,deadline);
+        }
+        Map<String,Object> event=store.readJson(observed);
         R8GuardChannel.Effect effect=R8GuardChannel.Effect.valueOf(text(event,"effect"));Map<String,Object> actual=Json.object(event.get("terminal"));require(purpose.name().equals(actual.get("purpose"))&&allowance.dispatchId().equals(actual.get("dispatch_id")),"Actual physical model terminal identity differs");
         ContentRef raw=registerContent(actual.get("raw_ref"),false),adapter=registerContent(actual.get("adapter_content_ref"),false);
         R8ModelTransport.NetworkObservation network=null;if(actual.get("network")!=null){Map<String,Object> n=Json.object(actual.get("network"));network=new R8ModelTransport.NetworkObservation(text(n,"run_id"),text(n,"operation_id"),text(n,"actor_id"),text(n,"dispatch_id"),amountNullable(n.get("physical_starts")),amountNullable(n.get("out_bytes")),amountNullable(n.get("in_bytes")),Boolean.TRUE.equals(n.get("complete")),Boolean.TRUE.equals(n.get("quiescent")),Boolean.TRUE.equals(n.get("violation")),registerContent(n.get("evidence_ref"),true));}
@@ -103,9 +118,9 @@ final class R8InstalledModelClient {
             var logical=reserve(operation,phaseOperation,kind,request.prepared(),source.generationEndpoint(),proposal,controls,expires,prefix+"-logical",deadline);
             var preflight=R8ModelEvidence.readyFromGuard(store,logicalSpec,new R8ModelEvidence.Admission(matched.guardRef(),logical.reservation(),Instant.now(),new BigDecimal(text(capacity,"remaining_cost_usd")),null),logical.lease());
             Started started=start(logical,deadline);require(started.effect()==R8GuardChannel.Effect.START_OBSERVED,"Actual logical model attempt failed to start");Instant logicalStart=Instant.now();journal.startExternal(operation,started.observed(),resource);began=true;
-            var count=physical(operation,started,logicalSpec,R8ModelTransport.Purpose.COUNT_INPUT_TOKENS,proposal,controls,expires,prefix+"-count",deadline,null);Physical generation=null;
+            var count=physical(operation,started,logicalSpec,R8ModelTransport.Purpose.COUNT_INPUT_TOKENS,proposal,controls,expires,prefix+"-count",deadline,null,source.credential());Physical generation=null;
             if(count.terminal().count()!=null&&count.terminal().count().state()==R8ModelTransport.CountState.OBSERVED_VALID&&count.terminal().effect()==R8GuardChannel.Effect.COMPLETED)
-                generation=physical(operation,started,logicalSpec,R8ModelTransport.Purpose.INVOKE_MODEL,proposal,controls,expires,prefix+"-generate",deadline,count.terminal().count());
+                generation=physical(operation,started,logicalSpec,R8ModelTransport.Purpose.INVOKE_MODEL,proposal,controls,expires,prefix+"-generate",deadline,count.terminal().count(),source.credential());
             ContentRef observed=terminal(logical,started,prefix+"-logical",deadline);Map<String,Object> actual=store.readJson(observed);R8GuardChannel.Effect effect=R8GuardChannel.Effect.valueOf(text(actual,"effect"));
             var detail=Json.object(actual.get("terminal"));boolean released=Boolean.TRUE.equals(detail.get("generation_released_unsent"));ContentRef settlement=settle(started,observed,effect,deadline);
             var attempt=new R8ModelBrokerProvider.Attempt(logicalSpec.invocationId(),logicalSpec,count.terminal(),generation==null?null:generation.terminal(),released);

@@ -1,6 +1,7 @@
 package aic;
 
 import aic.R8GuardChannel.Ref;
+import java.io.IOException;
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
@@ -17,6 +18,8 @@ final class R8InstalledGuardRuntime implements R8GuardAssembly.RuntimeIntegratio
     private Map<String,Object> resourceDocument;
     private R8SymbolCodec.Limits graphLimits;
     private boolean stopped;
+    private R8LinuxModelActor modelActor;
+    private Map<String,Object> modelReadback;
     private final R8LinuxLinkMeter linuxLinkMeter=new R8LinuxLinkMeter();
 
     static R8GuardAssembly.RequiredControlScope scope(R8Policy.Grant grant){
@@ -46,6 +49,20 @@ final class R8InstalledGuardRuntime implements R8GuardAssembly.RuntimeIntegratio
     @Override public void attachActorAuthority(R8ProtectedActorAuthority actual){
         if(actors!=null)throw blocked("Common actor admission already bound");actors=java.util.Objects.requireNonNull(actual);
     }
+    @Override public void installAuthorities(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant actual,R8HostProviders.Bound host,
+                                             R8PrivateStage stage,R8Budget actualBudget,R8LocalApprovalLedger ledger,byte[] authorization,
+                                             java.util.function.Supplier<R8GuardSupervisor> supervisor)throws IOException{
+        if(!scope(actual).fields().contains("model_logical_attempts"))return;
+        if(actual.host()!=R8Product.Host.LINUX)throw blocked("Actual measured model egress controller unavailable on the selected host");
+        modelActor=R8LinuxModelActor.install(verified,actual,host,stage,actualBudget,ledger,authorization,supervisor);
+        modelReadback=Map.copyOf(modelActor.readback());
+    }
+    @Override public R8InstalledModelAuthority.MeasuredActor modelMeasuredActor(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant actual,
+            R8HostProviders.Bound host,R8PrivateStage stage,java.util.function.Supplier<R8GuardSupervisor> supervisor){
+        if(actual!=grant)throw blocked("Actual model actor authority differs");
+        return modelActor;
+    }
+    @Override public void closeRuntime(){if(modelActor!=null)modelActor.close();}
     @Override public void configure(R8Policy.Grant actual,R8Budget actualBudget,R8ExecutionGuard.Spec spec,
                                     Ref authorization,Ref resource,Ref workerJar,Ref privateRoot,Ref ownerApproval,
                                     Map<String,Object> resourceDocument){
@@ -98,6 +115,22 @@ final class R8InstalledGuardRuntime implements R8GuardAssembly.RuntimeIntegratio
             case "aggregate_input_bytes","total_artifact_bytes","filesystem_write_bytes","total_file_count","io_bytes" -> Json.obj("controller","R8Budget.reserve/R8PrivateStage/R8GuardSupervisor","actual_limit",p.cap(field),"actual_remaining",budget.remaining(field),"actual_output_reservation",streams.reservationReadback());
             case "per_path_file_count" -> Json.obj("controller","R8Budget.reserveFileEntries/R8PrivateStage","actual_limit",p.cap(field),"actual_output_reservation",streams.reservationReadback(),"actual_snapshot",budget.snapshot());
             case "stdout_bytes","stderr_bytes" -> streams.reservationReadback();
+            case "model_logical_attempts","model_physical_requests","model_input_tokens","model_output_tokens",
+                    "network_in_bytes","network_out_bytes","network_request_count" -> {
+                if(modelReadback==null)throw blocked("Actual measured model actor unavailable");
+                yield Json.obj("controller","R8ModelBrokerProvider/R8EffectBroker/R8Budget","actual_actor",modelReadback,
+                        "actual_limit",p.cap(field),"actual_remaining",budget.remaining(field));
+            }
+            case "model_cost" -> {
+                if(modelReadback==null)throw blocked("Actual measured model actor unavailable");
+                yield Json.obj("controller","R8ModelBrokerProvider/R8Budget","actual_actor",modelReadback,
+                        "actual_cost_limit",p.modelCost().toPlainString(),"actual_remaining_cost",budget.remainingModelCost().toPlainString());
+            }
+            case "model_wall_time" -> {
+                if(modelReadback==null)throw blocked("Actual measured model actor unavailable");
+                yield Json.obj("controller","R8ModelBrokerProvider/R8Budget","actual_actor",modelReadback,
+                        "actual_limit",p.cap(field),"actual_stage_allowance_ms",budget.allowance(R8Product.Stage.MODEL_INVOKE).wallMs());
+            }
             case "parse_depth","record_count","max_identifiers","max_modules","max_functions","max_blocks","max_nodes","max_constants","max_types" -> {
                 if(graphLimits==null)throw blocked("Actual symbol codec limits unavailable");
                 yield Json.obj("controller","R8SymbolCodec.Limits/R8SymbolJson","per_file_bytes",graphLimits.perFileBytes(),"parse_depth",graphLimits.parseDepth(),
@@ -120,7 +153,7 @@ final class R8InstalledGuardRuntime implements R8GuardAssembly.RuntimeIntegratio
     }
     @Override public Map<String,Object> meterMap(){return R8GuardChannel.na("No native execution is admitted by the currently installed compiler-only runtime producer");}
     @Override public Map<String,Object> runtime(){return R8GuardChannel.na("No native execution is admitted by the currently installed compiler-only runtime producer");}
-    @Override public void stop(String reason){stopped=true;if(actors!=null)actors.ledger().closeAdmissions();}
+    @Override public void stop(String reason){stopped=true;if(actors!=null)actors.ledger().closeAdmissions();if(modelActor!=null)modelActor.stop(reason);}
     @Override public R8EffectBroker.Provider effectProvider(R8Policy.Grant actual,R8Budget actualBudget){
         if(actual!=grant||actualBudget!=budget)throw blocked("Actual common effect ledger differs");
         return new R8EffectBroker.Provider(){

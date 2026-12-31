@@ -58,10 +58,14 @@ final class R8RepairAdmission {
     private final R8Budget budget;
     private final DefectResolver defects;
     private final ExplicitAuthority authority;
+    private final java.util.function.Supplier<ContentRef> guardedCapacity;
     private final Set<String> admittedNext=new HashSet<>(),automaticPrior=new HashSet<>();
     R8RepairAdmission(R8EvidenceStore store,R8StageJournal journal,R8Budget budget,DefectResolver resolver,ExplicitAuthority authority){
+        this(store,journal,budget,resolver,authority,null);
+    }
+    R8RepairAdmission(R8EvidenceStore store,R8StageJournal journal,R8Budget budget,DefectResolver resolver,ExplicitAuthority authority,java.util.function.Supplier<ContentRef> guardedCapacity){
         this.store=Objects.requireNonNull(store);this.journal=Objects.requireNonNull(journal);this.budget=Objects.requireNonNull(budget);
-        this.defects=resolver;this.authority=authority;
+        this.defects=resolver;this.authority=authority;this.guardedCapacity=guardedCapacity;
         same(store.identity(),journal.snapshot().identity(),"Repair admission journal");
     }
 
@@ -400,6 +404,7 @@ final class R8RepairAdmission {
     }
 
     private ContentRef retainRemaining(R8RequestScope.Matched matched,Context context,String prefix){
+        if(guardedCapacity!=null)return retainGuardedRemaining(matched,context,prefix);
         Map<String,Object> snapshot;
         Map<String,Object> remaining=new TreeMap<>();
         long wall;
@@ -431,6 +436,37 @@ final class R8RepairAdmission {
         byte[] bytes=Json.canonicalMetadataBytes(body,matched.grant().profile().cap("per_file_bytes"),
                 Math.toIntExact(matched.grant().profile().cap("parse_depth")),store::checkpointGuarded);
         // Actual price/count/whole reservation must still occur in the normal invocation preflight.
+        return store.putBytes(prefix+"-repair-remaining-budget","application/json",bytes);
+    }
+    private ContentRef retainGuardedRemaining(R8RequestScope.Matched matched,Context context,String prefix){
+        ContentRef guardedObservation=guardedCapacity.get();
+        present(guardedObservation);Map<String,Object> capacity=store.readJson(guardedObservation);
+        same("AIC.ModelCapacity/1",capacity.get("schema"),"Guarded repair capacity schema");
+        same("REPAIR_ADMISSION",capacity.get("purpose"),"Guarded repair capacity purpose");
+        same(context.identity().wire(),capacity.get("identity"),"Guarded repair capacity run");
+        same(context.next().operationId(),capacity.get("operation_id"),"Guarded repair capacity operation");
+        same(store.guardRef(matched.guardRef()).wire(),capacity.get("binding_ref"),"Guarded repair capacity binding");
+        Map<String,Object> snapshot=object(capacity.get("actual_ledger")),remaining=new TreeMap<>(object(capacity.get("remaining")));
+        if(Boolean.TRUE.equals(snapshot.get("uncertain"))||Boolean.TRUE.equals(snapshot.get("actual_known_violation")))
+            throw blocked("Repair admission is frozen by unresolved or violated authoritative resource accounting");
+        if(R8Budget.unsigned(remaining.get("model_logical_attempts"))<1||R8Budget.unsigned(remaining.get("model_input_tokens"))<1||
+                R8Budget.unsigned(remaining.get("model_output_tokens"))<1||R8Budget.unsigned(capacity.get("run_wall_ms"))<1||
+                R8Budget.unsigned(capacity.get("wall_ms"))<1)
+            throw blocked("No authoritative remaining logical/token/wall budget for a separate repair");
+        Map<String,Object> adapter=read(matched.modelScope().adapter(),MODEL,"AdapterDescriptor");
+        if("REAL_REMOTE".equals(adapter.get("origin_kind"))&&(R8Budget.unsigned(remaining.get("model_physical_requests"))<2||
+                R8Budget.unsigned(remaining.get("network_request_count"))<2||R8Budget.unsigned(remaining.get("network_in_bytes"))<1||
+                R8Budget.unsigned(remaining.get("network_out_bytes"))<1))
+            throw blocked("Authoritative remaining OpenAI repair budget cannot reserve count and generation HTTP starts");
+        BigDecimal available=new BigDecimal(text(capacity,"remaining_cost_usd"));
+        if(available.signum()<0)throw blocked("No authoritative remaining cost reservation capacity");
+        remaining.put("cost_usd",available.toPlainString());remaining.put("run_wall_ms",capacity.get("run_wall_ms"));
+        Map<String,Object> body=Json.obj("schema","AIC.RepairRemainingBudget/1","identity",context.identity().wire(),
+                "attempt_id",context.next().attemptId(),"original_request_ref",context.request().wire(),
+                "resource_profile_ref",matched.profiles().resource().wire(),"actual_ledger",snapshot,"guard_capacity_ref",guardedObservation.wire(),
+                "remaining",remaining,"state","PRE_ADMISSION_OBSERVED");
+        byte[] bytes=Json.canonicalMetadataBytes(body,matched.grant().profile().cap("per_file_bytes"),
+                Math.toIntExact(matched.grant().profile().cap("parse_depth")),store::checkpointGuarded);
         return store.putBytes(prefix+"-repair-remaining-budget","application/json",bytes);
     }
 

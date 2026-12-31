@@ -32,8 +32,15 @@ public final class R8GuardedCompilationWorker {
     record Prepared(R8EvidenceStore store,R8StageJournal journal,R8Policy.Grant grant,R8Budget budget,
                     ContentRef request,ContentRef guard,ContentRef authorization,ContentRef resources,
                     ContentRef target,List<ContentRef> profiles,Map<String,Object> optimization,
-                    R8NativeCompilation.Intent intent,R8SemanticDomains.Validation validation,List<R8SemanticDomains.Validation> modules){
-        Prepared{profiles=List.copyOf(profiles);optimization=Map.copyOf(optimization);modules=List.copyOf(modules);}
+                    R8NativeCompilation.Intent intent,R8SemanticDomains.Validation validation,List<R8SemanticDomains.Validation> modules,
+                    List<R8StageJournal.Dependency> preservationDependencies){
+        Prepared{profiles=List.copyOf(profiles);optimization=Map.copyOf(optimization);modules=List.copyOf(modules);preservationDependencies=List.copyOf(preservationDependencies);}
+        Prepared(R8EvidenceStore store,R8StageJournal journal,R8Policy.Grant grant,R8Budget budget,
+                 ContentRef request,ContentRef guard,ContentRef authorization,ContentRef resources,ContentRef target,
+                 List<ContentRef> profiles,Map<String,Object> optimization,R8NativeCompilation.Intent intent,
+                 R8SemanticDomains.Validation validation,List<R8SemanticDomains.Validation> modules){
+            this(store,journal,grant,budget,request,guard,authorization,resources,target,profiles,optimization,intent,validation,modules,List.of());
+        }
     }
     record NativeBuild(ContentRef artifact,List<R8NativeObjectPipeline.Written> objects,
                        R8NativeStaticArchivePipeline.BuildResult archive,R8NativeLinkCoordinator.Result linked,
@@ -303,7 +310,7 @@ public final class R8GuardedCompilationWorker {
             R8NativeObjectPipeline.ObjectProfiles profiles,String objectId,String prefix){
         require(actual.compilerInstallation().intent()==prepared.intent(),"E_ARTIFACT_CONFLICT","Installed native compiler uses a different direct intention");
         return R8NativeObjectPipeline.rootUnit(prepared.store(),prepared.journal(),prepared.validation(),actual,prepared.resources(),prepared.optimization(),
-                prepared.profiles(),buildBasis,List.of(),lowerResource,encodeResource,writeResource,profiles,objectId,prefix);
+                prepared.profiles(),buildBasis,prepared.preservationDependencies(),lowerResource,encodeResource,writeResource,profiles,objectId,prefix);
     }
 
     /** Same selected native construction for direct compile and an admitted model attempt. */
@@ -317,7 +324,8 @@ public final class R8GuardedCompilationWorker {
         for(int i=0;i<prepared.modules().size();i++){
             var validation=prepared.modules().get(i);String prefix=attempt+"-native-module-"+i;
             var platform=new R8InstalledNativePlatform(store,selected.installation(),validation.result().accepted(),validation.admitted(journal),resources,prefix+"-installed");
-            var actual=R8NativeObjectPipeline.moduleUnit(store,journal,validation,platform,resources,prepared.optimization(),prepared.profiles(),basis,List.of(),prepared.modules(),
+            var actual=R8NativeObjectPipeline.moduleUnit(store,journal,validation,platform,resources,prepared.optimization(),prepared.profiles(),basis,
+                    validation==prepared.validation()?prepared.preservationDependencies():List.of(),prepared.modules(),
                     admission,admission,admission,profiles,prefix+"-object",prefix);
             units.add(actual);if(validation==prepared.validation())root=actual;
         }

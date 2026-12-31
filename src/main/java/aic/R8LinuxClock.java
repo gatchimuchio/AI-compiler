@@ -190,10 +190,10 @@ final class R8LinuxClock {
     static void execCompilerTool(String directory,List<String> argv,Map<String,String> env,String stdin,String stdout,String stderr)throws Exception{
         execTool(directory,argv,env,stdin,stdout,stderr,0);
     }
-    /** fd3 is exclusively the independently verified manager ledger descriptor. All
-     * other inherited descriptors remain close-on-exec, including additional JVM FDs. */
+    /** The independently verified contiguous manager backing descriptors cross
+     * exec; every other inherited descriptor remains close-on-exec. */
     static void execNativeWithLedger(String directory,List<String> argv,Map<String,String> env,String stdin,String stdout,String stderr,int backingCount)throws Exception{
-        if(backingCount<1||backingCount>2)throw new IllegalStateException("Actual native backing descriptor count differs");execTool(directory,argv,env,stdin,stdout,stderr,backingCount);
+        if(backingCount<1||backingCount>Integer.MAX_VALUE-3)throw new IllegalStateException("Actual native backing descriptor count differs");execTool(directory,argv,env,stdin,stdout,stderr,backingCount);
     }
     private static void execTool(String directory,List<String> argv,Map<String,String> env,String stdin,String stdout,String stderr,int backingCount)throws Exception{
         try(ResourceScope s=ResourceScope.newConfinedScope()){

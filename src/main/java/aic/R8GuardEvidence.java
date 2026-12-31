@@ -528,12 +528,12 @@ final class R8GuardEvidence {
                         List<R8ExecutionGuard.Outcome> outcomes,R8ExecutionGuard.PublicationProof wholeProof,
                         Ref workerTerminal,Ref managedLedger,Ref actorLifecycle,Ref commonActorLedger,
                         boolean commonActorComplete,boolean commonActorViolation,List<Map<String,Object>> admissionEvents,
-                        Map<String,Object> firstTrapValue,boolean explicitlyStopped){
+                        Map<String,Object> firstTrapValue,boolean explicitlyStopped,boolean actualManagedDenial){
         R8Schema.ofAsset(GUARD).validate("GuardBinding",binding);
         require("ARMED".equals(binding.get("state"))&&wholeProof.runId().equals(binding.get("run_id"))
                 &&known(measurementRef).equals(binding.get("measurement_plan_ref")),"Final evidence scope mismatch");
         IdentityHashMap<R8ExecutionGuard.Sample,R8GuardSupervisor.StageSample> associated=new IdentityHashMap<>();
-        boolean complete=true,started=false,quiet=!outcomes.isEmpty(),violation=budget.limitViolated()||broker.knownViolation()||commonActorViolation
+        boolean complete=true,started=false,quiet=!outcomes.isEmpty(),violation=budget.limitViolated()||broker.knownViolation()||commonActorViolation||actualManagedDenial
                 ||Boolean.TRUE.equals(wholeProof.evidence().get("known_resource_violation"));
         for(R8GuardSupervisor.StageSample item:stageSamples)
             if(associated.put(item.sample(),item)!=null)complete=false;
