@@ -4,6 +4,7 @@ import aic.R8MachineIR.Label;
 import aic.R8MachineIR.Reg;
 import aic.R8NativeGuardLowering.NativeContext;
 import aic.R8NativeManagedLowering.Environment;
+import aic.R8NativeValueLowering.Slot;
 import java.util.*;
 import static aic.R8NativeGuardLowering.*;
 
@@ -20,9 +21,18 @@ final class R8InstalledNativeOperations {
     private final R8LegalIR.Result legal;
     private final R8NativeActorLowering actors;
     private final Map<R8LegalIR.Operation,Ports> installed=new IdentityHashMap<>();
+    private final R8NativePlanProducer.Registry registry;
+    private final R8LogicalLayout.Layouts layouts;
+
+    /** Product-owned operation authority construction for the actual admitted module and type registry. */
+    R8InstalledNativeOperations(R8LegalIR.Result legal,R8NativeActorLowering actors,R8NativePlanProducer.Registry registry,R8LogicalLayout.Layouts layouts){
+        this.legal=Objects.requireNonNull(legal);this.actors=Objects.requireNonNull(actors);this.registry=Objects.requireNonNull(registry);this.layouts=Objects.requireNonNull(layouts);
+        if(layouts.graph()!=legal.graph()||actors.catalog().legalizations().stream().noneMatch(actual->actual==legal)||!registry.types().typeIndices().keySet().equals(legal.graph().types().keySet()))throw invalid("Actual native operation graph, type registry or source catalog differs");
+    }
 
     R8InstalledNativeOperations(R8LegalIR.Result legal,R8NativeActorLowering actors,Map<R8LegalIR.Operation,Ports> selected){
         this.legal=Objects.requireNonNull(legal);this.actors=Objects.requireNonNull(actors);
+        registry=null;layouts=null;
         if(actors.catalog().legalizations().stream().noneMatch(actual->actual==legal))throw invalid("Actual native operation site catalog differs from module legalization");
         for(var entry:selected.entrySet()){
             if(legal.operations().stream().noneMatch(operation->operation==entry.getKey())||installed.put(entry.getKey(),Objects.requireNonNull(entry.getValue()))!=null)
@@ -37,6 +47,11 @@ final class R8InstalledNativeOperations {
     private R8NativeArenaDispatch.Growth growth(Ports selected){return selected.arena()==null?null:selected.arena().growth();}
 
     R8NativeArenaDispatch.RuntimeBinding arena(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,Environment managed,Label unknown){
+        if(registry!=null){
+            if(managed.graph()!=legal.graph()||legal.operations().stream().noneMatch(actual->actual==operation))throw invalid("Actual generated arena operation differs from admitted source");
+            var runtime=R8NativeOperationGuardRoot.arena(b,context,managed,unknown);
+            return new R8NativeArenaDispatch.RuntimeBinding(runtime,managed,new R8NativeArenaObserver(runtime,managed,actors,operation),null);
+        }
         Ports selected=ports(operation,managed);ArenaPorts authority=selected.arena();
         if(authority==null)throw invalid("Actual installed arena observation authority is unavailable");
         var runtime=R8NativeOperationGuardRoot.arena(b,context,managed,unknown);
@@ -63,6 +78,28 @@ final class R8InstalledNativeOperations {
 
     R8NativeSsaCarrier.Authority aggregateValueAuthority(R8LegalIR.Operation operation,Environment managed){
         // The aggregate emitter itself checks protected leaves at the selected active path; unavailable registry authorities never create usable carriers.
+        if(registry!=null){
+            if(managed.graph()!=legal.graph()||legal.operations().stream().noneMatch(actual->actual==operation))throw invalid("Actual generated aggregate occurrence differs");
+            return null;
+        }
         return ports(operation,managed).carriers();
+    }
+
+    /** Managed integer/boolean atomic machine binding using the actual protected allocation lease, event and clock roots. */
+    R8NativeCompilation.AtomicMachine atomic(R8WordBuilder b,NativeContext context,R8LegalIR.Operation operation,R8AtomicDomain.Binding accepted,List<Slot> operands,Slot result,Label unknown){
+        if(registry==null||accepted.request().graph()!=legal.graph()||accepted.request().node().node()!=operation.node()||!accepted.managed())throw invalid("Actual accepted managed atomic operation differs");
+        var request=accepted.request();if(request.fence())throw invalid("Actual fence successor token transfer authority unavailable");
+        if(operands.isEmpty()||request.referenceType()==null||request.type()==null)throw invalid("Actual atomic reference/result types unavailable");
+        var actor=actors.scope(b,context,unknown);Environment managed=new Environment(legal.graph(),layouts,registry.types().typeIndices(),context,actor.actor(),actor.scope());
+        var runtime=R8NativeOperationGuardRoot.arena(b,context,managed,unknown);var admitted=actors.activeAdmission(b,context,operation,unknown);var identity=R8NativeActorLowering.currentIdentity(b,context,unknown);
+        Reg referenceType=managed.index(b,request.referenceType()),pointeeType=managed.index(b,request.type());
+        Reg directory=directory(b,context,unknown),gate=directoryLock(b,directory);Label bad=b.label("atomic-scope-unknown"),validated=b.label("atomic-scope-admitted");
+        acquire(b,gate);var ref=reference(b,directory,operands.get(0).registers().get(0),referenceType,bad);nonzero(b,ref.leaseId(),bad);
+        Reg lease=lookup(b,table(b,directory,"LeaseRecord",bad),ref.leaseId(),bad);expectedField(b,lease,"LeaseRecord","state",R8NativeSidecars.enumCode("ENUM_LEASE_STATE","ACTIVE"),bad);
+        equal(b,field(b,lease,"LeaseRecord","allocation_id"),ref.allocationId(),bad);equal(b,field(b,lease,"LeaseRecord","generation"),ref.generation(),bad);equal(b,field(b,lease,"LeaseRecord","holder_scope"),runtime.scope(),bad);
+        Reg locationScope=field(b,lease,"LeaseRecord","shared_scope");nonzero(b,locationScope,bad);release(b,gate);b.jump(validated);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(validated);
+        Label unavailable=b.label("atomic-event-backing-unavailable"),done=b.label("atomic-event-backing-bound");
+        var actual=R8NativeOperationEvents.atomic(b,runtime,R8NativeOperationEvents.roots(b,context,unknown),identity,admitted.slot().semanticSite(),request.operation(),request.width().intValueExact(),request.alignment().longValueExact(),request.order().name(),request.failureOrder()==null?null:request.failureOrder().name(),referenceType,pointeeType,locationScope,unavailable,unknown);
+        b.jump(done);b.mark(unavailable);b.status(3);b.mark(done);return new R8NativeCompilation.AtomicMachine(actual.geometry(),actual.trace(),null);
     }
 }

@@ -6,6 +6,7 @@ import aic.R8StageJournal.Operation;
 import aic.R8StageJournal.Role;
 import aic.R8StageJournal.Status;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -162,8 +163,22 @@ public final class R8GuardedCompilationWorker {
                         graph->new R8SemanticDomains.Registrations(List.of(),List.of(),List.of(),List.of(),List.of()));
                 Prepared prepared=prepare(store,journal,grant,budget,inputs,guard,authorization,resources,target,admission,attempt,authorities);
                 status=prepared.validation().result().status();
-                if(status==Status.PASS){status=Status.BLOCKED;Operation lower=journal.open(R8Product.Stage.LOWER,attempt,attempt+"-lower",List.of(prepared.validation().result().accepted().typedRef()),List.of(prior(journal,prepared.validation().operation())));
-                    journal.refuse(lower,status,List.of(R8StageJournal.Diagnostic.simple(R8Product.Stage.LOWER,code,"NATIVE_INSTALLATION",R8StageJournal.Severity.ERROR,detail,admission,R8StageJournal.Effects.NO_EFFECT)),admission);}
+                if(status==Status.PASS){
+                    List<ContentRef> lowerInputs=new ArrayList<>(List.of(prepared.validation().result().accepted().typedRef()));
+                    try{
+                        ContentRef providerProfile=register(store,scope.providerProfile(),true);
+                        var material=R8NativeTargetInstallation.material(store,journal,prepared.validation(),prepared.intent(),guard,authorization,resources,providerProfile,target,attempt+"-target");
+                        lowerInputs.addAll(List.of(material.abi(),material.runtime(),material.objectFormat(),material.root(),material.loader(),material.receipt()));
+                        lowerInputs.add(R8BuildProvenance.workerBasis(worker,prepared,material,attempt+"-build-identity"));
+                        code="E_ENFORCEMENT_UNAVAILABLE";
+                        detail="The installed target sources are admitted, but the physical native runtime root and private frame providers are unavailable";
+                        status=Status.BLOCKED;
+                    }catch(AicException failure){
+                        code=failure.code();detail=failure.getMessage();status=code.equals("E_ENFORCEMENT_UNAVAILABLE")?Status.BLOCKED:Status.REJECTED;
+                    }
+                    Operation lower=journal.open(R8Product.Stage.LOWER,attempt,attempt+"-lower",List.copyOf(lowerInputs),List.of(prior(journal,prepared.validation().operation())));
+                    journal.refuse(lower,status,List.of(R8StageJournal.Diagnostic.simple(R8Product.Stage.LOWER,code,"NATIVE_INSTALLATION",R8StageJournal.Severity.ERROR,detail,admission,R8StageJournal.Effects.NO_EFFECT)),admission);
+                }
                 else if(!prepared.validation().result().diagnostics().isEmpty()){var diagnostic=prepared.validation().result().diagnostics().get(0);code=diagnostic.code();detail=diagnostic.message();}
             }else detail="Actual integrated worker operation unavailable for "+grant.operation();
         }catch(AicException failure){code=failure.code();detail=failure.getMessage();status=code.equals("E_ENFORCEMENT_UNAVAILABLE")?Status.BLOCKED:Status.REJECTED;

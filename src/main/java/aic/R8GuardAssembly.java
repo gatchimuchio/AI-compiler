@@ -207,6 +207,9 @@ public final class R8GuardAssembly {
             @Override public Map<String,Object> metadata(String id,Object value){
                 return storeJson(stage,pre,id,value).wire();
             }
+            @Override public Map<String,Object> exactJson(String id,byte[] bytes){
+                Json.parse(bytes);return store(stage,pre,id,bytes,"application/json",true).wire();
+            }
             @Override public Map<String,Object> approval(String id,byte[] actualBytes){
                 return store(stage,pre,id,actualBytes,"application/octet-stream",false).wire();
             }
@@ -215,6 +218,7 @@ public final class R8GuardAssembly {
         Map<String,Object> providerDocument=new java.util.LinkedHashMap<>(host.providerProfile(retained));
         List<Object> sources=new ArrayList<>(Json.array(providerDocument.get("source_evidence_refs")));
         sources.add(workerGrant.wire());sources.add(targets.wire());
+        sources.addAll(R8NativeTargetInstallation.publish(host,targets,retained));
         if(grant.permittedActions().contains(R8Policy.Action.COMMIT_ARTIFACT)){
             grant.require(R8Policy.Action.COMMIT_ARTIFACT);
             Path bundle=stage.directory(),marker=bundle.resolve(Archive.MANIFEST);

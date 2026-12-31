@@ -1,6 +1,8 @@
 package aic;
 
 import aic.R8EvidenceStore.ContentRef;
+import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -22,6 +24,85 @@ final class R8BuildProvenance {
         required(actual.get("identity").equals(store.identity().wire())&&Json.array(actual.get("output_refs")).isEmpty(),"Build identity basis must refer to actual run before its outputs exist");
         verifyRefs(store,actual);
         return store.putBytes(id,"application/json",Json.canonicalBytes(actual,budget.cap("per_file_bytes")));
+    }
+
+    /** BuildRecord basis from the same-JAR worker and the exact installed target selected for this request. */
+    static ContentRef workerBasis(R8GuardWorker.Session worker,R8GuardedCompilationWorker.Prepared prepared,
+                                  R8NativeTargetInstallation.Material selected,String id)throws IOException{
+        R8EvidenceStore store=prepared.store();var budget=prepared.budget().profile();
+        store.checkpointGuarded();
+        required(selected.intent()==prepared.intent()&&selected.grant()==prepared.grant(),
+                "Build provenance installation is from another request");
+        ContentRef jar=actual(store,R8GuardChannel.Ref.read(worker.launchPlan().get("compiler_jar_ref"))),
+                java=actual(store,R8GuardChannel.Ref.read(worker.launchPlan().get("java_executable_ref"))),
+                host=actual(store,worker.scope().hostProfile());
+        Map<String,Object> build;
+        ContentRef metadata;
+        try(var input=R8BuildProvenance.class.getResourceAsStream("/aic/java-build.json")){
+            required(input!=null,"The verified compiler JAR has no build metadata");
+            byte[] bytes=input.readNBytes(65_537);required(bytes.length<=65_536,"Compiler build metadata exceeds its maximum extent");
+            build=Json.object(Json.parse(bytes));required("17".equals(build.get("java_release")),"Compiler JAR release differs from Java 17");
+            metadata=store.putBytes(id+"-compiler-metadata","application/json",bytes);
+        }
+        var sourceDirty=Json.object(build.get("source_dirty"));
+        Object clean="KNOWN".equals(sourceDirty.get("state"))&&sourceDirty.get("value") instanceof Boolean dirty
+                ?R8EvidenceStore.known(!dirty):R8EvidenceStore.unknown("Compiler source status was not recorded");
+        ContentRef javac=ContentRef.notCreated("Build compiler binary is not retained");
+        if(build.get("javac_fingerprint") instanceof List<?> fingerprint&&fingerprint.size()==2){
+            var hash=Json.object(fingerprint.get(0));var extent=Json.object(fingerprint.get(1));
+            if("KNOWN".equals(hash.get("state"))&&"KNOWN".equals(extent.get("state"))){
+                var observed=new R8EvidenceStore.ObservedHash(Json.text(hash.get("value")),R8Budget.unsigned(extent.get("value")),
+                        "application/octet-stream",store.guardRef(metadata));
+                javac=ContentRef.hashOnly(id+"-javac",observed,"Build compiler digest retained in verified JAR metadata");
+            }
+        }
+        var graph=selected.resolved();
+        LinkedHashSet<ContentRef> sources=new LinkedHashSet<>();sources.add(metadata);
+        for(var module:graph.resolution().modules()){sources.add(module.source());sources.add(module.canonical());}
+        LinkedHashSet<ContentRef> dependencies=new LinkedHashSet<>();
+        for(var dependency:graph.resolution().dependencies())dependencies.addAll(dependency.evidence());
+        var request=store.readJson(prepared.request());var format=store.readJson(prepared.profiles().get(0));
+        List<ContentRef> schemas=new ArrayList<>();
+        for(String name:List.of("schema","single_codec_descriptor","opcode_slots","meaning_card_projection","meaning_encoding_contract")){
+            Map<String,Object> pin=Json.object(format.get(name));String asset=Json.text(pin.get("path"));
+            byte[] bytes=R8Product.current().asset(asset);
+            required(Archive.sha256(bytes).equals(pin.get("sha256")),"Actual format design asset differs: "+asset);
+            schemas.add(store.putBytes(id+"-"+name,"application/json",bytes));
+        }
+        schemas.add(prepared.profiles().get(0));schemas.add(prepared.profiles().get(1));
+        List<ContentRef> isa=new ArrayList<>();
+        for(String name:List.of("DP13_FinalTargetProfileBindings.jsonl","DP13_FinalFormRegistry.jsonl","DP13_FinalRelocationRegistry.jsonl"))
+            isa.add(store.putBytes(id+"-"+name,"application/json",R8Product.current().asset(name)));
+        var runtime=new ArrayList<>(List.of(selected.runtime(),selected.root(),selected.loader(),selected.receipt()));
+        if(selected.sdk().present())runtime.add(selected.sdk());
+        var unavailable=R8EvidenceStore.unknown("Build tool path or version not recorded");
+        Object path=ProcessHandle.current().info().command().map(R8EvidenceStore::known).orElseGet(()->R8EvidenceStore.unknown("Actual worker executable path unavailable"));
+        String version=System.getProperty("java.runtime.version");
+        Map<String,Object> identity=Json.obj("schema","AIC.BuildRecord/2","identity",store.identity().wire(),
+                "attempt_id",R8EvidenceStore.known(prepared.validation().operation().attemptId()),
+                "compiler_commit",build.getOrDefault("source_commit",R8EvidenceStore.unknown("Compiler commit unavailable")),
+                "source_tree_clean",clean,"dirty_diff_ref",ContentRef.notCreated("Build metadata does not retain an actual dirty diff").wire(),
+                "compiler_jar",jar.wire(),"build_tool",Json.obj("name","javac","path",build.getOrDefault("javac_path",unavailable),
+                        "version",build.getOrDefault("javac_version",unavailable),"binary",javac.wire()),
+                "runtime_jdk",Json.obj("name","java","path",path,"version",version==null?unavailable:R8EvidenceStore.known(version),"binary",java.wire()),
+                "host_profile_ref",host.wire(),"target_profile_ref",prepared.target().wire(),"isa_snapshot_refs",wires(isa),
+                "abi_snapshot_refs",wires(List.of(selected.abi())),"format_snapshot_refs",wires(List.of(selected.objectFormat())),
+                "schema_card_refs",wires(schemas),"runtime_refs",wires(runtime),"settings_ref",prepared.profiles().get(4).wire(),
+                "format_version",R8EvidenceStore.known(Json.text(Json.object(request.get("format_profile")).get("version"))),
+                "semantic_version",R8EvidenceStore.known(R8Product.SEMANTIC_VERSION),"ir_version",R8EvidenceStore.known("AIC.R8.TypedIR/1"),
+                "codegen_version",R8EvidenceStore.known("AIC.LegalIR/1; AIC.MIR/1"),"encoder_version",R8EvidenceStore.known("AIC.EncoderOutput/1"),
+                "writer_version",R8EvidenceStore.known("AIC.FormatRecord/3"),"linker_version",R8EvidenceStore.na("No external native linker has started"),
+                "source_refs",wires(List.copyOf(sources)),"dependency_refs",wires(List.copyOf(dependencies)),
+                "external_tools",R8EvidenceStore.na("No external build tool invocation has started"),"output_refs",List.of());
+        return retainBasis(store,id,identity,budget);
+    }
+
+    private static List<Map<String,Object>> wires(List<ContentRef> refs){return refs.stream().map(ContentRef::wire).toList();}
+    private static ContentRef actual(R8EvidenceStore store,R8GuardChannel.Ref ref){
+        for(ContentRef existing:store.references())if(ref.artifactId().equals(existing.artifactId())){
+            required(store.guardRef(existing).equals(ref),"Actual worker image or host identity conflicts with retained input");return existing;
+        }
+        return store.registerGuarded(ref,ref.mediaType().equals("application/json"),null);
     }
 
     static ContentRef retainStage(R8EvidenceStore store,String id,ContentRef basis,R8StageJournal.Operation operation,

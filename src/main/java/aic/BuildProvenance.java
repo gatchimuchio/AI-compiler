@@ -65,7 +65,7 @@ final class BuildProvenance {
             byte[] bytes = input.readNBytes(MAX_METADATA_BYTES + 1);
             if (bytes.length > MAX_METADATA_BYTES) return null;
             var fields = Wire.fields(Json.parse(bytes), "source_commit source_base_commit source_dirty javac_version "
-                    + "jar_version r6_schema_sha256 r7_manifest_sha256 java_release", "schema javac_path jar_path");
+                    + "jar_version r6_schema_sha256 r7_manifest_sha256 java_release", "schema javac_path jar_path javac_fingerprint jar_fingerprint");
             if (!"17".equals(fields.get("java_release"))) return null;
             Object dirty = Wire.value(fields, "source_dirty");
             if (dirty != null) Wire.yes(dirty);

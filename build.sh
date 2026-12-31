@@ -53,6 +53,18 @@ tool_path() {
     fi
 }
 
+tool_fingerprint() {
+    local path digest size
+    if path=$(command -v "$1") && path=$(realpath -e -- "$path") &&
+            digest=$(sha256sum -- "$path") && size=$(stat -Lc %s -- "$path") &&
+            [[ "$digest" =~ ^[0-9a-f]{64}\  && "$size" =~ ^[0-9]+$ ]]; then
+        digest=${digest%% *}
+        printf '[%s,%s]' "$(known_string "$digest")" "$(known_string "$size")"
+    else
+        printf '[%s,%s]' "$(unknown_value "build tool digest unavailable")" "$(unknown_value "build tool extent unavailable")"
+    fi
+}
+
 source_commit=$(unknown_value "build source is not a confirmed clean Git revision")
 source_base=$(unknown_value "no Git revision was available")
 source_dirty=$(unknown_value "build input status was not available")
@@ -80,6 +92,8 @@ r7_manifest=$(sha256sum "$root/docs/r7/SHA256SUMS")
 r7_manifest=${r7_manifest%% *}
 javac_version=$(tool_version "$javac_command" -version)
 jar_version=$(tool_version "$jar_command" --version)
+javac_fingerprint=$(tool_fingerprint "$javac_command")
+jar_fingerprint=$(tool_fingerprint "$jar_command")
 
 mkdir -p -- "$build_dir"
 # Keep the thousands of intermediate classes on the host's native temporary filesystem.
@@ -113,10 +127,16 @@ if "$git_identified" &&
     printf '%s\n' 'Build input identity changed during packaging.' >&2
     exit 1
 fi
-printf '{"source_commit":%s,"source_base_commit":%s,"source_dirty":%s,"javac_version":%s,"jar_version":%s,"javac_path":%s,"jar_path":%s,"r6_schema_sha256":%s,"r7_manifest_sha256":%s,"java_release":"17"}\n' \
+if [[ "$javac_fingerprint" != "$(tool_fingerprint "$javac_command")" ||
+      "$jar_fingerprint" != "$(tool_fingerprint "$jar_command")" ]]; then
+    printf '%s\n' 'Build tool identity changed during compilation.' >&2
+    exit 1
+fi
+printf '{"source_commit":%s,"source_base_commit":%s,"source_dirty":%s,"javac_version":%s,"jar_version":%s,"javac_path":%s,"jar_path":%s,"r6_schema_sha256":%s,"r7_manifest_sha256":%s,"java_release":"17","javac_fingerprint":%s,"jar_fingerprint":%s}\n' \
     "$source_commit" "$source_base" "$source_dirty" "$javac_version" "$jar_version" \
     "$(tool_path "$javac_command")" "$(tool_path "$jar_command")" \
-    "$(known_string "$r6_schema")" "$(known_string "$r7_manifest")" > "$classes/aic/java-build.json"
+    "$(known_string "$r6_schema")" "$(known_string "$r7_manifest")" \
+    "$javac_fingerprint" "$jar_fingerprint" > "$classes/aic/java-build.json"
 "$jar_command" --create --file "$stage/aic.jar" --main-class aic.Main -C "$classes" .
 output_stage=$(mktemp "$build_dir/.aic-jar.XXXXXXXX")
 cp -- "$stage/aic.jar" "$output_stage"

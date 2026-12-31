@@ -4269,4 +4269,70 @@ final class R8NativeArenaAllocator {
         compactAllocationRecords(b,races,"allocation_id","generation",identity);compactAllocationRecords(b,views,"allocation_id","generation",identity);setField(b,reference.allocation(),a,"state",code(b,"ENUM_ALLOC_STATE","RETIRED"));applyReturn(b,returned);
     }
 
+    /** Private ValueFrames occupy raw runtime-only storage, not user-visible reference descriptors.
+     * Each role has its own AllocationHeader. Alignment padding belongs to the preceding role so that
+     * returning all four disjoint allocations returns precisely the consumed arena interval. */
+    record PrivatePacketRole(R8NativePrivateReceipts.Role role,long extent,long alignment,Reg allocation,Reg exclusiveReservation,Reg observation){
+        PrivatePacketRole{if(extent<=0||alignment<=0||(alignment&(alignment-1))!=0)throw invalid("Invalid private packet role geometry");for(Object v:List.of(role,allocation,exclusiveReservation,observation))Objects.requireNonNull(v);}
+    }
+    private static long alignPacket(long bytes,long alignment){return Math.addExact(bytes,alignment-1)&-alignment;}
+    static List<R8NativePrivateReceipts.RoleBacking> allocatePrivatePacketLocked(R8WordBuilder b,Runtime rt,Reg directory,
+                             List<PrivatePacketRole> roles,String ownerKind,Reg ownerIdentity,Reg lifetime,Reg intervalIdentity,
+                             NewRecord recipientScope,Label capacityFailure,Label unknown){
+        if(roles.isEmpty())throw invalid("Actual private frame packet requires a nonempty role population");
+        long alignment=8,extent=0;List<Long> starts=new ArrayList<>();Set<R8NativePrivateReceipts.Role> seen=new java.util.HashSet<>();
+        for(PrivatePacketRole role:roles){if(!seen.add(role.role()))throw invalid("Duplicate private frame backing role");alignment=Math.max(alignment,role.alignment());extent=alignPacket(extent,Math.max(8,role.alignment()));starts.add(extent);extent=Math.addExact(extent,role.extent());}
+        extent=alignPacket(extent,8);
+        var scopes=table(b,directory,"OwnerScopeRecord",unknown);Reg owner=lookup(b,scopes,rt.scope(),unknown);
+        equal(b,field(b,owner,"OwnerScopeRecord","actor_id"),rt.actor(),unknown);equal(b,field(b,owner,"OwnerScopeRecord","scope_identity"),ownerIdentity,unknown);
+        equal(b,field(b,owner,"OwnerScopeRecord","lifetime_id"),lifetime,unknown);constant(b,field(b,owner,"OwnerScopeRecord","scope_kind"),R8NativeSidecars.enumCode("ENUM_SCOPE_KIND",ownerKind),unknown);
+        Table allocations=table(b,directory,"AllocationHeader",unknown);capacity(b,allocations,roles.size(),capacityFailure,unknown);
+        PreparedInsertion scopeInsertion=null;
+        if(recipientScope!=null){capacity(b,scopes,1,capacityFailure,unknown);scopeInsertion=insert(b,scopes,"owner_scope_id",List.of(recipientScope),unknown);}
+        Directory arenas=arenaDirectory(b,rt,unknown);Reg bytes=b.literal(extent),align=b.literal(alignment),zero=b.literal(0),one=b.literal(1);
+        Request request=new Request("HEAP",zero,zero,bytes,align,alignment,0,false,false);
+        Fit fit=firstFit(b,directory,arenas,rt,request,bytes,align,capacityFailure,unknown);
+        IntervalChange interval=prepareInterval(b,fit,intervalIdentity,capacityFailure,unknown);
+        List<NewRecord> records=new ArrayList<>();List<R8NativePrivateReceipts.RoleBacking> result=new ArrayList<>();
+        for(int i=0;i<roles.size();i++){
+            PrivatePacketRole role=roles.get(i);long offset=starts.get(i),next=i+1==starts.size()?extent:starts.get(i+1),charged=next-offset;
+            Reg address=checkedAdd(b,fit.address(),b.literal(offset),unknown),id=role.allocation();
+            nonzero(b,id,unknown);nonzero(b,role.exclusiveReservation(),unknown);nonzero(b,role.observation(),unknown);
+            records.add(record("AllocationHeader","allocation_id",id,"generation",one,"kind",code(b,"ENUM_ALLOCATION_KIND","HEAP"),"state",code(b,"ENUM_ALLOC_STATE","LIVE"),
+                    "size_bytes",b.literal(role.extent()),"alignment_bytes",b.literal(role.alignment()),"physical_base",address,"charged_extent_bytes",b.literal(charged),
+                    "owner_actor_id",rt.actor(),"scope_id",rt.scope(),"rights_mask",b.literal(3),"shared_mode",code(b,"ENUM_SHARED_MODE","EXCLUSIVE"),
+                    "sync_binding_id",zero,"init_bitmap_ref",zero,"cell_table_ref",zero,"lease_table_ref",zero,"pin_count",zero,"charge_id",fit.arena().charge(),"region_contract_id",fit.arena().id(),"lifetime_id",lifetime));
+            var region=new R8NativeFrameAdmission.Region("HEAP",ownerKind,address,id,one,rt.scope(),ownerIdentity,lifetime,fit.arena().charge(),fit.arena().id(),role.observation());
+            result.add(new R8NativePrivateReceipts.RoleBacking(role.role(),region,role.extent(),role.alignment(),b.literal(3),role.exclusiveReservation()));
+        }
+        PreparedInsertion insertion=insert(b,allocations,"allocation_id",records,unknown);
+        // All capacity and typed table checks precede even the first storage mutation.
+        fill(b,fit.address(),bytes,zero);applyInterval(b,fit,interval);if(scopeInsertion!=null)R8NativeMemoryTransaction.applyInsertion(b,scopeInsertion);
+        R8NativeMemoryTransaction.applyInsertion(b,insertion);physicalFence(b);
+        for(var role:result){var region=role.region();Reg allocation=lookup(b,table(b,directory,"AllocationHeader",unknown),region.allocation(),unknown);
+            equal(b,field(b,allocation,"AllocationHeader","physical_base"),region.address(),unknown);equal(b,field(b,allocation,"AllocationHeader","region_contract_id"),region.regionContract(),unknown);equal(b,field(b,allocation,"AllocationHeader","charge_id"),region.charge(),unknown);
+        }
+        return List.copyOf(result);
+    }
+
+    /** Return only the exact exclusive runtime packet allocation, never an ordinary managed value. */
+    static void releasePrivatePacketLocked(R8WordBuilder b,Runtime rt,Reg directory,R8NativePrivateReceipts.RoleBacking role,Reg returnIdentity,Label unknown){
+        var region=role.region();String kind="AllocationHeader";
+        Reg row=lookup(b,table(b,directory,kind,unknown),region.allocation(),unknown);
+        equal(b,field(b,row,kind,"generation"),region.generation(),unknown);expectedField(b,row,kind,"kind",R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","HEAP"),unknown);
+        expectedField(b,row,kind,"state",R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"),unknown);expectedField(b,row,kind,"shared_mode",R8NativeSidecars.enumCode("ENUM_SHARED_MODE","EXCLUSIVE"),unknown);
+        equal(b,field(b,row,kind,"owner_actor_id"),rt.actor(),unknown);equal(b,field(b,row,kind,"scope_id"),region.scope(),unknown);equal(b,field(b,row,kind,"lifetime_id"),region.lifetime(),unknown);
+        equal(b,field(b,row,kind,"physical_base"),region.address(),unknown);constant(b,field(b,row,kind,"size_bytes"),role.extent(),unknown);constant(b,field(b,row,kind,"alignment_bytes"),role.alignment(),unknown);
+        equal(b,field(b,row,kind,"region_contract_id"),region.regionContract(),unknown);equal(b,field(b,row,kind,"charge_id"),region.charge(),unknown);constant(b,field(b,row,kind,"rights_mask"),3,unknown);constant(b,role.rights(),3,unknown);
+        for(String name:List.of("init_bitmap_ref","cell_table_ref","lease_table_ref","pin_count","sync_binding_id"))constant(b,field(b,row,kind,name),0,unknown);
+        AllocationIdentity identity=new AllocationIdentity(row,region.allocation(),region.generation());noLiveAtomic(b,directory,identity,unknown,unknown);
+        matchingReferences(b,directory,identity,(d,p,s,path)->b.jump(unknown),unknown);
+        Arena backing=arena(b,arenaDirectory(b,rt,unknown),region.regionContract(),unknown);equal(b,backing.charge(),region.charge(),unknown);
+        constant(b,backing.kind(),R8NativeSidecars.enumCode("ENUM_ALLOCATION_KIND","HEAP"),unknown);constant(b,backing.state(),R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"),unknown);
+        Reg bytes=field(b,row,kind,"charged_extent_bytes"),lower=checkedSubtract(b,region.address(),backing.base(),unknown),upper=checkedAdd(b,lower,bytes,unknown);
+        atMost(b,b.literal(role.extent()),bytes,unknown);atMost(b,upper,backing.extent(),unknown);
+        ReturnedExtent returned=prepareReturn(b,directory,backing,lower,upper,returnIdentity,unknown,unknown);
+        fill(b,region.address(),bytes,b.literal(0));setField(b,row,kind,"state",code(b,"ENUM_ALLOC_STATE","RETIRED"));applyReturn(b,returned);physicalFence(b);
+    }
+
 }

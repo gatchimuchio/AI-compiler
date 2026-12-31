@@ -154,6 +154,7 @@ final class R8HostProviders {
         Map<String,Object> asset(String asset,String id);
         Map<String,Object> pin(PinnedFile pin,String id);
         Map<String,Object> metadata(String id,Object value);
+        Map<String,Object> exactJson(String id,byte[] bytes);
         Map<String,Object> approval(String id,byte[] actualBytes);
     }
     private static Path sandboxFile(LinuxFacilities l,Path inside){
@@ -333,14 +334,17 @@ final class R8HostProviders {
                 case MACOS->f.controlArchitecture()==Architecture.AARCH64?"Darwin arm64":"Darwin x86-64";
             };
             Map<String,Object> approval=new LinkedHashMap<>(prepared.approvalRecord);
-            approval.put("actual_approval_ref",retained.approval("scoped-host-control-approval-original",prepared.approvalBytes.clone()));
+            Map<String,Object> originalApproval=retained.approval("scoped-host-control-approval-original",prepared.approvalBytes.clone());
+            approval.put("actual_approval_ref",originalApproval);
+            Map<String,Object> controlApproval=retained.metadata("scoped-host-control-approval",approval);
+            sources.add(originalApproval);sources.add(controlApproval);
             Map<String,Object> profile=Json.obj("schema","AIC.GuardProviderProfile/1","provider_id",prepared.providerId,"version","1",
                     "host_id",grant.host().id,"actual_os_build",f.actualOsBuild(),"architecture",f.nativeArchitecture().name(),
                     "protocol","AIC.GuardChannel/1","host_profile_ref",retained.asset("DP01_ProfileRegistry.json","host-profile"),
                     "target_registry_ref",retained.asset("DP24_FinalTargetRegistry.jsonl","R8-TARGET-REGISTRY"),
                     "host_registry_ref",retained.asset("DP24_FinalHostRegistry.jsonl","R8-HOST-REGISTRY"),
                     "provider_executable_ref",retained.pin(i.supervisorJava(),"supervisor-java"),"service_peer_identity_ref",peer,
-                    "approved_control_effect_ref",retained.metadata("scoped-host-control-approval",approval),
+                    "approved_control_effect_ref",controlApproval,
                     "privilege_scope_ref",retained.pin(i.proofFiles().get(ProofRole.PRIVILEGE_SCOPE),"host-proof-PRIVILEGE_SCOPE"),
                     "launch_argv_ref",retained.metadata("supervisor-launch-argv",argv),
                     "environment_policy_ref",retained.metadata("environment-policy",scope(prepared.selection,i,prepared.providerId).get("environmentHashes")),

@@ -287,6 +287,13 @@ final class R8EvidenceStore {
         worker.requirePayloadCapacity(artifactId,mediaType,bytes);
     }
 
+    synchronized String reservePayloadSlot(String artifactId,String mediaType,long bytes){
+        requireUnused(artifactId);nonempty(mediaType);verifyBundle();
+        if(worker==null)throw new AicException("E_PERMISSION","Payload reservation requires the actual monitored worker");
+        if(bytes<0||bytes>profile.cap("artifact_bytes"))throw new AicException("E_LIMIT","Artifact exceeds admitted bytes");
+        return worker.reservePayloadSlot(artifactId,mediaType,bytes);
+    }
+
     synchronized long payloadCapacity(String artifactId,String mediaType){
         requireUnused(artifactId);nonempty(mediaType);verifyBundle();
         if(worker==null)throw new AicException("E_PERMISSION","Payload materialization requires the actual monitored worker");

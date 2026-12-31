@@ -66,7 +66,7 @@ final class R8NativeStackProfilePublisher implements StackAuthority {
                 &&context.actualRuntime().sha256().equals(page.get("runtime_profile_sha256"))&&Objects.equals(page.get("page_size_bytes"),installed.get("page_size_bytes")),"Actual selected target page-size observation absent or mismatched");
         long bound=number(installed,"stack_bound_bytes"),pageSize=number(installed,"page_size_bytes"),modulus=number(installed,"entry_modulus"),residue=number(installed,"entry_residue");
         Target target=grant.target();long minimumResidue=x86(target)?8:0;
-        require(bound>0&&bound<=grant.profile().cap("native_memory")&&power(pageSize)&&power(modulus)&&modulus>=16&&residue<modulus&&residue%16==minimumResidue,"Approved stack geometry conflicts with actual native resource/entry ABI constraints");
+        require(bound>0&&bound<=grant.profile().compilationNativeCap("native_memory")&&power(pageSize)&&power(modulus)&&modulus>=16&&residue<modulus&&residue%16==minimumResidue,"Approved stack geometry conflicts with actual native resource/entry ABI constraints");
         require(List.of("REQUIRED","WHEN_NEEDED").contains(installed.get("frame_pointer_policy")),"Actual frame-pointer policy unavailable");
         return installed;
     }
@@ -89,7 +89,7 @@ final class R8NativeStackProfilePublisher implements StackAuthority {
     private static Map<String,Object> profile(Context c,Source s,Map<String,Object> installed,Probe selected){
         return Json.obj("schema","AIC.NativeCompilerStackProfile/1","state","ADMITTED","target_profile",c.legal().target(),"abi_profile",c.abiProfile(),"resource_profile_ref",c.resourceProfile().wire(),"guard_binding_ref",c.guard().wire(),"runtime_profile_ref",c.actualRuntime().wire(),
                 "actual_approval_ref",s.actualControlApproval().wire(),"actual_page_evidence_ref",s.actualTargetPage().wire(),"approved_installation_ref",s.installedTargetRuntime().wire(),"actual_guard_provider_profile_ref",s.providerProfile().wire(),
-                "stack_bound_bytes",installed.get("stack_bound_bytes"),"page_size_bytes",installed.get("page_size_bytes"),"entry_modulus",installed.get("entry_modulus"),"entry_residue",installed.get("entry_residue"),"native_stack_depth",Long.toString(c.grant().profile().cap("native_stack_depth")),
+                "stack_bound_bytes",installed.get("stack_bound_bytes"),"page_size_bytes",installed.get("page_size_bytes"),"entry_modulus",installed.get("entry_modulus"),"entry_residue",installed.get("entry_residue"),"native_stack_depth",Long.toString(c.grant().profile().compilationNativeCap("native_stack_depth")),
                 "frame_pointer_policy",installed.get("frame_pointer_policy"),"probe_contract_ref",selected==null?ContentRef.notCreated("No selected SDK stack probe dependency").wire():selected.contract().wire(),"actual_native_frame_reservation","NOT_RUN");
     }
     private static ContentRef retain(Context c,String id,Map<String,Object> doc){

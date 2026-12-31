@@ -129,6 +129,14 @@ final class R8Budget {
             return value;
         }
 
+        /** Static target layout only: the adopted upper bound remains meaningful when native execution
+         * is expressly outside the current grant. Actual execution continues to require cap(). */
+        long compilationNativeCap(String field) {
+            if(!Set.of("native_memory","native_stack_depth","native_heap","native_threads","native_steps").contains(field))
+                throw new AicException("E_SCHEMA","Not a static native resource bound: "+field);
+            Long actual=caps.get(field);return actual==null?reference().cap(field):actual;
+        }
+
         long stageCap(String group, R8Product.Stage stage) {
             Long value = stages.getOrDefault(group, Map.of()).get(stage.name());
             if (value == null) throw new AicException("E_LIMIT", "Stage limit unavailable: " + stage);

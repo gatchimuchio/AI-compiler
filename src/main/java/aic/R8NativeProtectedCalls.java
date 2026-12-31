@@ -388,6 +388,19 @@ final class R8NativeProtectedCalls {
     void returnPrepared(R8WordBuilder b,NativeContext context,Label unknown){
         phase(b,Objects.requireNonNull(enteredReceipts.get(b)),context,Phase.USER_ENTRY_READY,Phase.RETURN_PREPARED,Map.of(),unknown);
     }
+    /** The typed local value is already materialized and there is no runtime custody transfer. */
+    R8NativeFunctionTransport.ExitPrepared preparePlainExit(R8WordBuilder b,NativeContext context,Slot value,Reg origin,Label unknown){
+        Receipt receipt=Objects.requireNonNull(enteredReceipts.get(b));var handle=directory(b,receipt.root(),unknown);Reg gate=handle.gate();
+        Label failed=b.label("plain-return-preparation-unresolved"),ready=b.label("plain-return-prepared");acquire(b,gate);
+        PhaseEvidence proof=evidenceLocked(b,handle,context,receipt.ticket(),Phase.USER_ENTRY_READY,Phase.RETURN_PREPARED,Map.of(),failed);
+        R8NativePrivateReceipts.advanceLocked(b,handle,receipt.ticket(),Phase.USER_ENTRY_READY,Phase.RETURN_PREPARED,proof.observation(),proof.fields(),receipts(),failed);
+        release(b,gate);b.jump(ready);b.mark(failed);release(b,gate);b.jump(unknown);b.mark(ready);
+        return new R8NativeFunctionTransport.ExitPrepared(value,origin,receipt.ticket().id(),new Terminal(b.literal(0),proof.observation()));
+    }
+    R8NativeScopeRetirement.Outcome retirePlainScope(R8WordBuilder b,NativeContext context,Reg terminalEvidence,Reg cleanupEvidence,Label unknown){
+        Receipt receipt=Objects.requireNonNull(enteredReceipts.get(b));
+        return R8NativePrivateFrameStorage.retireEmptyScope(b,context,receipt.root(),terminalEvidence,cleanupEvidence,unknown);
+    }
     R8NativeCallBorrow.ArgumentReceipt returnReceipt(R8WordBuilder b,NativeContext context,Label unknown){
         Receipt receipt=Objects.requireNonNull(enteredReceipts.get(b));var handle=directory(b,receipt.root(),unknown);
         return (builder,directory,gate,started,observation,invalid)->{
@@ -402,13 +415,15 @@ final class R8NativeProtectedCalls {
         phaseLocked(b,handle,context,receipt.ticket(),Phase.RETURN_STARTED,Phase.RETURN_CUSTODY_COMMITTED,Map.of(),bad);
         release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
     }
-    void resultPacketReady(R8WordBuilder b,NativeContext context,R8NativeValueFrame.FrameAccess frame,R8NativeHelperPlans.PacketChoice choice,Slot value,Reg origin,Label unknown){
+    Reg resultPacketReady(R8WordBuilder b,NativeContext context,R8NativeValueFrame.FrameAccess frame,R8NativeHelperPlans.PacketChoice choice,Slot value,Reg origin,Label unknown){
         Receipt receipt=Objects.requireNonNull(enteredReceipts.get(b));var handle=directory(b,receipt.root(),unknown);Reg gate=handle.gate();Label bad=b.label("private-result-packet-invalid"),ready=b.label("private-result-packet-observed");acquire(b,gate);
         var rebound=R8NativeValueFrame.bindFrame(b,frame.shape(),frame.base(),frame.instance(),frame.frameSpace(),frame.bitmapSpace(),bad);equal(b,rebound.bitmap(),frame.bitmap(),bad);
         var header=R8NativeValueFrame.readPacketHeader(b,rebound,bad);equal(b,header.origin(),origin,bad);
         Slot observed=R8NativeValueFrame.loadPacketChoice(b,graph,rebound,header,choice,bad);R8NativeFunctionTransport.preservePacket(b,graph,value,observed,bad);
-        phaseLocked(b,handle,context,receipt.ticket(),Phase.RETURN_CUSTODY_COMMITTED,Phase.RESULT_PACKET_READY,Map.of(),bad);
+        PhaseEvidence proof=evidenceLocked(b,handle,context,receipt.ticket(),Phase.RETURN_CUSTODY_COMMITTED,Phase.RESULT_PACKET_READY,Map.of(),bad);
+        R8NativePrivateReceipts.advanceLocked(b,handle,receipt.ticket(),Phase.RETURN_CUSTODY_COMMITTED,Phase.RESULT_PACKET_READY,proof.observation(),proof.fields(),receipts(),bad);
         release(b,gate);b.jump(ready);b.mark(bad);release(b,gate);b.jump(unknown);b.mark(ready);
+        return proof.observation();
     }
     void beginPreparedFailure(R8WordBuilder b,NativeContext context,PreparedCall prepared,boolean unresolved,Label unknown){
         Reservation actual=reservation(b,prepared);if(actual==null)return;Receipt receipt=new Receipt(actual.root(),actual.receipt());

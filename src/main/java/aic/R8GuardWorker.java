@@ -379,6 +379,11 @@ final class R8GuardWorker {
             reservePayload(artifactId,mediaType,bytes);
         }
 
+        synchronized String reservePayloadSlot(String artifactId,String mediaType,long bytes){
+            requirePayloadCapacity(artifactId,mediaType,bytes);
+            return payloadByArtifact.get(artifactId).slot();
+        }
+
         synchronized long payloadCapacity(String artifactId,String mediaType){
             requireActive();
             PayloadSlot permit=payloadByArtifact.get(artifactId);

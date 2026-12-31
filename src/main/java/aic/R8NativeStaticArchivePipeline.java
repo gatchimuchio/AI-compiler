@@ -11,8 +11,8 @@ final class R8NativeStaticArchivePipeline {
     record Member(String id,String name,R8NativeLinkBindings.ObjectEvidence actual){
         Member{require(id!=null&&!id.isBlank()&&name!=null&&!name.isBlank(),"Actual archive member identity unavailable");Objects.requireNonNull(actual);}
     }
-    record Prepared(ContentRef plan,ContentRef order,List<Member> members,String outputArtifactId,String outputSlot,Target target){
-        Prepared{Objects.requireNonNull(plan);Objects.requireNonNull(order);members=List.copyOf(members);Objects.requireNonNull(outputArtifactId);Objects.requireNonNull(outputSlot);Objects.requireNonNull(target);}
+    record Prepared(ContentRef plan,ContentRef order,List<Member> members,String outputArtifactId,String outputSlot,Target target,R8NativeArchive.Layout layout){
+        Prepared{Objects.requireNonNull(plan);Objects.requireNonNull(order);members=List.copyOf(members);Objects.requireNonNull(outputArtifactId);Objects.requireNonNull(outputSlot);Objects.requireNonNull(target);Objects.requireNonNull(layout);}
     }
     record Result(ContentRef archive,ContentRef observation,ContentRef linkRecord,ContentRef buildRecord,ContentRef memberPreservation){}
     record BuildResult(List<R8NativeObjectPipeline.Written> objects,R8StageJournal.Operation operation,
@@ -24,7 +24,7 @@ final class R8NativeStaticArchivePipeline {
                        List<ContentRef> profiles,String outputArtifactId,String outputSlot,String prefix) {
         BuildInputs {
             for(Object value:List.of(grant,target,targetProfile,resources,resourceIdentity,authorization,guard,buildBasis,
-                    outputArtifactId,outputSlot,prefix))Objects.requireNonNull(value);
+                    outputArtifactId,prefix))Objects.requireNonNull(value);
             targetProfile=Map.copyOf(targetProfile);resourceIdentity=Map.copyOf(resourceIdentity);profiles=List.copyOf(profiles);
             require(!prefix.isBlank()&&resources.sha256().equals(resourceIdentity.get("sha256")),
                     "Actual archive resource identity differs");
@@ -113,7 +113,7 @@ final class R8NativeStaticArchivePipeline {
         check.check();store.checkpointGuarded();grant.require(R8Policy.Action.LINK);grant.require(R8Policy.Action.WRITE_STAGING);
         store.requireGuardedAdmission(links.guardProof(),links.authorization(),actualResourceProfile);
         require(grant.authorizationDigest().equals(links.authorization().sha256())&&grant.target()!=null&&grant.target().id.equals(targetProfile.get("id"))&&actualResourceProfile.sha256().equals(links.resourceProfile().get("sha256")),"Actual archive grant, resource or target identity differs");
-        require(!members.isEmpty()&&outputArtifactId!=null&&!outputArtifactId.isBlank()&&R8EvidenceStore.relative(outputSlot).getNameCount()==1,"Exact nonempty native archive input and output slot required");
+        require(!members.isEmpty()&&outputArtifactId!=null&&!outputArtifactId.isBlank(),"Exact nonempty native archive input and output slot required");
         for(ContentRef ref:List.of(links.dependencyLock(),links.ordersAndSymbols(),links.sectionPlan(),links.relocations(),links.runtimeRegistry()))store.verifyPresent(ref);
         List<Map<String,Object>> order=new ArrayList<>();Set<String> ids=new HashSet<>();
         for(Member member:members){
@@ -123,10 +123,22 @@ final class R8NativeStaticArchivePipeline {
             require(object.plan().target()==grant.target()&&targetProfile.equals(format.get("target_profile"))&&object.objectRef().wire().equals(format.get("output_artifact_ref"))&&object.observation().wire().equals(format.get("validation_record_ref")),"Archive member differs from actual target object output and validation occurrence");
             order.add(Json.obj("member_id",member.id(),"member_name",member.name(),"object_ref",object.objectRef().wire(),"format_ref",object.formatRef().wire(),"observation_ref",object.observation().wire(),"source_map_ref",object.sourceMap().wire(),"build_record_ref",object.buildRecord().wire()));
         }
+        long maximum=store.payloadCapacity(outputArtifactId,MEDIA);List<R8NativeArchive.Member> inputs=new ArrayList<>();
+        long populated=0;
+        for(Member member:members){
+            check.check();byte[] object=store.readVerified(member.actual().emitted().objectRef());
+            populated=Math.addExact(populated,object.length);require(populated<=maximum,"Actual archive member population exceeds reserved artifact bytes");
+            inputs.add(new R8NativeArchive.Member(member.id(),member.name(),object,R8NativeArchive.eligibleSymbols(grant.target(),object,check)));
+        }
+        R8NativeArchive.Layout layout=R8NativeArchive.layout(grant.target(),inputs,maximum,check);
+        String actualSlot=store.reservePayloadSlot(outputArtifactId,MEDIA,layout.extent());
+        require((outputSlot==null||actualSlot.equals(outputSlot))&&R8EvidenceStore.relative(actualSlot).getNameCount()==1,
+                "Actual archive destination reservation differs from caller plan");
+        outputSlot=actualSlot;
         ContentRef ordered=evidence(store,grant.profile(),prefix+"-archive-order",Json.obj("kind","ACTUAL_NATIVE_STATIC_ARCHIVE_ORDER","target",grant.target().id,"input_order_ref",links.ordersAndSymbols().wire(),"members",order),check);
         ContentRef absent=ContentRef.notCreated("Internal Java archive has no external linker, SDK or startup invocation");
         ContentRef plan=store.putJson(prefix+"-archive-plan",R8NativeLinkCommand.SCHEMA,"LinkPlan",Json.obj("schema","AIC.LinkPlan/2","identity",store.identity().wire(),"target_profile",targetProfile,"artifact_kind","STATIC_LIBRARY","input_objects",members.stream().map(m->m.actual().emitted().objectRef().wire()).toList(),"dependency_lock",links.dependencyLock().wire(),"orders_and_symbols_ref",ordered.wire(),"section_plan_ref",links.sectionPlan().wire(),"relocations_ref",links.relocations().wire(),"runtime_registry_ref",links.runtimeRegistry().wire(),"startup_and_export_ref",absent.wire(),"mode","INTERNAL_STATIC_ARCHIVE","linker_tool_ref",absent.wire(),"argv",List.of(),"sdk_and_loader_refs",List.of(),"resource_profile",links.resourceProfile(),"authorization_ref",links.authorization().wire(),"guard_proof_ref",links.guardProof().wire(),"output_ref",ContentRef.notCreated("Archive has not been produced").wire(),"destination_slot",outputSlot));
-        return new Prepared(plan,ordered,members,outputArtifactId,outputSlot,grant.target());
+        return new Prepared(plan,ordered,members,outputArtifactId,outputSlot,grant.target(),layout);
     }
 
     /** Actual caller admits LINK with this immutable plan and closes its resource observation after construction. */
@@ -136,12 +148,9 @@ final class R8NativeStaticArchivePipeline {
         Map<String,Object> plan=store.readJson(prepared.plan());R8Schema.ofAsset(R8NativeLinkCommand.SCHEMA).validate("LinkPlan",plan);
         require(prepared.order().wire().equals(plan.get("orders_and_symbols_ref"))&&prepared.outputSlot().equals(plan.get("destination_slot"))&&grant.authorizationDigest().equals(ContentRef.read(plan.get("authorization_ref")).sha256())&&prepared.members().stream().map(m->m.actual().emitted().objectRef().wire()).toList().equals(plan.get("input_objects")),"Frozen internal archive plan differs from actual execution inputs");
         journal.startInternalArchive(operation,prepared.plan(),actualResource);
-        long maximum=store.payloadCapacity(prepared.outputArtifactId(),MEDIA);List<R8NativeArchive.Member> inputs=new ArrayList<>();
-        long populated=0;for(Member member:prepared.members()){
-            check.check();byte[] object=store.readVerified(member.actual().emitted().objectRef());populated=Math.addExact(populated,object.length);require(populated<=maximum,"Actual archive member population exceeds reserved artifact bytes");
-            inputs.add(new R8NativeArchive.Member(member.id(),member.name(),object,R8NativeArchive.eligibleSymbols(prepared.target(),object,check)));
-        }
-        var written=R8NativeArchive.write(prepared.target(),inputs,maximum,check);byte[] archive=written.bytes();store.requirePayloadCapacity(prepared.outputArtifactId(),MEDIA,archive.length);
+        long maximum=store.payloadCapacity(prepared.outputArtifactId(),MEDIA);
+        var written=R8NativeArchive.write(prepared.layout(),check);byte[] archive=written.bytes();
+        require(archive.length==prepared.layout().extent(),"Actual archive byte extent differs from reserved layout");
         ContentRef output=store.putBytes(prepared.outputArtifactId(),MEDIA,archive);require(prepared.outputSlot().equals(output.location()),"Created archive slot differs from frozen plan");
         byte[] retained=store.readVerified(output);require(Arrays.equals(retained,archive),"Actual retained static archive bytes differ from internal writer");Map<String,Object> observed=R8NativeArchive.read(prepared.target(),retained,maximum,check);require(written.expectedObservation().equals(observed),"Actual independent archive/index observation differs from internal writer");
         require(written.members().size()==prepared.members().size(),"Actual archive member location population differs");List<Map<String,Object>> locations=new ArrayList<>();

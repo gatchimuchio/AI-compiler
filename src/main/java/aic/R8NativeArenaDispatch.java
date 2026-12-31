@@ -14,6 +14,8 @@ import java.util.Set;
 /** Accepted allocation/reference operations connected directly to the generated native arena body. */
 final class R8NativeArenaDispatch {
     interface Observation {
+        void preflight(R8WordBuilder b,Node node,int maximumReceipts,Label unavailable,Label unknown);
+        void finished(R8WordBuilder b,Node node,Label unknown);
         void allocation(R8WordBuilder builder,Node node,R8NativeArenaAllocator.Allocation actual,Label unknown);
         void retirement(R8WordBuilder builder,Node node,R8NativeArenaAllocator.Retirement actual,Label unknown);
         void derived(R8WordBuilder builder,Node node,Reg original,Reg derived,Label unknown);
@@ -78,11 +80,14 @@ final class R8NativeArenaDispatch {
     }
     static Reg emit(R8WordBuilder b,Node node,List<ValueShape> operands,ValueShape result,RuntimeBinding actual,long sourceSite,Label unknown){
         if(!supports(actual.managed().graph(),node,operands.stream().map(ValueShape::type).toList()))throw invalid("Native arena operation instance requires a different exact domain");
-        if(IMMUTABLE.contains(node.opId()))return immutable(b,node,operands,result,actual,unknown);
-        if(node.opId().equals("dynamic_array.get"))return R8NativeDynamicRace.get(b,node,operands,result,actual,sourceSite,unknown);
-        if(R8NativeDynamicLowering.supports(actual.managed().graph(),node,operands.stream().map(ValueShape::type).toList()))
-            return dynamic(b,node,operands,result,actual,sourceSite,unknown);
-        return switch(node.opId()){
+        Label unavailable=b.label("source-memory-evidence-capacity"),done=b.label("source-memory-evidence-finished");Reg status=b.fresh();
+        actual.observation().preflight(b,node,node.opId().startsWith("dynamic_array.")?3:1,unavailable,unknown);
+        Reg observed;
+        if(IMMUTABLE.contains(node.opId()))observed=immutable(b,node,operands,result,actual,unknown);
+        else if(node.opId().equals("dynamic_array.get"))observed=R8NativeDynamicRace.get(b,node,operands,result,actual,sourceSite,unknown);
+        else if(R8NativeDynamicLowering.supports(actual.managed().graph(),node,operands.stream().map(ValueShape::type).toList()))
+            observed=dynamic(b,node,operands,result,actual,sourceSite,unknown);
+        else observed=switch(node.opId()){
             case "alloc"->allocation(b,node,operands,result,actual,unknown);
             case "free"->retirement(b,node,operands,actual,unknown);
             case "ref.borrow.read","ref.borrow.write"->lease(b,node,operands,result,actual,unknown);
@@ -92,6 +97,8 @@ final class R8NativeArenaDispatch {
             default->Set.of("ATOMIC","MUTEX_PROTECTED").contains(operands.get(0).type().field("access_mode"))?
                     sharedUse(b,node,operands,result,actual,unknown):derive(b,node,operands,result,actual,unknown);
         };
+        actual.observation().finished(b,node,unknown);b.move(status,observed);b.jump(done);
+        b.mark(unavailable);b.literal(status,3);b.mark(done);return status;
     }
     private static AicException invalid(String reason){return R8NativeGuardLowering.invalid(reason);}
     private static String attr(Node n,String key){return R8TypedCore.text(n.attributes(),key);}
@@ -205,6 +212,7 @@ final class R8NativeArenaDispatch {
         if(!Set.of("call.direct","call.indirect","invoke").contains(call.opId())||result.type().kind()!=TypeKind.DYNAMIC_ARRAY)throw invalid("Exact private variadic dynamic pack required");
         Type element=binding.managed().graph().type(result.type().elementTypeId());if(element==null||element.kind()!=TypeKind.VARIANT||!R8NativeAggregateDynamic.supports(binding.managed().graph(),element)||elements.stream().anyMatch(v->!v.type().equals(element)))throw invalid("Variadic pack requires exact storable tagged elements");
         var layout=binding.managed().layouts().get(element.id());var runtime=binding.runtime();
+        binding.observation().preflight(b,call,1,blocked,unknown);
         Label attempt=b.label("variadic-pack-attempt"),grow=b.label("variadic-pack-growth"),denied=b.label("variadic-pack-denied"),invalid=b.label("variadic-pack-unknown"),done=b.label("variadic-pack-materialized");
         Reg length=b.literal(elements.size());b.mark(attempt);Reg identities=R8NativeGuardLowering.checkedAdd(b,b.literal(8),R8NativeAggregateDynamic.reservePopulation(b,binding.managed().graph(),element,length,blocked),blocked);
         var reserved=R8NativeArenaAllocator.reserveIdentityRange(b,runtime,identities,unknown);Reg directory=R8NativeGuardLowering.directory(b,runtime.context(),unknown),gate=R8NativeGuardLowering.directoryLock(b,directory);R8NativeGuardLowering.acquire(b,gate);
@@ -212,7 +220,7 @@ final class R8NativeArenaDispatch {
         var actual=R8NativeArenaAllocator.aggregateDynamicNewLocked(b,runtime,directory,binding.managed().index(b,result.type()),length,length,layout.stride().longValueExact(),layout.alignment().longValueExact(),layout.size().longValueExact(),binding.managed().index(b,element),elements,binding.managed(),reserved,carriers,grow,denied,denied,invalid);
         R8NativeGuardLowering.release(b,gate);binding.observation().allocation(b,call,actual,unknown);b.move(result.word(0,64),actual.descriptorId());b.move(result.word(8,64),length);b.move(result.word(16,64),length);b.jump(done);
         b.mark(grow);R8NativeGuardLowering.release(b,gate);if(binding.growth()==null)b.jump(blocked);else{Reg response=binding.growth().grow(b,runtime,call,unknown);b.branchZero(response,attempt);Reg known=b.literal(0);for(int code:List.of(1,2,3,5))known=b.binary("OR",known,R8NativeGuardLowering.eq(b,response,b.literal(code)));b.branchZero(known,unknown);b.jump(blocked);}
-        b.mark(denied);R8NativeGuardLowering.release(b,gate);b.jump(blocked);b.mark(invalid);R8NativeGuardLowering.release(b,gate);b.jump(unknown);b.mark(done);
+        b.mark(denied);R8NativeGuardLowering.release(b,gate);b.jump(blocked);b.mark(invalid);R8NativeGuardLowering.release(b,gate);b.jump(unknown);b.mark(done);binding.observation().finished(b,call,unknown);
     }
     private static Reg dynamic(R8WordBuilder b,Node node,List<ValueShape> values,ValueShape result,RuntimeBinding binding,long sourceSite,Label unknown){
         Label attempt=b.label("array-attempt"),grow=b.label("array-backing-growth"),range=b.label("array-index-range"),

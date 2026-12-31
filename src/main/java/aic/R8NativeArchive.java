@@ -67,7 +67,16 @@ final class R8NativeArchive {
     private record Indexes(List<IndexEntry> primary, List<IndexEntry> secondary, List<Long> memberOffsets,
                            boolean wide, boolean sorted) {}
 
+    record Layout(Target target, String format, long maximum, List<Entry> entries,
+                  List<Candidate> primaryOrder, List<Candidate> lexical, boolean machSorted,
+                  byte[] longTable, long firstSize, long secondSize, long symbolCount,
+                  long symbolBytes, long extent) {}
+
     static Written write(Target target, List<Member> members, long maximumBytes, Checkpoint check) {
+        return write(layout(target, members, maximumBytes, check), check);
+    }
+
+    static Layout layout(Target target, List<Member> members, long maximumBytes, Checkpoint check) {
         long maximum = bound(maximumBytes);
         String format = format(target);
         require(members != null && !members.isEmpty(), "Static archive requires actual native object members");
@@ -153,7 +162,16 @@ final class R8NativeArchive {
             require(entry.header <= 0xffffffffL && (!format.equals(MACH) || entry.header % 8 == 0 && entry.payloadOffset() % 8 == 0),
                     "Native archive member header offset is not representable or aligned");
         }
-        byte[] archive = new byte[(int) cursor];
+        return new Layout(target,format,maximum,List.copyOf(entries),List.copyOf(primaryOrder),
+                List.copyOf(lexical),machSorted,longTable,firstSize,secondSize,symbolCount,symbolBytes,cursor);
+    }
+
+    static Written write(Layout layout, Checkpoint check) {
+        Target target=layout.target();String format=layout.format();long maximum=layout.maximum();
+        List<Entry> entries=layout.entries();List<Candidate> primaryOrder=layout.primaryOrder(),lexical=layout.lexical();
+        boolean machSorted=layout.machSorted();byte[] longTable=layout.longTable();
+        long firstSize=layout.firstSize(),secondSize=layout.secondSize(),symbolCount=layout.symbolCount(),symbolBytes=layout.symbolBytes();
+        byte[] archive = new byte[Math.toIntExact(layout.extent())];
         System.arraycopy(MAGIC, 0, archive, 0, MAGIC.length);
         List<Map<String, Object>> specials = new ArrayList<>(), observedMembers = new ArrayList<>();
         List<IndexEntry> primary = new ArrayList<>(), secondary = new ArrayList<>();
