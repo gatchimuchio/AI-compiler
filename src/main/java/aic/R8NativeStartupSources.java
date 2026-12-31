@@ -11,8 +11,9 @@ import java.util.function.Function;
 final class R8NativeStartupSources {
     record ServiceSite(long numericId,R8ModuleResolver.ModuleKey module,String operation,String service,Ref attributes){}
     record ModuleSource(R8ModuleResolver.ModuleKey module,Ref source,Ref legal,Map<String,Ref> inputs){ModuleSource{inputs=Map.copyOf(inputs);}}
-    record Retained(Ref registry,Ref catalog,Ref graph,List<ModuleSource> modules,Map<Long,ServiceSite> services){
-        Retained{modules=List.copyOf(modules);services=Map.copyOf(services);}
+    record Anchor(String objectId,String symbolId){String key(){return objectId+"/"+symbolId;}}
+    record Retained(Ref registry,Ref catalog,Ref graph,List<ModuleSource> modules,Map<Long,ServiceSite> services,List<Anchor> loaderAnchors){
+        Retained{modules=List.copyOf(modules);services=Map.copyOf(services);loaderAnchors=List.copyOf(loaderAnchors);}
     }
     private static final List<String> INPUTS=List.of("typed_ir_ref","validation_ref","legal_ir_ref","layout_map_ref","helper_map_ref","source_map_ref","charge_map_ref","semantic_site_catalog_ref","native_registry_ref","resolved_graph_ref","runtime_profile_ref","target_profile_ref","abi_profile_ref","guard_ref","authorization_ref","resource_profile_ref","actual_loader_contract_ref","actual_root_provider_ref","actual_receipt_provider_ref","actual_target_page_ref","actual_installed_target_runtime_ref");
 
@@ -20,14 +21,21 @@ final class R8NativeStartupSources {
         Map<String,Object> payload=supervisor.readNativeAdmissionContent(binding.plan().payload());Ref runner=guarded(payload.get("runner_ref"));Map<String,Object> actualRunner=supervisor.readNativeAdmissionContent(runner);
         Function<ContentRef,Map<String,Object>> read=ref->supervisor.readNativeAdmissionContent(guarded(ref));
         var linked=R8NativeRunnerPreparation.validateLinkEvidence(Json.object(actualRunner.get("native_link_evidence")),ContentRef.read(payload.get("executable_or_loader_ref")),binding.grant().target(),binding.plan().identity(),read);
+        Map<String,Anchor> anchors=new LinkedHashMap<>();anchors(linked,read,anchors);
         if("SHARED_LIBRARY_CONSUMER".equals(payload.get("artifact_kind"))){
             var consumer=supervisor.readNativeAdmissionContent(guarded(payload.get("consumer_ref")));
             linked=R8NativeRunnerPreparation.validateSharedConsumer(consumer,linked,ContentRef.read(payload.get("artifact_ref")),ContentRef.read(actualRunner.get("abi_witness_plan_ref")),binding.grant().target(),binding.plan().identity(),read);
+            anchors(linked,read,anchors);
         }
-        return read(linked.runtimeRegistry(),read,ref->supervisor.verifyNativeAdmissionReference(ref),binding.grant().target(),check);
+        require(!anchors.isEmpty(),"Actual qualified linked loader anchor population unavailable");return read(linked.runtimeRegistry(),read,ref->supervisor.verifyNativeAdmissionReference(ref),binding.grant().target(),List.copyOf(anchors.values()),check);
     }
 
-    private static Retained read(ContentRef registryRef,Function<ContentRef,Map<String,Object>> read,java.util.function.Consumer<Ref> verify,R8Product.Target target,R8SymbolJson.Checkpoint check){
+    private static void anchors(R8NativeRunnerPreparation.LinkedImage image,Function<ContentRef,Map<String,Object>> read,Map<String,Anchor> anchors){
+        Map<String,Object> contribution=read.apply(image.contribution());require("NATIVE_LINK_CONTRIBUTION_OBSERVATION".equals(contribution.get("kind"))&&image.original().wire().equals(contribution.get("image_ref")),"Actual linked loader anchor contribution differs");
+        for(Object raw:Json.array(contribution.get("runtime_loader_admissions"))){var row=Json.object(raw);Anchor anchor=new Anchor(Json.text(row.get("object_id")),Json.text(row.get("symbol_id")));require("OBSERVED".equals(row.get("state"))&&"NOT_RUN".equals(row.get("loader_publication"))&&Long.toString(R8NativeLoaderRoot.BYTES).equals(row.get("size_bytes"))&&Archive.sha256(new byte[R8NativeLoaderRoot.BYTES]).equals(row.get("empty_template_sha256"))&&anchors.putIfAbsent(anchor.key(),anchor)==null,"Actual linked loader anchor missing, ambiguous or unresolved");}
+    }
+
+    private static Retained read(ContentRef registryRef,Function<ContentRef,Map<String,Object>> read,java.util.function.Consumer<Ref> verify,R8Product.Target target,List<Anchor> anchors,R8SymbolJson.Checkpoint check){
         Map<String,Object> registry=read.apply(registryRef);require("ACTUAL_NATIVE_COMPILED_REGISTRY_POPULATION".equals(registry.get("kind"))&&"COMPILE_PLAN".equals(registry.get("state")),"Actual linked startup registry unavailable");
         Ref graph=guarded(registry.get("resolved_graph_ref")),catalog=null;verify.accept(graph);Map<R8ModuleResolver.ModuleKey,ModuleSource> modules=new LinkedHashMap<>();Map<Long,ServiceSite> services=new LinkedHashMap<>();
         for(Object raw:Json.array(registry.get("modules"))){
@@ -46,7 +54,7 @@ final class R8NativeStartupSources {
         require(!modules.isEmpty()&&catalog!=null,"Actual linked startup module population empty");Map<String,Object> semantic=read.apply(content(catalog));require("NativeSemanticSiteCatalog".equals(semantic.get("kind"))&&graph.equals(guarded(semantic.get("resolved_graph_ref"))),"Actual retained semantic catalog scope differs");
         Set<R8ModuleResolver.ModuleKey> expected=new HashSet<>();for(Object raw:Json.array(semantic.get("actual_modules"))){var row=Json.object(raw);var k=key(row.get("module_key"));ModuleSource module=modules.get(k);require(module!=null&&expected.add(k)&&module.legal().equals(guarded(row.get("actual_legal_ir_ref")))&&module.inputs().get("charge_map_ref").equals(guarded(row.get("actual_charge_map_ref"))),"Actual retained semantic module population differs");}
         require(expected.equals(modules.keySet()),"Actual linked startup semantic modules incomplete");Set<Long> ids=new HashSet<>();Set<Long> seenServices=new HashSet<>();for(Object raw:Json.array(semantic.get("sites"))){var row=Json.object(raw);long id=R8Budget.unsigned(row.get("numeric_id"));var module=modules.get(key(row.get("module_key")));require(id>0&&ids.add(id)&&module!=null&&module.legal().equals(guarded(row.get("actual_legal_ir_ref"))),"Actual retained semantic site identity differs");ServiceSite site=services.get(id);if(site!=null){require(site.module().equals(module.module())&&site.operation().equals(row.get("operation_id")),"Actual retained service site numeric identity differs");seenServices.add(id);}}
-        require(seenServices.equals(services.keySet()),"Actual startup service site absent from semantic catalog");return new Retained(guarded(registryRef),catalog,graph,new ArrayList<>(modules.values()),services);
+        require(seenServices.equals(services.keySet()),"Actual startup service site absent from semantic catalog");return new Retained(guarded(registryRef),catalog,graph,new ArrayList<>(modules.values()),services,anchors);
     }
     private static String selectedService(Map<String,Object> operation,Function<ContentRef,Map<String,Object>> read){
         String op=Json.text(operation.get("op_id"));if(!R8ServiceRegistry.rows().containsKey(op))return null;

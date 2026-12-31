@@ -337,6 +337,29 @@ final class R8LinuxProtectedMapping {
             return result;
         }catch(IOException|RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
     }
+    /** Read the same charged, process-shared allocation after independently proved target retirement. */
+    synchronized byte[] terminalRead(R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,Ref boundary,Region region,long offset,int bytes,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        try{verifyTerminalBoundary(heap,supervisor,boundary);observe(check);require(region.allocation().equals(allocation)&&offset>=0&&bytes>0&&offset<=region.bytes()-bytes,"Actual terminal region extent differs");
+            long absolute=Math.addExact(region.address().subtract(allocation.base()).longValueExact(),offset);require(absolute>=0&&absolute<=allocation.mappedBytes()-bytes,"Actual terminal read escaped mapped backing");VarHandle.fullFence();byte[] result=memory.asSlice(absolute,bytes).toByteArray();VarHandle.fullFence();return result;
+        }catch(IOException|RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
+    }
+    /** Terminal mutations occur only after the exact live target is retired. Caller provides the independently observed word values. */
+    synchronized <T>R8NativeLedgerReservationAccess.Result<T> terminalMutation(R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,Ref boundary,
+                 R8NativeBootstrapHeap.LocalLedgerTransaction transaction,R8NativeLedgerReservationAccess.Mutation<T> mutation,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        try{verifyTerminalBoundary(heap,supervisor,boundary);observe(check);Map<String,Object> proof=supervisor.readNativeAdmissionContent(transaction.evidence());
+            require("ACTUAL_LINUX_NATIVE_TERMINAL_LEDGER_TRANSACTION".equals(proof.get("kind"))&&boundary.wire().equals(proof.get("actual_terminal_boundary_ref"))&&heap.lease().leaseId().equals(proof.get("lease_id"))&&allocation.receipt().wire().equals(proof.get("allocation_ref")),"Actual Linux terminal mutation authority differs");
+            var result=R8NativeLedgerReservationAccess.perform(transaction,allocation,mutation,check,(offset,count)->memory.asSlice(offset,count).toByteArray(),(offset,value)->memory.asSlice(offset,value.length).copyFrom(MemorySegment.ofArray(value)));observe(check);verifyTerminalBoundary(heap,supervisor,boundary);return result;
+        }catch(IOException|RuntimeException|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
+    }
+    private void verifyTerminalBoundary(R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,Ref boundary){
+        require((state==State.LOCALLY_PUBLISHED||state==State.ALLOCATED)&&target!=null&&request.binding().equals(heap.binding())&&transfer!=null,"Actual published Linux target backing unavailable");supervisor.verifyControllerNativeProof(boundary);Map<String,Object> proof=supervisor.readNativeAdmissionContent(boundary);
+        require("ACTUAL_LINUX_NATIVE_TERMINAL_BOUNDARY".equals(proof.get("kind"))&&heap.lease().runId().equals(proof.get("run_id"))&&heap.lease().operationId().equals(proof.get("operation_id"))&&heap.lease().leaseId().equals(proof.get("lease_id"))&&target.gate().root().birth().observation().wire().equals(proof.get("actual_root_birth_ref"))&&Boolean.TRUE.equals(proof.get("actual_all_target_actors_retired")),"Actual Linux terminal mapping owner or actor retirement differs");
+        require(supervisor.readNativeAdmissionContent(Ref.read(proof.get("actual_root_retirement_ref"))).get("kind").equals("ACTUAL_ACTOR_RETIREMENT"),"Actual root retirement occurrence unavailable");
+    }
+    synchronized void retireTerminal(R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,Ref boundary,Ref history,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        verifyTerminalBoundary(heap,supervisor,boundary);supervisor.nativeActorAuthority().verifyClosedNativeHistory(history,heap.lease().operationId(),target.gate().root());
+        Ref proof=supervisor.retainMetadata("linux-native-backing-terminal-retirement",Json.obj("kind","ACTUAL_NATIVE_BOOTSTRAP_MAPPING_RETIREMENT","identity",heap.binding().plan().identity(),"lease_id",heap.lease().leaseId(),"allocation_ref",allocation.receipt().wire(),"mapping_admission_ref",transfer.admission().wire(),"target_view_ref",target.observed().wire(),"actual_terminal_boundary_ref",boundary.wire(),"actual_actor_history_ref",history.wire(),"all_references_retired",true));retire(proof,check);
+    }
     synchronized void hold()throws R8ExecutionGuard.GuardFailure{if(state==State.RETIRED||state==State.UNKNOWN)return;state=State.UNKNOWN;authority.holdUnknown(request,reservation,custody());}
     /** Actual quiescence/retirement authority precedes local unmap and close. No retry on ambiguous native release. */
     synchronized void retire(Ref retirement,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
@@ -394,6 +417,23 @@ final class R8LinuxProtectedMapping {
     private static BigInteger unsigned(long value){return new BigInteger(Long.toUnsignedString(value));}
     private static long round(long value,int page){return Math.multiplyExact(Math.floorDiv(Math.addExact(value,page-1L),page),(long)page);}
     static long roundedCharge(long bytes)throws R8ExecutionGuard.GuardFailure{Native api=new Native();int page=api.integer(api.page);require(page>0&&(page&(page-1))==0,"Actual Linux page geometry unavailable");return round(bytes,page);}
+    /** Controller installation readback. One empty non-payload backing is created,
+     * mapped and retired before runtime admission; its extent is never offered to a target. */
+    static Map<String,Object> observeInstallation(long metadataLimit)throws IOException,R8ExecutionGuard.GuardFailure{
+        require(metadataLimit>0&&metadataLimit<Integer.MAX_VALUE-8L,"Actual mapping control metadata extent unavailable");Native api=new Native();int page=api.integer(api.page);require(page>=4096&&(page&(page-1))==0,"Actual kernel page geometry differs");int fd=-1;MemoryAddress base=null;boolean unmapAttempted=false,closeAttempted=false;
+        try{
+            try(ResourceScope name=ResourceScope.newConfinedScope()){fd=api.integer(api.memfd,CLinker.toCString("aic-controller-map-capability",name).address(),CLOEXEC|ALLOW_SEALING|NOEXEC_SEAL);}
+            require(fd>=3&&api.integer(api.chmod,fd,0600)==0&&api.integer(api.truncate,fd,(long)page)==0&&api.integer(api.fallocate,fd,0,0L,(long)page)==0,"Actual native backing installation capability unavailable");require(api.integer(api.fcntlSet,fd,F_ADD_SEALS,SIZE_AND_EXEC_SEALS)==0,"Actual native NX backing seal unavailable");int seals=api.integer(api.fcntlGet,fd,F_GET_SEALS),flags=api.integer(api.fcntlGet,fd,F_GETFD);FileKey actual=key(fdPath(fd));verifyHandle(actual,seals,flags,page);
+            MemoryAddress attempted=api.pointer(api.mmap,MemoryAddress.NULL,(long)page,PROT_READ_WRITE,MAP_SHARED,fd,0L);require(attempted.toRawLongValue()!=-1L&&attempted.toRawLongValue()!=0,"Actual controller shared RW-NX mapping refused");base=attempted;BigInteger address=word(base);verifyView(installationMaps(metadataLimit),actual,address,page);
+            unmapAttempted=true;require(api.integer(api.munmap,base,(long)page)==0,"Actual controller mapping retirement refused");require(installationMaps(metadataLimit).stream().noneMatch(row->row.file(actual)),"Actual controller probe backing still mapped");closeAttempted=true;require(api.integer(api.close,fd)==0,"Actual controller probe backing handle retirement refused");
+            Path retired=fdPath(fd);if(Files.exists(retired)){FileKey changed=key(retired);require(changed.device()!=actual.device()||!changed.inode().equals(actual.inode()),"Actual controller probe backing handle still open");}
+            return Json.obj("kind","ACTUAL_LINUX_PROTECTED_MAPPING_INSTALLATION_OBSERVATION","actual_page_bytes",Integer.toString(page),"actual_descriptor_flags",Integer.toString(flags),"actual_backing_seals",Integer.toString(seals),"actual_mapping_protection","LINUX_MAP_SHARED_RW_NX","actual_mapping_unmapped",true,"actual_backing_handle_closed",true,"target_mapping","NOT_CREATED");
+        }catch(IOException|RuntimeException|R8ExecutionGuard.GuardFailure failure){
+            if(base!=null&&!unmapAttempted)try{require(api.integer(api.munmap,base,(long)page)==0,"Actual controller probe cleanup refused");}catch(RuntimeException|R8ExecutionGuard.GuardFailure cleanup){failure.addSuppressed(cleanup);}
+            if(fd>=3&&!closeAttempted)try{require(api.integer(api.close,fd)==0,"Actual controller handle cleanup refused");}catch(RuntimeException|R8ExecutionGuard.GuardFailure cleanup){failure.addSuppressed(cleanup);}throw failure;
+        }
+    }
+    private static List<MapLine> installationMaps(long limit)throws IOException{try(InputStream input=Files.newInputStream(MAPS)){byte[] bytes=input.readNBytes(Math.toIntExact(limit+1));require(bytes.length<=limit,"Actual installation mapping metadata exceeds bound");return parseMaps(new String(bytes,StandardCharsets.UTF_8),()->{});}}
     private static AicException invalid(String reason){return new AicException("E_ENFORCEMENT_UNAVAILABLE",reason);}
     private static void require(boolean ok,String reason){if(!ok)throw invalid(reason);}
     private static R8ExecutionGuard.GuardFailure unavailable(String reason,boolean uncertain){return new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE",reason,uncertain);}

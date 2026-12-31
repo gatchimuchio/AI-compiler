@@ -30,7 +30,12 @@ final class R8NativeLinkContribution {
         long fileAt(long at){return add(file,at-address);}
     }
     private record NativeSymbol(String name,long address,Integer section,Long size,String source){ }
-    private record Image(long base,List<NativeSection> sections,List<NativeSymbol> symbols){
+    private record ElfTls(long address,long file,long initialized,long memory,long alignment,boolean executable){
+        Map<String,Object> wire(){return Json.obj("template_address",num(address),"file_offset",num(file),"initialized_bytes",num(initialized),"memory_bytes",num(memory),"alignment",num(alignment));}
+    }
+    private record ElfTlsSymbol(String name,long offset,long size,int section,int binding,int visibility,boolean dynamic,long ordinal){}
+    private record Image(long base,List<NativeSection> sections,List<NativeSymbol> symbols,ElfTls tls,List<ElfTlsSymbol> tlsSymbols){
+        Image(long base,List<NativeSection> sections,List<NativeSymbol> symbols){this(base,sections,symbols,null,List.of());}
         NativeSection section(long address,long size,String name,String segment){List<NativeSection> matches=sections.stream().filter(s->(name==null||name.equals(s.name()))&&(segment==null||segment.equals(s.segment()))&&s.contains(address,size)).toList();return matches.size()==1?matches.get(0):null;}
         NativeSection section(int index){return sections.stream().filter(s->s.index()==index).findFirst().orElse(null);}
     }
@@ -364,10 +369,17 @@ final class R8NativeLinkContribution {
             return new Placement(key,offset,size,address,linked,owner!=null&&zeros?"MAP_ZERO_FILL_OBSERVED":"UNKNOWN_ZERO_FILL",owner,"Zero-fill extent has no corresponding staged raw bytes",null,initialized==0?null:image.hash(linked.fileAt(address),initialized));
         }
         if(!linked.material(address,size)||offset<0||size<0||offset>material.raw()-size)return new Placement(key,offset,size,address,linked,"UNKNOWN_MATERIALIZED_RANGE",owner,"Actual linked file bytes do not contain staged source extent",null,null);
-        long from=material.file()+offset,to=linked.fileAt(address);boolean equal=true;for(long i=0;i<size;i++){
-            if((i&4095)==0)check.check();int mask=material.patchMasks().getOrDefault(offset+i,0);int a=source.bytes()[integer(from+i)]&255,b=image.u8(to+i);if(((a^b)&~mask)!=0){equal=false;break;}}
+        long from=material.file()+offset,to=linked.fileAt(address);boolean equal=true;Set<Long> tlsRewriteBytes=new HashSet<>();if(source.staged().plan().target()==Target.T_LX&&section.kind().equals("CODE")){
+            for(Relocation relocation:source.staged().plan().relocations())if(relocation.sectionId().equals(section.id())&&relocation.kind().equals("R_X86_64_GOTPC32_TLSDESC")){
+                check.check();TlsPair pair=tlsPair(source,relocation);if(pair==null||pair.start()>=offset+size||pair.start()+18<=offset)continue;long linkedStart=address+(pair.start()-offset);
+                if(!linked.material(linkedStart,18)||tlsRewrite(image,linked.fileAt(linkedStart))==null)continue;
+                for(long i=pair.start();i<pair.start()+18;i++)tlsRewriteBytes.add(i);
+            }
+        }
+        for(long i=0;i<size;i++){
+            if((i&4095)==0)check.check();int mask=material.patchMasks().getOrDefault(offset+i,0);int a=source.bytes()[integer(from+i)]&255,b=image.u8(to+i);if(((a^b)&~mask)!=0&&!tlsRewriteBytes.contains(offset+i)){equal=false;break;}}
         String src=Archive.sha256(Arrays.copyOfRange(source.bytes(),integer(from),integer(from+size))),dst=image.hash(to,size);
-        return new Placement(key,offset,size,address,linked,equal?(owner!=null?"MAP_BYTES_OBSERVED":"SYMBOL_BYTES_CORRELATED"):"UNKNOWN_NATIVE_TRANSFORMATION",owner,equal?"All retained bytes outside exact relocation masks correlate":"Linker changed bytes outside exact staged relocation fields",src,dst);
+        return new Placement(key,offset,size,address,linked,equal?(owner!=null?"MAP_BYTES_OBSERVED":"SYMBOL_BYTES_CORRELATED"):"UNKNOWN_NATIVE_TRANSFORMATION",owner,equal?(tlsRewriteBytes.isEmpty()?"All retained bytes outside exact relocation masks correlate":"Retained bytes correlate with exact adopted TLSDESC rewrite geometry; target binding checked per paired relocation"):"Linker changed bytes outside exact staged relocation fields",src,dst);
     }
     private static Where where(Map<SectionKey,List<Placement>> placements,SectionKey key,long offset,long size){
         if(size<0)return null;List<Placement> candidates=placements.getOrDefault(key,List.of()).stream().filter(p->p.contains(offset,size)).toList();if(candidates.isEmpty())return null;long address=candidates.get(0).linked(offset);
@@ -453,21 +465,22 @@ final class R8NativeLinkContribution {
         Map<Long,List<Map<String,Object>>> rows=new HashMap<>();boolean pe=target==Target.T_WX||target==Target.T_WA;for(Object item:Json.array(actual.get("relocations"))){Map<String,Object> row=Json.object(item);Object raw=pe?row.get("rva"):row.get("address");if(raw!=null){long at=number(raw);if(pe)at=add(base,at);rows.computeIfAbsent(at,k->new ArrayList<>()).add(row);}}
         return rows;
     }
-    private static Image readImage(Target target,Bytes in,Map<String,Object> actual){return switch(target){case T_LX,T_LA,T_LR->elfImage(in);case T_WX,T_WA->peImage(in,actual);case T_MX,T_MA->machImage(in);};}
+    private static Image readImage(Target target,Bytes in,Map<String,Object> actual){return switch(target){case T_LX,T_LA,T_LR->elfImage(in,actual);case T_WX,T_WA->peImage(in,actual);case T_MX,T_MA->machImage(in);};}
     private record ElfSection(long type,long flags,long address,long file,long size,long link,long entsize,long name){}
-    private static Image elfImage(Bytes in){
+    private static Image elfImage(Bytes in,Map<String,Object> actual){
         require(in.u32(0)==0x464c457fL&&in.u8(4)==2&&in.u8(5)==1,"Contribution image ELF identity differs");long shoff=in.u64(40),count=in.u16(60),strings=in.u16(62);if(shoff==0)return new Image(0,List.of(),List.of());
         require(in.u16(58)==64,"Linked ELF source section record size differs");in.range(shoff,64);if(count==0)count=in.u64(shoff+32);if(strings==0xffff)strings=in.u32(shoff+40);require(count>0&&strings<count,"Invalid linked ELF extended section indexes");in.range(shoff,mul(count,64));List<ElfSection> table=new ArrayList<>();
         for(long i=0;i<count;i++){in.step();long p=shoff+i*64;table.add(new ElfSection(in.u32(p+4),in.u64(p+8),in.u64(p+16),in.u64(p+24),in.u64(p+32),in.u32(p+40),in.u64(p+56),in.u32(p)));}
         ElfSection names=table.get(integer(strings));List<NativeSection> sections=new ArrayList<>();List<NativeSymbol> symbols=new ArrayList<>();
         for(int i=1;i<table.size();i++){in.step();ElfSection row=table.get(i);if((row.flags()&2)==0)continue;String name=names.size()==0?"":in.string(names.file()+row.name(),names.file()+names.size());long raw=row.type()==8?0:row.size();in.range(row.file(),raw);sections.add(new NativeSection(i,name,null,row.address(),row.size(),row.file(),raw,(row.flags()&4)!=0,(row.flags()&0x400)!=0));}
-        long phoff=in.u64(32),phnum=in.u16(56);if(phnum==65535)phnum=in.u32(shoff+44);long tlsBase=-1;for(long i=0;i<phnum;i++){long p=phoff+i*56;if(in.u32(p)==7)tlsBase=in.u64(p+16);}
+        long phoff=in.u64(32),phnum=in.u16(56);if(phnum==65535)phnum=in.u32(shoff+44);ElfTls tls=null;for(long i=0;i<phnum;i++){long p=phoff+i*56;if(in.u32(p)==7){require(tls==null,"Actual linked ELF has multiple TLS templates");tls=new ElfTls(in.u64(p+16),in.u64(p+8),in.u64(p+32),in.u64(p+40),in.u64(p+48),R8Product.ArtifactKind.EXE.wire.equals(actual.get("artifact_kind")));}}
+        require(tls==null?Json.array(actual.get("tls")).isEmpty():Json.array(actual.get("tls")).equals(List.of(tls.wire())),"Actual linked ELF PT_TLS geometry differs from independent image observation");List<ElfTlsSymbol> tlsSymbols=new ArrayList<>();
         for(ElfSection row:table)if(row.type()==2||row.type()==11){
             require(row.entsize()==24&&row.size()%24==0&&row.link()<table.size(),"Invalid linked ELF symbol/string table geometry");ElfSection str=table.get(integer(row.link()));require(str.type()==3,"Linked ELF symbol table lacks actual string table");in.range(row.file(),row.size());in.range(str.file(),str.size());
-            for(long i=1;i<row.size()/24;i++){in.step();long p=row.file()+i*24;int section=in.u16(p+6),kind=in.u8(p+4)&15;long name=in.u32(p),value=in.bits64(p+8),size=in.u64(p+16);if(section==0||section>=0xff00||name==0)continue;NativeSection linked=sections.stream().filter(s->s.index()==section).findFirst().orElse(null);if(linked==null)continue;
-                require(name<str.size(),"Linked ELF native symbol string index outside table");String text=in.string(str.file()+name,str.file()+str.size());if(kind==6){if(tlsBase<0)continue;value=add(tlsBase,value);}if(value>=0&&linked.contains(value,size))symbols.add(new NativeSymbol(text,value,section,size,row.type()==2?"ELF_SYMTAB":"ELF_DYNSYM"));}
+            for(long i=1;i<row.size()/24;i++){in.step();long p=row.file()+i*24;int section=in.u16(p+6),kind=in.u8(p+4)&15,binding=in.u8(p+4)>>>4,visibility=in.u8(p+5)&3;long name=in.u32(p),value=in.bits64(p+8),size=in.u64(p+16);if(section==0||section>=0xff00||name==0)continue;NativeSection linked=sections.stream().filter(s->s.index()==section).findFirst().orElse(null);if(linked==null)continue;
+                require(name<str.size(),"Linked ELF native symbol string index outside table");String text=in.string(str.file()+name,str.file()+str.size());if(kind==6){if(tls==null||!linked.tls()||value<0||value>tls.memory()||size>tls.memory()-value)continue;long offset=value;value=add(tls.address(),value);if(linked.contains(value,size))tlsSymbols.add(new ElfTlsSymbol(text,offset,size,section,binding,visibility,row.type()==11,i));}if(value>=0&&linked.contains(value,size))symbols.add(new NativeSymbol(text,value,section,size,row.type()==2?"ELF_SYMTAB":"ELF_DYNSYM"));}
         }
-        return new Image(0,sections,symbols);
+        return new Image(0,sections,symbols,tls,tlsSymbols);
     }
     private static Image peImage(Bytes in,Map<String,Object> actual){
         long pe=in.u32(60);require(in.u16(0)==0x5a4d&&in.u32(pe)==0x4550,"Contribution PE image identity differs");long coff=pe+4,optional=coff+20,base=in.u64(optional+24),count=in.u16(coff+2),table=optional+in.u16(coff+16);List<NativeSection> sections=new ArrayList<>();List<NativeSymbol> symbols=new ArrayList<>();
@@ -551,12 +564,66 @@ final class R8NativeLinkContribution {
     private static TargetValue target(Source source,String id,Map<SectionKey,List<Placement>> places,Map<SymbolKey,Symbol> symbols,Map<SymbolKey,SymbolKey> selected,Map<SymbolKey,TargetValue> external){
         TargetValue actual=target(source,id,places,symbols,selected);return actual==null?external.get(new SymbolKey(source.staged().objectId(),id)):actual;
     }
+    private record TlsPair(Relocation descriptor,Relocation call,long start){}
+    private static final byte[] TLS_SOURCE=HexFormat.of().parseHex("488d0500000000ff10644803042500000000");
+    private static final Map<String,byte[]> TLS_FORMS=Map.of(
+            "TLSDESC_UNRELAXED",TLS_SOURCE,
+            "TLSDESC_TO_LE",HexFormat.of().parseHex("48c7c0000000006690644803042500000000"),
+            "TLSDESC_TO_IE",HexFormat.of().parseHex("488b05000000006690644803042500000000"));
+    /** Exact paired source recipe from D15-TLS-LINUX-X64-TLSDESC. The source
+     * relocation retains logical A=0 and next-PC bias 4 (ELF RELA A=-4). */
+    private static TlsPair tlsPair(Source source,Relocation member){
+        if(source.staged().plan().target()!=Target.T_LX||member.pairGroup()==null)return null;
+        List<Relocation> group=source.staged().plan().relocations().stream().filter(r->member.pairGroup().equals(r.pairGroup())).toList();if(group.size()!=2)return null;
+        Relocation descriptor=group.stream().filter(r->r.kind().equals("R_X86_64_GOTPC32_TLSDESC")).findFirst().orElse(null),call=group.stream().filter(r->r.kind().equals("R_X86_64_TLSDESC_CALL")).findFirst().orElse(null);
+        if(descriptor==null||call==null||!descriptor.sectionId().equals(call.sectionId())||!descriptor.targetId().equals(call.targetId())||descriptor.offset()<3||call.offset()!=descriptor.offset()+4||descriptor.width()!=32||!descriptor.mask().equals(mask(32))||call.width()!=0||call.mask().signum()!=0||descriptor.addend().signum()!=0||call.addend().signum()!=0||!"NEXT_INSTRUCTION".equals(descriptor.pcAnchor())||!bias(descriptor).equals(BigInteger.valueOf(4))||!"INSTRUCTION_START".equals(call.pcAnchor())||!"lea/64".equals(descriptor.form())||!"call.indirect/rm64".equals(call.form()))return null;
+        long start=descriptor.offset()-3;SourceSection material=source.sections().get(descriptor.sectionId());if(material==null||!"CODE".equals(material.section().kind())||start>material.raw()-TLS_SOURCE.length)return null;
+        if(source.staged().plan().relocations().stream().anyMatch(r->r.sectionId().equals(descriptor.sectionId())&&r!=descriptor&&r!=call&&r.offset()<start+18&&start<r.offset()+r.patchSpan()))return null;
+        int file=integer(material.file()+start);return Arrays.equals(TLS_SOURCE,Arrays.copyOfRange(source.bytes(),file,file+TLS_SOURCE.length))?new TlsPair(descriptor,call,start):null;
+    }
+    /** Every byte except the exact four-byte immediate/displacement is fixed. */
+    private static String tlsRewrite(Bytes image,long file){
+        for(var form:TLS_FORMS.entrySet()){byte[] expected=form.getValue();boolean exact=true;for(int i=0;i<expected.length;i++){if(i>=3&&i<7)continue;if(image.u8(file+i)!=(expected[i]&255)){exact=false;break;}}if(exact)return form.getKey();}return null;
+    }
+    private static Map<String,Object> tlsRelocation(Map<String,Object> result,Bytes image,Image linked,Source source,Relocation r,Map<SectionKey,List<Placement>> places,Map<SymbolKey,Symbol> symbols,Map<SymbolKey,SymbolKey> selected,Map<Long,List<Map<String,Object>>> dynamic){
+        TlsPair pair=tlsPair(source,r);if(pair==null)return unresolved(result,"Actual TLS descriptor source lacks exact adopted 18-byte paired recipe");String object=source.staged().objectId();Where group=where(places,new SectionKey(object,r.sectionId()),pair.start(),18);
+        if(group==null||group.place().ownerEvidence()==null||!group.place().nativeSection().execute()||!group.place().nativeSection().material(group.address(),18))return unresolved(result,"Actual complete TLS descriptor group lacks unique owner-bound executable placement");long file=group.place().nativeSection().fileAt(group.address());String rewrite=tlsRewrite(image,file);if(rewrite==null)return unresolved(result,"Actual TLS descriptor group differs from all adopted exact recipes");
+        SymbolKey targetKey=new SymbolKey(object,r.targetId());Symbol original=symbols.get(targetKey);if(original==null||!"TLS".equals(original.kind())||"WEAK".equals(original.binding()))return unresolved(result,"Actual TLS source target is not a nonweak typed TLS symbol");
+        if("UNDEFINED".equals(original.definition()))targetKey=selected.get(targetKey);Symbol target=targetKey==null?null:symbols.get(targetKey);
+        if(target==null||!"TLS".equals(target.kind())||!"SECTION".equals(target.definition())||target.size()<=0||"WEAK".equals(target.binding())||linked.tls()==null)return unresolved(result,"Actual native selected TLS definition or template unavailable");
+        Where tls=where(places,new SectionKey(targetKey.object(),target.sectionId()),target.offset(),target.size());if(tls==null||tls.place().ownerEvidence()==null||!tls.place().nativeSection().tls())return unresolved(result,"Actual source TLS variable lacks unique owner-bound typed template placement");ElfTls template=linked.tls();long offset=tls.address()-template.address();
+        if(offset<0||offset>template.memory()||target.size()>template.memory()-offset||offset%target.alignment()!=0)return unresolved(result,"Actual selected TLS symbol extent/alignment exceeds observed PT_TLS template");
+        List<ElfTlsSymbol> actualSymbols=linked.tlsSymbols().stream().filter(s->s.name().equals(target.name())&&s.offset()==offset&&s.size()==target.size()&&s.section()==tls.place().nativeSection().index()&&s.binding()!=2).toList();
+        if(actualSymbols.isEmpty()||actualSymbols.stream().anyMatch(s->s.binding()!=0&&s.visibility()==0&&!template.executable()))return unresolved(result,"Actual independent TLS symbol table does not establish selected nonpreemptible definition");
+        Map<String,Object> proof=Json.obj("recipe","D15-TLS-LINUX-X64-TLSDESC","rewrite",rewrite,"pair_group",r.pairGroup(),"descriptor_intent_id",pair.descriptor().id(),"call_intent_id",pair.call().id(),"recipe_address",num(group.address()),"recipe_bytes",HexFormat.of().formatHex(image.bytes,integer(file),integer(file+18)),"source_recipe_bytes",HexFormat.of().formatHex(TLS_SOURCE),"target_object_id",targetKey.object(),"target_symbol_id",target.id(),"tls_symbol",target.name(),"tls_symbol_offset",num(offset),"tls_symbol_bytes",num(target.size()),"tls_symbol_alignment",num(target.alignment()),"actual_tls_template",template.wire(),"actual_tls_symbol_rows",actualSymbols.stream().map(s->Json.obj("table",s.dynamic()?"ELF_DYNSYM":"ELF_SYMTAB","symbol_index",num(s.ordinal()),"binding",num(s.binding()),"visibility",num(s.visibility()),"section_index",num(s.section()),"offset",num(s.offset()),"size",num(s.size()))).toList(),"runtime_tls_observation","NOT_RUN");
+        long immediate=(int)image.u32(file+3);boolean staticRec=false;
+        if("TLSDESC_TO_LE".equals(rewrite)){
+            Long expected=staticTpoff(template,offset);if(expected==null||!fitsSigned(BigInteger.valueOf(expected),32)||immediate!=expected)return unresolved(result,"Actual local-exec TLS offset is not the proven main image Variant-II template displacement");proof.put("expected_tpoff",Long.toString(expected));proof.put("actual_encoded_tpoff",Long.toString(immediate));staticRec=true;
+        }else{
+            long entry;try{entry=Math.addExact(Math.addExact(group.address(),7),immediate);}catch(ArithmeticException overflow){return unresolved(result,"Actual TLS GOT descriptor displacement overflows linked address");}
+            int extent="TLSDESC_UNRELAXED".equals(rewrite)?16:8;NativeSection got=linked.section(entry,extent,null,null);if(got==null||got.execute()||got.tls()||!Set.of(".got",".got.plt").contains(got.name())||entry%8!=0||!got.material(entry,extent))return unresolved(result,"Actual TLS descriptor does not reach an exact linked GOT entry");
+            List<Map<String,Object>> records=dynamic.getOrDefault(entry,List.of());proof.put("got_address",num(entry));proof.put("got_bytes",num(extent));proof.put("actual_got_file_bytes",HexFormat.of().formatHex(image.bytes,integer(got.fileAt(entry)),integer(got.fileAt(entry)+extent)));proof.put("actual_dynamic_site_records",records);
+            if(records.size()==1){Map<String,Object> record=records.get(0);String expectedType=extent==16?"R_X86_64_TLSDESC":"R_X86_64_TPOFF64";if(!expectedType.equals(record.get("type"))||number(record.get("width"))!=extent||record.get("symbol_index")==null||record.get("addend")==null)return unresolved(result,"Actual TLS GOT record type or geometry differs");long symbolIndex=number(record.get("symbol_index")),addend=number(record.get("addend"));
+                boolean binding=symbolIndex==0&&addend==offset&&"".equals(record.get("symbol"))||symbolIndex>0&&addend==0&&target.name().equals(record.get("symbol"))&&actualSymbols.stream().anyMatch(s->s.dynamic()&&s.ordinal()==symbolIndex);
+                if(!binding)return unresolved(result,"Actual dynamic TLS GOT record does not bind the exact selected TLS symbol/offset");
+            }else if(records.isEmpty()&&extent==8){
+                Long expected=staticTpoff(template,offset);if(expected==null||image.bits64(got.fileAt(entry))!=expected||dynamic.entrySet().stream().anyMatch(e->e.getKey()<entry+8&&e.getValue().stream().anyMatch(row->e.getKey()+number(row.get("width"))>entry)))return unresolved(result,"Actual static initial-exec GOT word differs from proven main image Variant-II TLS offset");proof.put("expected_tpoff",Long.toString(expected));staticRec=true;
+            }else return unresolved(result,"Actual TLS descriptor requires exactly one matching dynamic binding record");
+        }
+        result.put("actual_tls_link_binding",proof);result.put("actual_target_address",num(tls.address()));result.put("actual_target_name",target.name());if(staticRec){result.put("state","STATIC_FIELD_OBSERVED");result.put("reason","Exact adopted static TLS rewrite and independent selected template offset binding observed");return result;}
+        return dynamicObserved(result,"Exact adopted TLS rewrite and independently bound GOT relocation observed; actual loaded worker TLS remains required");
+    }
+    private static Long staticTpoff(ElfTls tls,long symbolOffset){
+        long align=Math.max(1,tls.alignment());if(!tls.executable()||(align&(align-1))!=0||tls.address()%align!=0)return null;
+        try{return Math.subtractExact(symbolOffset,Math.multiplyExact(Math.floorDiv(Math.addExact(tls.memory(),align-1),align),align));}catch(ArithmeticException overflow){return null;}
+    }
     private static Map<String,Object> relocation(Bytes image,Image linked,Source source,Relocation r,Map<SectionKey,List<Placement>> places,Map<SymbolKey,Symbol> symbols,Map<SymbolKey,SymbolKey> selected,Map<SymbolKey,TargetValue> external,Map<Long,List<Map<String,Object>>> dynamic){
         String object=source.staged().objectId();Map<String,Object> result=Json.obj("object_id",object,"intent_id",r.id(),"kind",r.kind(),"source_section_id",r.sectionId(),"source_offset",num(r.offset()),"target_id",r.targetId(),"pair_group",r.pairGroup(),"logical_addend",r.addend().toString(),"mask",r.mask().toString(16));
         Where field=where(places,new SectionKey(object,r.sectionId()),r.offset(),r.patchSpan());if(field==null||!field.place().nativeSection().material(field.address(),r.patchSpan()))return unresolved(result,"Actual relocated source field has no unique materialized contribution");
         long address=field.address(),file=field.place().nativeSection().fileAt(address);SourceSection material=source.sections().get(r.sectionId());long stagedAt=material.file()+r.offset();
         result.put("linked_field_address",num(address));result.put("staged_field_bytes",HexFormat.of().formatHex(source.bytes(),integer(stagedAt),integer(stagedAt+r.patchSpan())));result.put("linked_field_bytes",HexFormat.of().formatHex(image.bytes,integer(file),integer(file+r.patchSpan())));
         BigInteger observed=readBits(image.bytes,file,r.patchSpan()).and(r.mask());result.put("actual_encoded_field_bits",observed.toString(16));List<Map<String,Object>> actualDynamic=dynamic.getOrDefault(address,List.of());result.put("actual_dynamic_site_records",actualDynamic);
+        if(source.staged().plan().target()==Target.T_LX&&Set.of("R_X86_64_GOTPC32_TLSDESC","R_X86_64_TLSDESC_CALL").contains(r.kind()))return tlsRelocation(result,image,linked,source,r,places,symbols,selected,dynamic);
         if(r.width()==0)return unresolved(result,"Zero-patch annotation needs exact linked instruction/optimization group evidence");
         TargetValue value=target(source,r.targetId(),places,symbols,selected,external);Symbol original=symbols.get(new SymbolKey(object,r.targetId()));String expectedName=original==null?null:original.name();
         if(value!=null){result.put("actual_target_address",value.value().toString());result.put("actual_target_name",value.name());}

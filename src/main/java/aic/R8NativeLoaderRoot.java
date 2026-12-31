@@ -130,6 +130,36 @@ final class R8NativeLoaderRoot implements R8NativeRuntimeTablesBootstrap.Startup
     static void writeInput(java.util.function.BiConsumer<Field,Long> put,R8NativeStartupBank.Mapping actual){
         put.accept(Field.INPUT_FRAME,actual.address());put.accept(Field.INPUT_FRAME_EXTENT,actual.bytes());put.accept(Field.INPUT_BITMAP,actual.bitmap());put.accept(Field.INPUT_BITMAP_EXTENT,actual.bitmapBytes());put.accept(Field.INPUT_OBSERVATION,actual.observation());
     }
+    /** The Linux loader provider supplies actual TLS, stack and worker observations
+     * while the linker-selected image is stopped. The image row binds the same
+     * common runtime publication consumed by generated native root code. */
+    static byte[] linuxDirectory(java.util.Map<String,Object> anchor,R8LinuxStartupCoordinator.Target target,
+                                 R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,
+                                 long publication,aic.R8GuardChannel.Ref observation){
+        var local=target.local();var supervisor=local.supervisor();var binding=local.binding();var gate=target.gate().proof().evidence();
+        if(publication<=0||runtime.publication().roots().size()!=1||runtime.admission().activeWorkers().size()!=1)throw invalid("Actual Linux loader publication identity or worker population differs");
+        supervisor.verifyControllerNativeProof(observation);var physical=supervisor.readNativeAdmissionContent(observation);
+        var seed=runtime.admission().activeWorkers().get(0);var root=runtime.publication().roots().get(seed.worker());
+        if(root==null||!"ACTUAL_LINUX_LOADER_WORKER_ADMISSION".equals(physical.get("kind"))||!binding.plan().identity().equals(physical.get("identity"))||!local.lease().leaseId().equals(physical.get("lease_id"))
+                ||!gate.wire().equals(physical.get("actual_root_gate_ref"))||!root.actualObservation().wire().equals(physical.get("actual_runtime_root_ref"))||!seed.nativeThreadObservation().wire().equals(physical.get("actual_native_thread_ref"))
+                ||root.worker().id()!=R8Budget.unsigned(physical.get("worker"))||root.worker().generation()!=R8Budget.unsigned(physical.get("worker_generation")))throw invalid("Actual independent Linux loader worker observation differs");
+        var context=root.registeredContext();var allocation=context.region().allocation();if(!"THREAD".equals(context.scopeKind()))throw invalid("Actual Linux loader context is outside worker lifetime");
+        ByteBuffer b=ByteBuffer.allocate(BYTES).order(ByteOrder.LITTLE_ENDIAN);b.putLong(0,MAGIC).putLong(8,BYTES).putLong(16,publication).putLong(24,1);
+        for(int offset:new int[]{32,64,96}){String key=offset==32?"runtime_profile_ref":offset==64?"loader_contract_ref":"root_contract_ref";var ref=aic.R8EvidenceStore.ContentRef.read(anchor.get(key));
+            if(!ref.present()||offset==32&&!ref.sha256().equals(runtime.publication().runtimeProfile().sha256()))throw invalid("Actual linked Linux runtime directory contract differs");
+            supervisor.verifyReference(new aic.R8GuardChannel.Ref(ref.artifactId(),ref.sha256(),ref.sizeBytes(),ref.mediaType(),ref.location()),supervisor.nativeAdmissionScope());b.position(offset);b.put(HexFormat.of().parseHex(ref.sha256()));}
+        java.util.function.BiConsumer<Field,Long> put=(field,value)->b.putLong(HEADER+Math.toIntExact(field.offset()),value);
+        put.accept(Field.WORKER,root.worker().id());put.accept(Field.WORKER_GENERATION,root.worker().generation());put.accept(Field.NATIVE_IDENTITY,seed.nativeThreadIdentity());
+        put.accept(Field.CONTEXT,root.context().longValueExact());put.accept(Field.INSTANCE,binding.runtime().runtimeInstance());put.accept(Field.LEDGER,root.ledger().longValueExact());put.accept(Field.DIRECTORY,root.memoryDirectory().longValueExact());put.accept(Field.ACTORS,root.actors().longValueExact());put.accept(Field.SERVICES,root.services().longValueExact());put.accept(Field.OUTCOMES,root.outcomes().longValueExact());put.accept(Field.GUARD,root.guard().longValueExact());put.accept(Field.RUN,binding.runtime().ledgerId());put.accept(Field.LEDGER_GENERATION,binding.runtime().generation());put.accept(Field.AUTHORITY,binding.runtime().authorityId());put.accept(Field.PROCESS_SCOPE,memory.publication().processScope());put.accept(Field.ACTOR,root.actor());put.accept(Field.ACTOR_GENERATION,root.actorGeneration());put.accept(Field.ROOT_OBSERVATION,root.observationId());
+        put.accept(Field.CONTEXT_ALLOCATION,allocation.allocation());put.accept(Field.CONTEXT_GENERATION,allocation.generation());put.accept(Field.CONTEXT_SCOPE,context.scope());put.accept(Field.CONTEXT_SCOPE_IDENTITY,context.scopeIdentity());put.accept(Field.CONTEXT_LIFETIME,context.lifetime());put.accept(Field.CONTEXT_CHARGE,allocation.charge());put.accept(Field.CONTEXT_REGION_CONTRACT,context.regionContract());put.accept(Field.CONTEXT_RECEIPT,context.receiptId());
+        for(Field field:List.of(Field.RESOLVER_OBSERVATION,Field.TLS_SLOT,Field.TLS_SLOT_LOWER,Field.TLS_SLOT_EXTENT,Field.SLOT_OBSERVATION,Field.STACK_GRANT,Field.STACK_LOWER,Field.STACK_EXTENT,Field.STACK_OBSERVATION)){
+            long value=R8Budget.unsigned(physical.get(field.name().toLowerCase(java.util.Locale.ROOT)));if(value<=0)throw invalid("Actual Linux loader observation missing: "+field);put.accept(field,value);}
+        long slot=b.getLong(HEADER+Math.toIntExact(Field.TLS_SLOT.offset())),lower=b.getLong(HEADER+Math.toIntExact(Field.TLS_SLOT_LOWER.offset())),extent=b.getLong(HEADER+Math.toIntExact(Field.TLS_SLOT_EXTENT.offset()));
+        if(slot<lower||extent<8||slot-lower>extent-8||b.getLong(HEADER+Math.toIntExact(Field.STACK_EXTENT.offset()))>binding.grant().profile().cap("native_memory"))throw invalid("Actual Linux TLS or stack geometry exceeds admission");
+        var initial=supervisor.readNativeAdmissionContent(target.initialStack().evidence());if(!gate.wire().equals(initial.get("actual_gate_ref")))throw invalid("Actual initial Linux startup invocation differs");
+        long argc=Json.array(initial.get("actual_argv")).size();if(argc<=0)throw invalid("Actual Linux startup arguments unavailable");put.accept(Field.STARTUP_ARGC,argc);
+        writeInput(put,admittedInput(supervisor,physical,gate,root,binding.runtime().runtimeInstance()));return b.array();
+    }
     /** Serialize only the observed Windows worker/loader material from the actual target startup.
      * Missing physical loader or stack observation is a hard admission failure. */
     static byte[] windowsDirectory(java.util.Map<String,Object> anchor,R8WindowsStartupCoordinator.TargetMaterial material,

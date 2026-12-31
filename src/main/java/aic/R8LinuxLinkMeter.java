@@ -77,6 +77,8 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
         private final CompletableFuture<Void> done=new CompletableFuture<>();private final Map<String,Long> calls=new TreeMap<>();
         private volatile boolean closed,denied,complete;private volatile String reason;private long entered,returned;private Pending pending;
         private final BlockingQueue<GateRequest<?>> gateRequests=new LinkedBlockingQueue<>();private final CompletableFuture<Void> nativeResume=new CompletableFuture<>();private volatile boolean nativeReleased;private volatile Map<String,Object> exitObservation;
+        private Map<String,Object> loaderBarrier;private long lastStartupSample;private int publishedLoaderAnchors;
+        private final List<Map<String,Object>> loaderSamples=new ArrayList<>();
         private record GateRequest<T>(Callable<T> action,CompletableFuture<T> result){void perform(){try{result.complete(action.call());}catch(Exception|LinkageError failure){result.completeExceptionally(failure);}}}
         private record Pending(String kind,Slot slot,long maximum,boolean existing,long beforeExtent,long expectedExtent){}
         Meter(Entry entry,Domain domain,int pid,int caller,String generation)throws IOException{
@@ -138,10 +140,89 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                 }catch(IOException|RuntimeException failure){try{kill();}catch(IOException stop){failure.addSuppressed(stop);}throw failure;}
             });
         }
-        void releaseNative()throws IOException{gateCall(()->{nativeReleased=true;return null;});await(nativeResume,deadline);}
+        /** The loader is allowed to establish mappings/TLS behind the same kernel syscall gate.
+         * Stop before the first verified generated entry or loader callback. */
+        Map<String,Object> advanceLoader(java.util.function.Function<String,Map<Long,byte[]>> plannedBarriers)throws IOException{
+            return gateCall(()->{
+                need(loaderBarrier==null&&execBoundaryNormalized,"Actual Linux loader barrier already advanced or initial exec boundary unresolved");
+                Map<Long,R8LinuxSyscallTrace.Breakpoint> armed=new LinkedHashMap<>();
+                long entryCount=entered,returnCount=returned;startupSample(true);
+                try{
+                    refreshBarriers(plannedBarriers,armed);need(!armed.isEmpty(),"Actual executable loader barrier unavailable");
+                    Long hit=traceHeld(armed.keySet(),()->refreshBarriers(plannedBarriers,armed));
+                    for(var bp:armed.values())R8LinuxSyscallTrace.restoreBreakpoint(pid,bp,bp.address()==hit);
+                    need(R8LinuxSyscallTrace.programCounter(pid)==hit&&pending==null,"Actual restored loader barrier differs");startupSample(true);
+                    loaderBarrier=Json.obj("actual_stopped_address",Long.toString(hit),"actual_barriers",armed.keySet().stream().map(String::valueOf).toList(),"actual_registers",R8LinuxSyscallTrace.registers(pid),
+                            "actual_maps",text(proc.resolve("maps")),"actual_loader_syscall_entries",Long.toString(entered-entryCount),"actual_loader_syscall_returns",Long.toString(returned-returnCount),"actual_startup_resource_samples",List.copyOf(loaderSamples));
+                    return loaderBarrier;
+                }catch(Exception failure){try{kill();}catch(IOException stop){failure.addSuppressed(stop);}throw failure;}
+            });
+        }
+        @FunctionalInterface private interface LoaderRefresh{void readback()throws IOException;}
+        private void refreshBarriers(java.util.function.Function<String,Map<Long,byte[]>> plan,Map<Long,R8LinuxSyscallTrace.Breakpoint> armed)throws IOException{
+            Map<Long,byte[]> selected=plan.apply(text(proc.resolve("maps")));
+            need(selected.keySet().containsAll(armed.keySet()),"Actual loader changed an armed generated image mapping");
+            for(var point:selected.entrySet())if(!armed.containsKey(point.getKey())){
+                byte[] actual=R8LinuxSyscallTrace.read(pid,point.getKey(),point.getValue().length);need(Arrays.equals(actual,point.getValue()),"Actual generated loader barrier instruction differs from linked image");
+                armed.put(point.getKey(),R8LinuxSyscallTrace.installBreakpoint(pid,point.getKey()));
+            }
+        }
+        private Long traceHeld(Set<Long> barriers,LoaderRefresh refresh)throws Exception{
+            R8LinuxSyscallTrace.next(pid,0);
+            while(!closed&&System.nanoTime()<deadline){
+                startupSample(false);Integer status=R8LinuxSyscallTrace.poll(pid);if(status==null){Thread.sleep(1);continue;}
+                need(R8LinuxSyscallTrace.stopped(status)&&R8LinuxSyscallTrace.event(status)==0,"Actual held loader terminated or produced an unexpected process event");
+                int signal=R8LinuxSyscallTrace.signal(status);
+                if(signal==5){long at=R8LinuxSyscallTrace.breakpointAddress(pid);need(pending==null&&barriers.contains(at),"Unadmitted actual loader trap");return at;}
+                need(signal==R8LinuxSyscallTrace.SYSCALL_STOP,"Actual held loader received an unexpected signal");
+                var syscall=R8LinuxSyscallTrace.syscall(pid);
+                if(syscall.phase()==1){need(pending==null,"Actual loader syscall entry omitted prior return");entered++;pending=before(syscall);need(pending.slot()==null&&!"EXIT".equals(pending.kind()),"Actual loader attempted an external write or premature exit before payload release");}
+                else{need(pending!=null,"Actual loader syscall return omitted entry");after(pending,syscall);pending=null;returned++;refresh.readback();}
+                R8LinuxSyscallTrace.next(pid,0);
+            }
+            throw new IOException("Actual held loader observation deadline exceeded");
+        }
+        private void startupSample(boolean force)throws IOException{
+            long now=System.nanoTime();if(!force&&lastStartupSample!=0&&now-lastStartupSample<100_000_000L)return;
+            need(!closed&&now<deadline&&(lastStartupSample==0||now-lastStartupSample<=500_000_000L),"Actual loader resource observation interval exceeded");live();
+            long cpu=Long.parseLong(text(leaf.resolve("cpu.stat")).lines().filter(s->s.startsWith("usage_usec ")).findFirst().orElseThrow().substring(11));
+            long memory=Long.parseLong(text(leaf.resolve("memory.current")));long tasks=Long.parseLong(text(leaf.resolve("pids.current")));
+            String rssLine=field(proc.resolve("smaps_rollup"),"Rss:");String[] rssParts=rssLine.split("\\s+");need(rssParts.length==2&&"kB".equals(rssParts[1]),"Actual held loader resident extent unavailable");
+            long rss=Math.multiplyExact(Long.parseLong(rssParts[0]),1024L);
+            need(cpu<=Math.multiplyExact(entry.spec().cpuMs(),1000L)&&memory<=entry.spec().rssBytes()&&rss<=entry.spec().rssBytes()&&tasks==1,"Actual held loader resource limit exceeded");
+            loaderSamples.add(Json.obj("monotonic_ns",Long.toString(now),"cpu_us",Long.toString(cpu),"memory_current",Long.toString(memory),"resident_bytes",Long.toString(rss),"actual_tasks",Long.toString(tasks)));
+            lastStartupSample=now;
+        }
+        Map<String,Object> loaderQuery(long function,long linkMap,int request,R8NativeLedgerBootstrap.Region scratch)throws IOException{
+            return gateCall(()->{
+                need(loaderBarrier!=null&&Set.of(9,10).contains(request)&&scratch.bytes()>=65536,"Actual loader query request or scratch scope differs");
+                long at=scratch.address().longValueExact(),top=(Math.addExact(at,scratch.bytes()))&~15L;
+                need(protectedBackings.values().stream().anyMatch(b->"LOADER_QUERY_STACK".equals(b.role())&&at>=b.address()&&Math.addExact(at,scratch.bytes())<=Math.addExact(b.address(),b.bytes())),"Actual loader query is outside its charged protected backing");
+                try{
+                    live();startupSample(true);R8LinuxSyscallTrace.write(pid,at,new byte[8]);
+                    var call=R8LinuxSyscallTrace.startLoaderQuery(pid,function,linkMap,request,at,top);
+                    long breakpoint=call.trapPc()-(x64?1:0);traceHeld(Set.of(breakpoint),()->{});
+                    int result=R8LinuxSyscallTrace.finishLoaderQuery(pid,call);byte[] data=R8LinuxSyscallTrace.read(pid,at,8);long value=ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).getLong();
+                    R8LinuxSyscallTrace.write(pid,at,new byte[8]);startupSample(true);
+                    return Json.obj("actual_function_address",Long.toString(function),"actual_link_map",Long.toString(linkMap),"actual_request",Integer.toString(request),"actual_status",Integer.toString(result),"actual_value",Long.toUnsignedString(value),"actual_call_registers_restored",true);
+                }catch(Exception failure){try{kill();}catch(IOException stop){failure.addSuppressed(stop);}throw failure;}
+            });
+        }
+        byte[] publishLoaderAnchor(long address,byte[] exact,byte[] virgin,String mappingLine)throws IOException{
+            byte[] immutable=exact.clone(),expected=virgin.clone();return gateCall(()->{
+                need(loaderBarrier!=null&&immutable.length==R8NativeLoaderRoot.BYTES&&Arrays.equals(expected,new byte[immutable.length]),"Actual loader anchor publication extent or initial state differs");
+                String maps=text(proc.resolve("maps"));need(maps.lines().anyMatch(mappingLine::equals),"Actual read-only loader anchor VMA changed");
+                String[] columns=mappingLine.split("\\s+",6),bounds=columns[0].split("-");need(columns.length==6&&"r--p".equals(columns[1])&&bounds.length==2,"Actual loader anchor is outside private read-only image mapping");
+                long lower=Long.parseUnsignedLong(bounds[0],16),upper=Long.parseUnsignedLong(bounds[1],16);need(address>=lower&&address<=upper-immutable.length,"Actual loader anchor exceeds exact read-only image range");
+                need(Arrays.equals(expected,R8LinuxSyscallTrace.read(pid,address,immutable.length)),"Actual loader anchor was not virgin");
+                R8LinuxSyscallTrace.write(pid,address,immutable);byte[] data=R8LinuxSyscallTrace.read(pid,address,immutable.length);
+                need(Arrays.equals(immutable,data)&&maps.equals(text(proc.resolve("maps"))),"Actual sealed read-only loader anchor publication differs");publishedLoaderAnchors++;return data;
+            });
+        }
+        void releaseNative()throws IOException{gateCall(()->{need(loaderBarrier!=null&&publishedLoaderAnchors>0,"Actual native loader startup publication missing");startupSample(true);nativeReleased=true;return null;});await(nativeResume,deadline);}
         Map<String,Object> kernelExit(){if(!done.isDone())return null;return exitObservation;}
         Map<String,Object> awaitNativeExit()throws IOException{await(done,System.nanoTime()+500_000_000L);return exitObservation;}
-        private void nativeHold()throws Exception{while(!nativeReleased&&!closed&&System.nanoTime()<deadline){GateRequest<?> request=gateRequests.poll(5,TimeUnit.MILLISECONDS);if(request!=null)request.perform();}need(nativeReleased&&!closed,"Actual protected Linux root startup never released");R8LinuxSyscallTrace.next(pid,0);nativeResume.complete(null);}
+        private void nativeHold()throws Exception{while(!nativeReleased&&!closed&&System.nanoTime()<deadline){startupSample(false);GateRequest<?> request=gateRequests.poll(5,TimeUnit.MILLISECONDS);if(request!=null)request.perform();}need(nativeReleased&&!closed,"Actual protected Linux root startup never released");R8LinuxSyscallTrace.next(pid,0);nativeResume.complete(null);}
         private static <T>T await(CompletableFuture<T> value,long deadline)throws IOException{
             try{long left=deadline-System.nanoTime();need(left>0||value.isDone(),"Actual trace observation deadline exceeded");return value.get(Math.max(0,left),TimeUnit.NANOSECONDS);}
             catch(InterruptedException failure){Thread.currentThread().interrupt();throw new IOException("Actual trace observation interrupted",failure);}catch(ExecutionException|TimeoutException failure){throw new IOException("Actual trace observation unavailable",failure);}
@@ -242,7 +323,15 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             if(syscall(n,302,261)){admit(a[2]==0&&(a[0]==0||a[0]==pid),"Actual LINK resource limit mutation denied");return passive("LIMIT_QUERY");}
             // Process creation, socket/IPC, write-capable mappings, renames, io_uring,
             // arbitrary ioctls and unidentified future syscalls never pass this entry gate.
-            Set<Long> allowed=x64?SAFE_X64:SAFE_A64;admit(allowed.contains(n),"Actual LINK syscall not admitted before execution: "+n);return passive(syscall(n,60,93)||syscall(n,231,94)?"EXIT":"READ_OR_LOCAL");
+            Set<Long> allowed=x64?SAFE_X64:SAFE_A64;admit(allowed.contains(n),"Actual LINK syscall not admitted before execution: "+n);
+            boolean exiting=syscall(n,60,93)||syscall(n,231,94);
+            if(exiting&&nativeRoot()&&nativeReleased){
+                try{((R8ProtectedNativeManagedPlan)entry.lease().reservation.managed()).captureLinuxBeforeExit(entry.lease(),new R8LinuxRuntimeTransactions.LiveExitReader(){
+                    @Override public byte[] read(long address,int bytes)throws IOException{live();return R8LinuxSyscallTrace.read(pid,address,bytes);}
+                    @Override public String maps()throws IOException{live();return text(proc.resolve("maps"));}
+                });}catch(R8ExecutionGuard.GuardFailure|RuntimeException failure){throw new IOException("Actual native pre-exit receipt capture unresolved",failure);}
+            }
+            return passive(exiting?"EXIT":"READ_OR_LOCAL");
         }
         private boolean overlapsProtected(long address,long bytes){if(address<0||bytes<0||address>Long.MAX_VALUE-bytes)return true;long end=address+bytes;return protectedBackings.values().stream().anyMatch(t->address<Math.addExact(t.address(),t.bytes())&&t.address()<end);}
         private static final Set<Long> SAFE_X64=Set.of(0L,3L,4L,5L,6L,7L,8L,10L,11L,12L,13L,14L,15L,17L,19L,21L,23L,24L,25L,28L,32L,33L,35L,39L,60L,63L,79L,89L,96L,97L,98L,99L,102L,104L,107L,108L,110L,131L,137L,138L,158L,186L,202L,204L,217L,218L,228L,229L,231L,262L,267L,269L,273L,292L,318L,332L,334L,439L);
@@ -297,7 +386,19 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                 for(var amount:counters.entrySet())need(amount.getValue()<=entry.lease().reservation.bound(amount.getKey()),"Actual LINK cumulative counter exceeded reservation");
                 Map<String,Object> actual=new LinkedHashMap<>(Json.obj("leaseId",entry.lease().id,"actionId",entry.lease().plan.ref().artifactId(),"actorId",entry.lease().plan.actorId(),"cumulativeCounters",counters,"cumulativeFileEntries",files,"cumulativeEffects",List.of(),"unusedProved",true,"known_resource_violation",false,"actual_exec",actualExec(),"actual_trace_arm",armedEvidence(),"actual_syscall_entries",Long.toString(entered),"actual_syscall_returns",Long.toString(returned),"actual_syscall_population",calls,"all_mutating_calls_observed",true,"actual_cgroup_quiescence",true,"actual_denied_syscall",reason));
                 if(nativeRoot()){
-                    need(exitObservation!=null&&nativeReleased,"Actual protected native exit or release unavailable");var managed=(R8ProtectedNativeManagedPlan)entry.lease().reservation.managed();var terminal=managed.linuxTerminal(entry.lease(),exitObservation,counters,files);
+                    need(exitObservation!=null&&nativeReleased,"Actual protected native exit or release unavailable");
+                    R8GuardSupervisor supervisor=(R8GuardSupervisor)entry.spec().control().get("actualGuardSupervisor");
+                    // The tracer admitted exactly one post-exec thread and no process/thread creation syscall.
+                    // Only the terminal path with the complete syscall trace and empty original cgroup issues this occurrence.
+                    var trace=supervisor.retainMetadata("linux-native-terminal-trace",Json.obj("kind","ACTUAL_LINUX_NATIVE_TERMINAL_TRACE",
+                            "run_id",domain.runId(),"operation_id",domain.operationId(),"lease_id",entry.lease().id,"action_ref",entry.lease().plan.ref().wire(),
+                            "actual_root_pid",Integer.toString(pid),"actual_root_generation",generation,"actual_cgroup_identity",domain.identity(),
+                            "actual_kernel_exit",exitObservation,"actual_exec_stop",actualExec(),"actual_trace_arm",armedEvidence(),
+                            "actual_syscall_entries",Long.toString(entered),"actual_syscall_returns",Long.toString(returned),"actual_syscall_population",calls,
+                            "actual_cgroup_quiescent",true,"actual_single_root_trace_complete",true,"actual_no_unregistered_actor_birth",true,
+                            "actual_cumulative_counters",counters,"actual_file_entries",files));
+                    Map<String,Object> terminalInput=new LinkedHashMap<>(exitObservation);terminalInput.put("actual_trace_terminal_ref",trace.wire());
+                    var managed=(R8ProtectedNativeManagedPlan)entry.lease().reservation.managed();var terminal=managed.linuxTerminal(entry.lease(),Map.copyOf(terminalInput),counters,files);
                     need(terminal.commonCounters().keySet().equals(entry.lease().reservation.counters().keySet())&&terminal.managedCounters().keySet().containsAll(managed.cumulativeFields())&&counters.entrySet().stream().allMatch(row->Objects.equals((managed.cumulativeFields().contains(row.getKey())?terminal.managedCounters():terminal.commonCounters()).get(row.getKey()),row.getValue()))&&terminal.managedFiles().equals(entry.lease().reservation.filesManaged()?files:Map.of()),"Actual managed and kernel syscall count evidence differs");
                     actual.put("cumulativeCounters",terminal.commonCounters());actual.put("cumulativeFileEntries",entry.lease().reservation.filesManaged()?Map.of():files);actual.put("managedLedgerRef",terminal.actualLedger().wire());actual.put("managedCumulativeCounters",terminal.managedCounters());actual.put("managedCumulativeFileEntries",terminal.managedFiles());actual.put("unusedProved",terminal.unusedProved());actual.put("actual_native_facts",terminal.nativeFacts());actual.put("actual_kernel_exit",exitObservation);
                 }

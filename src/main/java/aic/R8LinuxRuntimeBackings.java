@@ -32,14 +32,22 @@ final class R8LinuxRuntimeBackings {
     }
 
     synchronized Region allocate(String role,long bytes,int alignment,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        return allocate(role,bytes,alignment,true,check);
+    }
+    /** Receipt bootstrap owns its exact role assignment, including its reservation and selection lineage. */
+    synchronized Region allocateReceipt(R8NativeReceiptBootstrap.Role role,long bytes,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        return allocate("PRIVATE_CALL_"+role.name(),bytes,8,false,check);
+    }
+    private Region allocate(String role,long bytes,int alignment,boolean assign,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         require(!unknown&&!transferAttempted&&role!=null&&!role.isBlank()&&!Set.of("COMMON_LEDGER","STARTUP_INPUT_BANK").contains(role)&&bytes>0&&alignment>0&&(alignment&(alignment-1))==0,"Actual runtime allocation request unavailable");
         long extent=Math.addExact(bytes,alignment-1L);Ref admission=R8NativeMappingAuthorities.retainHostAdmission(heap,supervisor,host,plan.approvedRoot(),plan.exclusiveRoot(),plan.approvedPins());
         var request=new R8LinuxProtectedMapping.Request(heap.binding(),R8Policy.Action.valueOf(heap.binding().plan().operation().name()),plan.approvedRoot(),plan.libc(),admission,extent,R8LinuxProtectedMapping.roundedCharge(extent));
         R8LinuxProtectedMapping mapping=R8LinuxProtectedMapping.create(request,R8NativeMappingAuthorities.linux(heap,supervisor,host),check);Allocation allocation=mapping.localAllocation();
         try{
             long offset=(-allocation.base().longValueExact())&(alignment-1L);Region region=mapping.localRegion(offset,bytes);
-            Ref assignment=supervisor.retainMetadata("linux-native-runtime-backing-role",Json.obj("kind","ACTUAL_NATIVE_BOOTSTRAP_ROLE_ASSIGNMENT","identity",heap.binding().plan().identity(),"lease_id",heap.lease().leaseId(),"allocation_ref",allocation.receipt().wire(),"role",role,"region_address",region.address().toString(),"region_bytes",Long.toString(bytes),"region_alignment",Integer.toString(alignment),"actual_precharged_bytes",Long.toString(allocation.chargedBytes())));
-            heap.assignBootstrapRole(heap.reservationFor(allocation),assignment);require(slots.putIfAbsent(allocation,new Slot(role,mapping,region,assignment))==null,"Actual runtime allocation identity repeated");return region;
+            Ref assignment=null;
+            if(assign){assignment=supervisor.retainMetadata("linux-native-runtime-backing-role",Json.obj("kind","ACTUAL_NATIVE_BOOTSTRAP_ROLE_ASSIGNMENT","identity",heap.binding().plan().identity(),"lease_id",heap.lease().leaseId(),"allocation_ref",allocation.receipt().wire(),"role",role,"region_address",region.address().toString(),"region_bytes",Long.toString(bytes),"region_alignment",Integer.toString(alignment),"actual_precharged_bytes",Long.toString(allocation.chargedBytes())));heap.assignBootstrapRole(heap.reservationFor(allocation),assignment);}
+            require(slots.putIfAbsent(allocation,new Slot(role,mapping,region,assignment))==null,"Actual runtime allocation identity repeated");return region;
         }catch(RuntimeException failure){holdFailure(failure,mapping);throw failure;}
     }
 
@@ -80,7 +88,17 @@ final class R8LinuxRuntimeBackings {
         }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){holdFailure(failure,null);throw failure;}
     }
     synchronized Ref freshView(Region region){Slot slot=slot(region);var target=fresh.get(slot.region().allocation());require(!unknown&&target!=null,"Actual fresh runtime backing readback unavailable");return target.observed();}
-    synchronized Ref role(Region region){return slot(region).assignment();}
+    synchronized R8LinuxProtectedMapping.TargetView freshTarget(Region region){Slot slot=slot(region);var target=fresh.get(slot.region().allocation());require(!unknown&&target!=null,"Actual fresh runtime target unavailable");return target;}
+    synchronized Ref role(Region region){Slot slot=slot(region);return slot.assignment()==null?heap.bootstrapRoleAssignment(heap.reservationFor(region.allocation())):slot.assignment();}
+    synchronized List<Region> regions(){return slots.values().stream().map(Slot::region).toList();}
+    synchronized void hold(){holdFailure(new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual runtime startup custody unresolved"),null);}
+    synchronized byte[] terminalRead(Region region,long offset,int bytes,Ref boundary,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        require(!unknown&&active.isEmpty()&&fresh.containsKey(region.allocation()),"Actual runtime backing omitted at terminal");return slot(region).mapping().terminalRead(heap,supervisor,boundary,region,offset,bytes,check);
+    }
+    synchronized void retireTerminal(Ref boundary,Ref history,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        require(!unknown&&active.isEmpty()&&fresh.size()==slots.size(),"Actual complete runtime backing population required before retirement");for(Slot slot:slots.values())slot.mapping().retireTerminal(heap,supervisor,boundary,history,check);
+    }
+    synchronized void retireUnexposed(R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{require(!unknown&&!transferAttempted&&active.isEmpty(),"Actual unexposed Linux runtime backing unavailable");for(Slot slot:slots.values())slot.mapping().retire(heap.localRetirement(heap.reservationFor(slot.region().allocation())),check);}
     private Slot slot(Region region){Slot slot=slots.get(region.allocation());require(slot!=null&&region.address().compareTo(slot.region().address())>=0&&region.address().add(BigInteger.valueOf(region.bytes())).compareTo(slot.region().address().add(BigInteger.valueOf(slot.region().bytes())))<=0,"Actual runtime region outside assigned backing");return slot;}
     private void holdFailure(Throwable failure,R8LinuxProtectedMapping extra){unknown=true;Set<R8LinuxProtectedMapping> maps=new LinkedHashSet<>();for(Slot slot:slots.values())maps.add(slot.mapping());if(extra!=null)maps.add(extra);for(var mapping:maps)try{mapping.hold();}catch(RuntimeException|R8ExecutionGuard.GuardFailure held){failure.addSuppressed(held);}}
     private static void require(boolean valid,String reason){if(!valid)throw new AicException("E_ENFORCEMENT_UNAVAILABLE",reason);}

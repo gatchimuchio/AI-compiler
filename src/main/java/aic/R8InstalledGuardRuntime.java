@@ -20,6 +20,8 @@ final class R8InstalledGuardRuntime implements R8GuardAssembly.RuntimeIntegratio
     private boolean stopped;
     private R8LinuxModelActor modelActor;
     private Map<String,Object> modelReadback;
+    private R8LinuxInstalledNativeAuthority nativeAuthority;
+    private Map<String,Object> nativeReadback;
     private final R8LinuxLinkMeter linuxLinkMeter=new R8LinuxLinkMeter();
 
     static R8GuardAssembly.RequiredControlScope scope(R8Policy.Grant grant){
@@ -35,7 +37,7 @@ final class R8InstalledGuardRuntime implements R8GuardAssembly.RuntimeIntegratio
             stages.addAll(Set.of(R8Product.Stage.MODEL_PREPARE,R8Product.Stage.MODEL_INVOKE,R8Product.Stage.EXTRACT));
         if(actions.contains(R8Policy.Action.MODEL_EDIT)||actions.contains(R8Policy.Action.MODEL_REPAIR))stages.add(R8Product.Stage.EDIT_CHECK);
         if(actions.contains(R8Policy.Action.LINK)||actions.contains(R8Policy.Action.SIGN))stages.add(R8Product.Stage.LINK);
-        if(actions.contains(R8Policy.Action.EXECUTE))stages.add(R8Product.Stage.EXECUTE);
+        if(actions.contains(R8Policy.Action.EXECUTE)||actions.contains(R8Policy.Action.VERIFY))stages.add(R8Product.Stage.EXECUTE);
         if(actions.contains(R8Policy.Action.VERIFY))stages.add(R8Product.Stage.VERIFY);
         if(actions.contains(R8Policy.Action.COMMIT_ARTIFACT))stages.add(R8Product.Stage.RESULT_COMMIT);
         return new R8GuardAssembly.RequiredControlScope(R8ControlInventory.requiredFields(stages),stages);
@@ -52,10 +54,22 @@ final class R8InstalledGuardRuntime implements R8GuardAssembly.RuntimeIntegratio
     @Override public void installAuthorities(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant actual,R8HostProviders.Bound host,
                                              R8PrivateStage stage,R8Budget actualBudget,R8LocalApprovalLedger ledger,byte[] authorization,
                                              java.util.function.Supplier<R8GuardSupervisor> supervisor)throws IOException{
-        if(!scope(actual).fields().contains("model_logical_attempts"))return;
-        if(actual.host()!=R8Product.Host.LINUX)throw blocked("Actual measured model egress controller unavailable on the selected host");
-        modelActor=R8LinuxModelActor.install(verified,actual,host,stage,actualBudget,ledger,authorization,supervisor);
-        modelReadback=Map.copyOf(modelActor.readback());
+        var fields=scope(actual).fields();
+        if(fields.contains("native_steps")){
+            if(actual.host()!=R8Product.Host.LINUX)throw blocked("Actual protected native runtime producer unavailable on the selected host");
+            nativeAuthority=R8LinuxInstalledNativeAuthority.install(actual,host,stage,actors,supervisor);
+            nativeReadback=Map.copyOf(nativeAuthority.readback());
+        }
+        if(fields.contains("model_logical_attempts")){
+            if(actual.host()!=R8Product.Host.LINUX)throw blocked("Actual measured model egress controller unavailable on the selected host");
+            modelActor=R8LinuxModelActor.install(verified,actual,host,stage,actualBudget,ledger,authorization,supervisor);
+            modelReadback=Map.copyOf(modelActor.readback());
+        }
+    }
+    @Override public R8NativeManagedAuthority.AdmissionProducer nativeManagedAdmission(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant actual,
+            R8HostProviders.Bound host,R8PrivateStage stage,java.util.function.Supplier<R8GuardSupervisor> supervisor){
+        if(actual!=grant)throw blocked("Actual installed native runtime authority differs");
+        return nativeAuthority==null?null:R8NativeManagedAuthority.linux(supervisor,host,nativeAuthority);
     }
     @Override public R8InstalledModelAuthority.MeasuredActor modelMeasuredActor(R8GuardLauncher.VerifiedBootstrap verified,R8Policy.Grant actual,
             R8HostProviders.Bound host,R8PrivateStage stage,java.util.function.Supplier<R8GuardSupervisor> supervisor){
@@ -131,6 +145,13 @@ final class R8InstalledGuardRuntime implements R8GuardAssembly.RuntimeIntegratio
                 yield Json.obj("controller","R8ModelBrokerProvider/R8Budget","actual_actor",modelReadback,
                         "actual_limit",p.cap(field),"actual_stage_allowance_ms",budget.allowance(R8Product.Stage.MODEL_INVOKE).wallMs());
             }
+            case "native_wall_time","native_heap","native_stack_depth","native_steps","native_threads" -> {
+                if(nativeReadback==null)throw blocked("Actual installed protected native runtime controller unavailable");
+                Object cap=Json.object(nativeReadback.get("actual_control_limits")).get(field);
+                if(R8Budget.unsigned(cap)!=p.cap(field))throw blocked("Actual installed native controller limit differs");
+                yield Json.obj("controller","R8LinuxInstalledNativeAuthority/R8ProtectedNativeManagedPlan","actual_installation",nativeReadback,
+                        "actual_limit",Long.toString(p.cap(field)),"actual_scope","PRE_ADMISSION_INSTALLATION; exact lease, machine code and protected mapping proof required before native release");
+            }
             case "parse_depth","record_count","max_identifiers","max_modules","max_functions","max_blocks","max_nodes","max_constants","max_types" -> {
                 if(graphLimits==null)throw blocked("Actual symbol codec limits unavailable");
                 yield Json.obj("controller","R8SymbolCodec.Limits/R8SymbolJson","per_file_bytes",graphLimits.perFileBytes(),"parse_depth",graphLimits.parseDepth(),
@@ -151,8 +172,8 @@ final class R8InstalledGuardRuntime implements R8GuardAssembly.RuntimeIntegratio
                 List.of(configuration,authorization,resource,workerJar,ownerApproval,privateRoot),
                 "Verified same-JAR admission and reservation configuration; consumption and terminal effects require later independent evidence.");
     }
-    @Override public Map<String,Object> meterMap(){return R8GuardChannel.na("No native execution is admitted by the currently installed compiler-only runtime producer");}
-    @Override public Map<String,Object> runtime(){return R8GuardChannel.na("No native execution is admitted by the currently installed compiler-only runtime producer");}
+    @Override public Map<String,Object> meterMap(){return R8GuardChannel.na("Compiler worker scope; exact native charge map retained and verified at each selected native operation");}
+    @Override public Map<String,Object> runtime(){return R8GuardChannel.na("Compiler worker scope; exact target runtime is bound by the native operation guard");}
     @Override public void stop(String reason){stopped=true;if(actors!=null)actors.ledger().closeAdmissions();if(modelActor!=null)modelActor.stop(reason);}
     @Override public R8EffectBroker.Provider effectProvider(R8Policy.Grant actual,R8Budget actualBudget){
         if(actual!=grant||actualBudget!=budget)throw blocked("Actual common effect ledger differs");

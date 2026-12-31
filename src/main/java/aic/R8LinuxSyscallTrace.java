@@ -87,6 +87,59 @@ final class R8LinuxSyscallTrace {
     private static ByteBuffer words(byte[] bytes){return ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);}
     private static int pcOffset(){return auditArchitecture()==0xc000003e?16*8:32*8;}
     static long programCounter(int tid)throws IOException{return words(rawRegisters(tid)).getLong(pcOffset());}
+    record Breakpoint(long address,byte[] original){Breakpoint{original=original.clone();}@Override public byte[] original(){return original.clone();}}
+    static Breakpoint installBreakpoint(int tid,long address)throws IOException{
+        boolean x64=auditArchitecture()==0xc000003e;
+        if(address<=0||!x64&&address%4!=0)throw new IOException("Actual Linux loader barrier alignment differs");
+        byte[] trap=x64?new byte[]{(byte)0xcc}:words(new byte[4]).putInt(0xd4200000).array();
+        byte[] original=read(tid,address,trap.length);
+        if(Arrays.equals(original,trap))throw new IOException("Actual loader barrier is already trapped");
+        write(tid,address,trap);
+        if(!Arrays.equals(trap,read(tid,address,trap.length)))throw new IOException("Actual loader barrier trap readback differs");
+        return new Breakpoint(address,original);
+    }
+    static long breakpointAddress(int tid)throws IOException{return Math.subtractExact(programCounter(tid),auditArchitecture()==0xc000003e?1:0);}
+    static void restoreBreakpoint(int tid,Breakpoint barrier,boolean hit)throws IOException{
+        write(tid,barrier.address(),barrier.original());
+        if(!Arrays.equals(barrier.original(),read(tid,barrier.address(),barrier.original().length)))throw new IOException("Actual loader barrier instruction restoration differs");
+        if(hit){byte[] regs=rawRegisters(tid);words(regs).putLong(pcOffset(),barrier.address());setRegisters(tid,regs);}
+    }
+    record LoaderCall(long address,long trapPc,byte[] instructions,byte[] registers,int fpKind,byte[] fpRegisters){ }
+    private static byte[] readRegset(int tid,int kind,int maximum)throws IOException{
+        try(ResourceScope scope=ResourceScope.newConfinedScope()){
+            MemorySegment area=MemorySegment.allocateNative(maximum,64,scope),iov=MemorySegment.allocateNative(16,8,scope);
+            MemoryAccess.setAddressAtOffset(iov,0,area.address());MemoryAccess.setLongAtOffset(iov,8,maximum);
+            if(trace(PTRACE_GETREGSET,tid,kind,iov.address())!=0)throw new IOException("Actual loader floating-point register read unavailable");
+            long bytes=MemoryAccess.getLongAtOffset(iov,8);if(bytes<=0||bytes>maximum)throw new IOException("Actual loader register set extent differs");return area.asSlice(0,bytes).toByteArray();
+        }
+    }
+    private static void restoreRegset(int tid,int kind,byte[] exact)throws IOException{
+        try(ResourceScope scope=ResourceScope.newConfinedScope()){
+            MemorySegment area=MemorySegment.allocateNative(exact.length,64,scope),iov=MemorySegment.allocateNative(16,8,scope);
+            area.copyFrom(MemorySegment.ofArray(exact));MemoryAccess.setAddressAtOffset(iov,0,area.address());MemoryAccess.setLongAtOffset(iov,8,exact.length);
+            if(trace(PTRACE_SETREGSET,tid,kind,iov.address())!=0||!Arrays.equals(exact,readRegset(tid,kind,exact.length)))throw new IOException("Actual loader floating-point register restoration differs");
+        }
+    }
+    /** Invoke only an independently selected loader query while the native image is held.
+     * The caller drives the same syscall trace during the call and restores all modified state. */
+    static LoaderCall startLoaderQuery(int tid,long function,long handle,long request,long resultAddress,long stackTop)throws IOException{
+        boolean x64=auditArchitecture()==0xc000003e;
+        if(function<=0||handle<=0||request<=0||resultAddress<=0||stackTop<=0||stackTop%16!=0)throw new IOException("Actual loader query call geometry differs");
+        byte[] original=rawRegisters(tid),changed=original.clone();long at=words(original).getLong(pcOffset());int fpKind=x64?0x202:2;
+        byte[] fp=readRegset(tid,fpKind,65536),stub=x64?new byte[]{(byte)0xff,(byte)0xd0,(byte)0xcc}:words(new byte[8]).putInt(0xd63f0200).putInt(0xd4200000).array();
+        byte[] instructions=read(tid,at,stub.length);ByteBuffer r=words(changed);
+        if(x64){r.putLong(10*8,function).putLong(14*8,handle).putLong(13*8,request).putLong(12*8,resultAddress).putLong(19*8,stackTop);}
+        else{r.putLong(0,handle).putLong(8,request).putLong(16,resultAddress).putLong(16*8,function).putLong(31*8,stackTop);}
+        write(tid,at,stub);setRegisters(tid,changed);
+        return new LoaderCall(at,Math.addExact(at,x64?3:4),instructions,original,fpKind,fp);
+    }
+    static int finishLoaderQuery(int tid,LoaderCall actual)throws IOException{
+        if(programCounter(tid)!=actual.trapPc())throw new IOException("Actual loader query terminal address differs");
+        int result=(int)words(rawRegisters(tid)).getLong(auditArchitecture()==0xc000003e?10*8:0);
+        write(tid,actual.address(),actual.instructions());restoreRegset(tid,actual.fpKind(),actual.fpRegisters());setRegisters(tid,actual.registers());
+        if(!Arrays.equals(actual.instructions(),read(tid,actual.address(),actual.instructions().length)))throw new IOException("Actual loader query instruction restoration differs");
+        return result;
+    }
     private static void resumeTrap(int tid,long expectedPc,long deadline)throws IOException{
         if(trace(PTRACE_CONT,tid,0,NULL)!=0)throw new IOException("Actual protected bootstrap trap release unavailable");
         for(;;){Integer status=poll(tid);if(status!=null){if(!stopped(status)||signal(status)!=5||event(status)!=0||programCounter(tid)!=expectedPc)throw new IOException("Unexpected kernel observation during protected bootstrap trap");return;}
@@ -105,11 +158,11 @@ final class R8LinuxSyscallTrace {
      * operations exposed to the startup controller. The RX VMA remains RX; only
      * the tracer's private temporary instruction bytes are written and restored. */
     static long mapSharedLedger(int tid,long address,long bytes,int descriptor,long deadline)throws IOException{
-        if(address<=0||bytes<=0||address>Long.MAX_VALUE-bytes||(descriptor!=3&&descriptor!=4))throw new IOException("Actual fixed native ledger geometry differs");
+        if(address<=0||bytes<=0||address>Long.MAX_VALUE-bytes||descriptor<3)throw new IOException("Actual fixed native ledger geometry differs");
         boolean x64=auditArchitecture()==0xc000003e;
         return bootstrapCall(tid,x64?9:222,new long[]{address,bytes,3,0x100001,descriptor,0},deadline); // MAP_FIXED_NOREPLACE|MAP_SHARED
     }
-    static long closeLedgerDescriptor(int tid,int descriptor,long deadline)throws IOException{if(descriptor!=3&&descriptor!=4)throw new IOException("Actual native backing descriptor differs");return bootstrapCall(tid,auditArchitecture()==0xc000003e?3:57,new long[]{descriptor,0,0,0,0,0},deadline);}
+    static long closeLedgerDescriptor(int tid,int descriptor,long deadline)throws IOException{if(descriptor<3)throw new IOException("Actual native backing descriptor differs");return bootstrapCall(tid,auditArchitecture()==0xc000003e?3:57,new long[]{descriptor,0,0,0,0,0},deadline);}
     static long protectReadOnly(int tid,long address,long bytes,long deadline)throws IOException{if(address<=0||bytes<=0||address>Long.MAX_VALUE-bytes)throw new IOException("Actual startup input protection extent differs");return bootstrapCall(tid,auditArchitecture()==0xc000003e?10:226,new long[]{address,bytes,1,0,0,0},deadline);}
     private static long bootstrapCall(int tid,int syscall,long[] args,long deadline)throws IOException{
         boolean x64=auditArchitecture()==0xc000003e;byte[] originalRegisters=rawRegisters(tid),requested=originalRegisters.clone();long at=words(originalRegisters).getLong(pcOffset());

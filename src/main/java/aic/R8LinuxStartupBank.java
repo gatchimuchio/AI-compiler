@@ -42,5 +42,8 @@ final class R8LinuxStartupBank {
         require(transferred&&!published,"Actual startup bank transfer not available");published=true;Ref actual=storage.publishInputBank(heap,supervisor,gate,root,material,materialRef,frameOffset,bitmapOffset,check);
         return R8NativeStartupBank.observeMapping(supervisor,gate.proof(),root,heap.binding().runtime().runtimeInstance(),materialRef,actual,observation,(address,bytes)->{try{byte[] data=new byte[Math.toIntExact(bytes)];for(int offset=0;offset<data.length;){check.check();int count=Math.min(65536,data.length-offset);byte[] read=gate.read(Math.addExact(address,offset),count);System.arraycopy(read,0,data,offset,count);offset+=count;}return data;}catch(java.io.IOException failure){var error=new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual startup bank held-process readback unavailable",true);error.addSuppressed(failure);throw error;}},check);
     }
+    synchronized void retireTerminal(Ref boundary,Ref history,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{require(published,"Actual target startup bank publication unavailable");storage.retireTerminal(heap,supervisor,boundary,history,check);}
+    synchronized void retireUnexposed(R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{require(!transferred&&!published,"Actual unexposed startup bank unavailable");storage.retire(heap.localRetirement(heap.reservationFor(storage.localAllocation())),check);}
+    synchronized void holdTerminalUnknown(){try{storage.hold();}catch(R8ExecutionGuard.GuardFailure ignored){/* retain unresolved custody */}}
     private static void require(boolean valid,String reason){if(!valid)throw new AicException("E_ENFORCEMENT_UNAVAILABLE",reason);}
 }

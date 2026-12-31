@@ -313,6 +313,26 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
         NativeState n=nativeState(slice);ActorRecord actor=n.actors.get(identity);require(actor!=null&&actor.terminal()==null,"Exact live native actor unavailable");
         Terminal terminal=publishTerminal(actor,actual);n.actors.put(identity,new ActorRecord(actor.admission(),actor.priorAdmission(),actor.birth(),terminal));
     }
+    /** The native Linux trace and manager independently prove the exact retired root before shared backing reads. */
+    synchronized Ref linuxTerminalBoundary(String operation,ActorRecord initialRoot,Ref trace){
+        NativeState n=nativeState(activeNativeAdmission(operation));require(host==R8Product.Host.LINUX&&n.root.equals(initialRoot)&&n.payloadReleaseStarted&&n.resumeObservation!=null&&n.startupPublication!=null&&n.children.isEmpty()&&n.actors.size()==1,"Actual completed Linux actor scope unavailable");
+        ActorRecord retired=n.actors.get(initialRoot.birth().identity());require(retired!=null&&retired.terminal()!=null&&retired.birth().equals(initialRoot.birth()),"Actual Linux native retirement unavailable");
+        Map<String,Object> observed=read(trace),exit=read(retired.terminal().observation()),provider=Json.object(exit.get("actual_exact_exit_observation"));
+        require("ACTUAL_LINUX_NATIVE_TERMINAL_TRACE".equals(observed.get("kind"))&&runId.equals(observed.get("run_id"))&&operation.equals(observed.get("operation_id"))
+                &&Long.toString(retired.birth().identity().pid()).equals(observed.get("actual_root_pid"))&&retired.birth().identity().generation().equals(observed.get("actual_root_generation"))
+                &&Boolean.TRUE.equals(observed.get("actual_cgroup_quiescent"))&&Boolean.TRUE.equals(observed.get("actual_single_root_trace_complete"))&&Boolean.TRUE.equals(observed.get("actual_no_unregistered_actor_birth"))
+                &&"ACTUAL_LINUX_NATIVE_ROOT_RETIREMENT".equals(provider.get("kind"))&&Boolean.TRUE.equals(provider.get("actual_cgroup_quiescent"))&&Objects.equals(provider.get("kernel_exit"),observed.get("actual_kernel_exit")),"Actual Linux ptrace and OS root retirement proof differ");
+        return emit("actor-linux-native-terminal-boundary",Json.obj("kind","ACTUAL_LINUX_NATIVE_TERMINAL_BOUNDARY","run_id",runId,"operation_id",operation,"lease_id",observed.get("lease_id"),
+                "actual_root_birth_ref",initialRoot.birth().observation().wire(),"actual_root_gate_ref",n.gate.evidence().wire(),"actual_startup_ref",n.startupPublication.wire(),
+                "actual_resume_ref",n.resumeObservation.wire(),"actual_root_retirement_ref",retired.terminal().observation().wire(),"actual_trace_terminal_ref",trace.wire(),"actual_all_target_actors_retired",true));
+    }
+    synchronized Ref reconcileLinuxTerminal(String operation,ActorRecord initialRoot,Ref boundary,long meterProcesses,long meterChildren){
+        NativeState n=nativeState(activeNativeAdmission(operation));Map<String,Object> proof=read(boundary);
+        require("ACTUAL_LINUX_NATIVE_TERMINAL_BOUNDARY".equals(proof.get("kind"))&&runId.equals(proof.get("run_id"))&&operation.equals(proof.get("operation_id"))&&n.root.equals(initialRoot)&&initialRoot.birth().observation().wire().equals(proof.get("actual_root_birth_ref"))&&Boolean.TRUE.equals(proof.get("actual_all_target_actors_retired")),"Actual reconciled Linux terminal scope differs");
+        ActorRecord retired=n.actors.get(initialRoot.birth().identity());require(n.children.isEmpty()&&n.actors.size()==1&&retired!=null&&retired.terminal()!=null&&retired.terminal().observation().wire().equals(proof.get("actual_root_retirement_ref")),"Actual terminal Linux actor population differs");
+        int children=retired.admission().intent().childStart()?1:0;
+        return reconcileNative(n.slice,new NativeHistoryObservation(operation,List.of(retired.birth().identity()),1,children,true,true,true,Json.obj("kind","ACTUAL_LINUX_PROTECTED_NATIVE_TERMINAL_HISTORY","actual_terminal_boundary_ref",boundary.wire(),"actual_trace_terminal_ref",proof.get("actual_trace_terminal_ref"))),meterProcesses,meterChildren);
+    }
     /** Bind the actual protected runtime instance before the native meter claims its delegated baseline. */
     synchronized void bindNativeMeter(NativeAdmission slice,R8ManagedMeter.RunIdentity runtime,Ref actualBinding){
         NativeState n=nativeState(slice);require(n.root!=null&&n.meter==null,"Actual native meter root unavailable or already bound");

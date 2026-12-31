@@ -26,8 +26,10 @@ final class R8NativeRuntimeTablesBootstrap {
     private static final String STEP="StepOccurrenceRecord";
     private static final BigInteger MAX_U64=BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
 
-    record Sources(R8LegalIR.Result legal,R8NativeActorLowering.Catalog catalog,Ref semanticSiteCatalog,Ref runtimeProfile,Ref serviceRegistry,Ref actualGuardContract){
-        Sources{Objects.requireNonNull(legal);Objects.requireNonNull(catalog);for(Ref ref:List.of(semanticSiteCatalog,runtimeProfile,serviceRegistry,actualGuardContract))Objects.requireNonNull(ref);}
+    record Sources(R8LegalIR.Result legal,R8NativeActorLowering.Catalog catalog,Ref semanticSiteCatalog,Ref runtimeProfile,Ref serviceRegistry,Ref actualGuardContract,R8NativeStartupSources.Retained retained){
+        Sources(R8LegalIR.Result legal,R8NativeActorLowering.Catalog catalog,Ref semanticSiteCatalog,Ref runtimeProfile,Ref serviceRegistry,Ref actualGuardContract){this(legal,catalog,semanticSiteCatalog,runtimeProfile,serviceRegistry,actualGuardContract,null);}
+        Sources(R8NativeStartupSources.Retained retained,Ref runtimeProfile,Ref serviceRegistry,Ref actualGuardContract){this(null,null,retained.catalog(),runtimeProfile,serviceRegistry,actualGuardContract,retained);}
+        Sources{require(retained==null?legal!=null&&catalog!=null:legal==null&&catalog==null&&retained.catalog().equals(semanticSiteCatalog),"Actual runtime source population must select one resolved compilation lineage");for(Ref ref:List.of(semanticSiteCatalog,runtimeProfile,serviceRegistry,actualGuardContract))Objects.requireNonNull(ref);}
     }
     record Service(long sourceSite,R8ModuleResolver.ModuleKey module,String operationId,String serviceId,Ref actualPlan,Ref actualProvider,Ref actualGuard){
         Service{positive(sourceSite);Objects.requireNonNull(module);nonempty(operationId);nonempty(serviceId);for(Ref ref:List.of(actualPlan,actualProvider,actualGuard))Objects.requireNonNull(ref);}
@@ -132,6 +134,18 @@ final class R8NativeRuntimeTablesBootstrap {
         }
     }
     private static void verifySources(Binding binding,Sources sources,Controller controller)throws R8ExecutionGuard.GuardFailure{
+        if(sources.retained()!=null){
+            var retained=sources.retained();Map<String,Object> actual=Json.object(Json.parse(evidence(controller,retained.catalog())));
+            require("NativeSemanticSiteCatalog".equals(actual.get("kind"))&&retained.graph().wire().equals(guardRef(actual.get("resolved_graph_ref")).wire()),"Actual retained semantic catalog scope differs");
+            evidence(controller,retained.registry());evidence(controller,retained.graph());
+            for(var module:retained.modules()){
+                Map<String,Object> source=Json.object(Json.parse(evidence(controller,module.source())));
+                require("NATIVE_RUNTIME_STARTUP_COMPILE_SOURCE".equals(source.get("kind"))&&retained.catalog().equals(module.inputs().get("semantic_site_catalog_ref"))&&sources.runtimeProfile().equals(module.inputs().get("runtime_profile_ref"))&&sources.actualGuardContract().equals(module.inputs().get("guard_ref")),"Actual retained runtime source contract differs");
+                require(binding.grant().target().id.equals(Json.object(Json.object(Json.parse(evidence(controller,module.legal()))).get("target_profile")).get("id")),"Actual retained legal target differs");
+            }
+            for(Ref ref:List.of(sources.runtimeProfile(),sources.serviceRegistry(),sources.actualGuardContract()))evidence(controller,ref);
+            return;
+        }
         var catalog=sources.catalog();
         require(catalog.resolved()!=null&&catalog.resolved().resolution().root().graph()==sources.legal().graph()
                 &&catalog.legalizations().stream().anyMatch(legal->legal==sources.legal())
@@ -169,7 +183,8 @@ final class R8NativeRuntimeTablesBootstrap {
         require(a.services().kind()==EndpointKind.EFFECTS_SERVICES&&a.guard().kind()==EndpointKind.GUARD&&a.guard().services().isEmpty(),"Actual service/guard root roles differ");
         record ServiceSite(R8ModuleResolver.ModuleKey module,String operation,String service){}
         Map<Long,ServiceSite> expected=new LinkedHashMap<>();
-        for(var entry:s.catalog().serviceEntries()){
+        if(s.retained()!=null)for(var entry:s.retained().services().values())require(expected.putIfAbsent(entry.numericId(),new ServiceSite(entry.module(),entry.operation(),entry.service()))==null,"Duplicate actual retained service source site");
+        else for(var entry:s.catalog().serviceEntries()){
             var operation=entry.operation();String service=R8ServiceRegistry.selected(operation.node());
             require(expected.putIfAbsent(entry.numericId(),new ServiceSite(entry.module(),operation.id(),service))==null,"Duplicate actual resolved service source site");
         }
@@ -257,6 +272,7 @@ final class R8NativeRuntimeTablesBootstrap {
     private static byte[] read(Controller c,Admission a,Region region,long offset,int bytes)throws R8ExecutionGuard.GuardFailure{require(offset>=0&&bytes>=0&&offset<=region.bytes()-bytes,"Actual runtime-root read exceeds admitted extent");byte[] observed=Objects.requireNonNull(c.read(a,region,offset,bytes));require(observed.length==bytes,"Actual runtime-root read extent differs");return observed;}
     private static void zero(Controller c,Admission a,Region region,long begin,long bytes,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{for(long offset=0;offset<bytes;){check.check();int count=(int)Math.min(65536,bytes-offset);for(byte value:read(c,a,region,Math.addExact(begin,offset),count))require(value==0,"Actual native runtime root backing is not fresh unused storage");offset+=count;}}
     private static byte[] evidence(Controller c,Ref ref)throws R8ExecutionGuard.GuardFailure{byte[] actual=Objects.requireNonNull(c.evidence(ref));require(actual.length==ref.sizeBytes()&&Archive.sha256(actual).equals(ref.sha256()),"Actual guarded runtime evidence identity/extent differs");return actual;}
+    private static Ref guardRef(Object value){var r=R8EvidenceStore.ContentRef.read(value);return new Ref(r.artifactId(),r.sha256(),r.sizeBytes(),r.mediaType(),r.location());}
     private static byte[] words(String kind,BigInteger... values){require(values.length*8==stride(kind),"Frozen runtime root record geometry differs");ByteBuffer out=ByteBuffer.allocate(stride(kind)).order(ByteOrder.LITTLE_ENDIAN);for(BigInteger value:values){require(value.signum()>=0&&value.compareTo(MAX_U64)<=0,"Native unsigned root word out of range");out.putLong(value.longValue());}return out.array();}
     private static BigInteger field(byte[] exact,String kind,String name){long word=ByteBuffer.wrap(exact).order(ByteOrder.LITTLE_ENDIAN).getLong(Math.toIntExact(R8NativeActorLowering.offset(kind,name)));return new BigInteger(Long.toUnsignedString(word));}
     private static BigInteger magic(String value){return new BigInteger(Long.toUnsignedString(ByteBuffer.wrap(value.getBytes(StandardCharsets.US_ASCII)).order(ByteOrder.LITTLE_ENDIAN).getLong()));}

@@ -1657,10 +1657,19 @@ final class R8GuardSupervisor implements R8GuardChannel.Authority, R8GuardChanne
         });
         Set<String> ids=Set.copyOf(controls.stream().map(R8GuardEvidence.ControlRequirement::id).toList());
         if(!new HashSet<>(lease.plan.requiredControls()).containsAll(ids))throw blocked("Actual tool action omitted required LINK control population");
+        Map<String,Object> meterMap=Json.object(parent.get("meter_map_ref")),runtimeSource=Json.object(parent.get("runtime_ref"));
+        if(managed!=null){
+            var actualSources=R8NativeStartupSources.read(managed.actualGuardBinding(),this,()->before(deadline));
+            var charges=actualSources.modules().stream().map(module->Json.obj("module",module.module().wire(),"actual_charge_map_ref",module.inputs().get("charge_map_ref").wire(),
+                    "actual_legal_ir_ref",module.legal().wire(),"actual_runtime_profile_ref",module.inputs().get("runtime_profile_ref").wire())).toList();
+            R8GuardChannel.Ref actualMeter=retainMetadata("actual-native-operation-meter-map",Json.obj("kind","ACTUAL_NATIVE_OPERATION_METER_MAP","identity",controller.identity(),
+                    "operation_id",child.operationId(),"actual_native_admission_ref",managed.actualGuardBinding().actualControllerAdmission().wire(),"actual_semantic_catalog_ref",actualSources.catalog().wire(),"actual_modules",charges));
+            meterMap=R8GuardChannel.known(actualMeter.wire());runtimeSource=R8GuardChannel.known(actualSources.registry().wire());
+        }
         R8GuardEvidence.BindingInputs inputs=new R8GuardEvidence.BindingInputs(executable,ref(parent,"compiler_jar_ref"),ref(parent,"target_profile_ref"),
                 ref(parent,"owner_approval_ref"),ref(parent,"privilege_scope_ref"),optionalRef(parent.get("guard_binary_ref")),providerIdentity,
                 ref(parentPlan,"actual_host_control_ref"),ref(parentPlan,"stop_capability_ref"),admitted,admitted,
-                Json.object(parent.get("meter_map_ref")),Json.object(parent.get("runtime_ref")),text(parent,"actual_os_build"),text(parent,"architecture"),text(parent,"attempt_id"));
+                meterMap,runtimeSource,text(parent,"actual_os_build"),text(parent,"architecture"),text(parent,"attempt_id"));
         R8GuardEvidence.Admission actual=new R8GuardEvidence.Admission(provider,grant,controller,inputs,controls,this::retainMetadata,this::protectiveStop,null);
         Probe probe=actual.probe(child,ids,deadline);
         ChildCompileGuard result=new ChildCompileGuard(lease,admitted,fields,childStages,stageOperation,actual,probe,managed,new ArrayList<>());

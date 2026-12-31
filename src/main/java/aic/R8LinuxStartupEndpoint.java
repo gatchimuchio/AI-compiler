@@ -1,0 +1,183 @@
+package aic;
+
+import aic.R8EvidenceStore.ContentRef;
+import aic.R8GuardChannel.Ref;
+import aic.R8NativeLedgerBootstrap.Region;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.function.Function;
+
+/** Linux ELF loader handoff. The target is traced behind the payload gate;
+ * glibc answers TLS queries in the actual loaded address space. */
+final class R8LinuxStartupEndpoint {
+    record Ids(long publication,long resolver,long slot){Ids{require(publication>0&&resolver>0&&slot>0&&publication!=resolver&&publication!=slot&&resolver!=slot,"Actual loader observations lack reserved identities");}}
+    private record FileKey(long major,long minor,String inode){
+        static FileKey read(Path path)throws IOException{
+            var a=Files.readAttributes(path,"unix:dev,ino");long dev=((Number)a.get("dev")).longValue();
+            return new FileKey(((dev>>>8)&0xfffL)|((dev>>>32)&0xfffff000L),(dev&0xffL)|((dev>>>12)&0xffffff00L),Long.toUnsignedString(((Number)a.get("ino")).longValue()));
+        }
+    }
+    private record Vma(long start,long end,String mode,long offset,FileKey key,String line){
+        boolean covers(long at,long size){return at>=start&&size>=0&&at<=end&&size<=end-at;}
+        static Vma read(String line){
+            String[] t=line.trim().split("\\s+",6),range=t[0].split("-"),dev=t[3].split(":");
+            long lo=Long.parseUnsignedLong(range[0],16),hi=Long.parseUnsignedLong(range[1],16);
+            if(lo<0||hi<0||hi<=lo)return null;
+            return new Vma(lo,hi,t[1],Long.parseUnsignedLong(t[2],16),new FileKey(Long.parseLong(dev[0],16),Long.parseLong(dev[1],16),t[4]),line);
+        }
+    }
+    private record Segment(long kind,long offset,long address,long fileBytes,long memoryBytes,int flags,long alignment){
+        boolean hasFile(long at,long n){return at>=address&&n>=0&&at-address<=fileBytes&&n<=fileBytes-(at-address);}
+    }
+    private record Symbol(long value,long size,int type,int section){}
+    private static final class Image {
+        final ContentRef ref;final Path path;final FileKey key;final R8NativeImageReader.Bytes in;final List<Segment> loads=new ArrayList<>();
+        final Map<Long,Long> dynamic=new LinkedHashMap<>();final Map<String,Set<Symbol>> symbols=new LinkedHashMap<>();
+        final Set<Long> barriers=new LinkedHashSet<>();final long entry;final Segment tls,dynamicSegment;final long debugCell;
+        Image(ContentRef ref,Path path,byte[] actual,R8Product.Target target,boolean executable,boolean generated,R8SymbolJson.Checkpoint check)throws IOException{
+            this.ref=ref;this.path=path;key=FileKey.read(path);require(actual.length==ref.sizeBytes()&&Archive.sha256(actual).equals(ref.sha256()),"Actual loaded ELF source bytes differ");
+            in=new R8NativeImageReader.Bytes(actual,check);require(in.u32(0)==0x464c457fL&&in.u8(4)==2&&in.u8(5)==1&&in.u16(18)==switch(target){case T_LX->62;case T_LA->183;case T_LR->243;default->0;},"Actual ELF image architecture differs");
+            entry=in.u64(24);long ph=in.u64(32),count=in.u16(56);require(count>0&&in.u16(54)==56,"Actual ELF program header population differs");
+            Segment actualTls=null,actualDynamic=null;long debug=0;
+            for(long i=0;i<count;i++){
+                check.check();long off=Math.addExact(ph,Math.multiplyExact(i,56));in.range(off,56);
+                Segment s=new Segment(in.u32(off),in.u64(off+8),in.u64(off+16),in.u64(off+32),in.u64(off+40),Math.toIntExact(in.u32(off+4)),in.u64(off+48));in.range(s.offset(),s.fileBytes());
+                if(s.kind()==1)loads.add(s);else if(s.kind()==2){require(actualDynamic==null,"Repeated actual ELF dynamic segment");actualDynamic=s;}else if(s.kind()==7){require(actualTls==null,"Repeated actual ELF TLS segment");actualTls=s;}
+            }
+            tls=actualTls;dynamicSegment=Objects.requireNonNull(actualDynamic,"Actual ELF dynamic segment unavailable");
+            require(!loads.isEmpty()&&dynamicSegment.fileBytes()%16==0,"Actual ELF dynamic metadata extent differs");
+            for(long off=0;off<dynamicSegment.fileBytes();off+=16){long tag=in.bits64(dynamicSegment.offset()+off),value=in.bits64(dynamicSegment.offset()+off+8);if(tag==0)break;if(tag==1)continue;require(dynamic.putIfAbsent(tag,value)==null,"Repeated actual ELF dynamic tag");if(tag==21)debug=dynamicSegment.address()+off+8;}
+            debugCell=debug;
+            readSymbols();
+            if(executable){require(entry>0&&debugCell>0,"Actual ELF program entry or debugger cell missing");barriers.add(entry);}
+            if(generated){long init=dynamic.getOrDefault(12L,0L);if(init!=0)barriers.add(init);addCallbacks(25,27,target);addCallbacks(32,33,target);}
+            for(long barrier:barriers)instructions(barrier,target);
+        }
+        private void readSymbols(){
+            long sh=in.u64(40),count=in.u16(60);require(sh>0&&count>0&&in.u16(58)==64,"Actual linked ELF symbol sections unavailable");
+            in.range(sh,count*64);
+            for(long i=0;i<count;i++){
+                long h=sh+i*64,kind=in.u32(h+4);if(kind!=2&&kind!=11)continue;
+                long off=in.u64(h+24),bytes=in.u64(h+32),str=in.u32(h+40),stride=in.u64(h+56);require(str<count&&stride==24&&bytes%24==0,"Actual ELF symbol table geometry differs");in.range(off,bytes);
+                long strings=sh+str*64,stringOff=in.u64(strings+24),stringBytes=in.u64(strings+32);in.range(stringOff,stringBytes);
+                for(long at=off;at<off+bytes;at+=24){in.step();long name=in.u32(at);int section=in.u16(at+6),type=in.u8(at+4)&15;if(name==0||section==0||type!=2&&type!=6)continue;require(name<stringBytes,"Actual symbol name outside linked strings");String n=in.string(stringOff+name,stringOff+stringBytes);symbols.computeIfAbsent(n,k->new LinkedHashSet<>()).add(new Symbol(in.u64(at+8),in.u64(at+16),type,section));}
+            }
+        }
+        private void addCallbacks(long addressTag,long extentTag,R8Product.Target target){
+            long extent=dynamic.getOrDefault(extentTag,0L);if(extent==0)return;Long array=dynamic.get(addressTag);require(array!=null&&extent%8==0&&extent>0&&extent<=65536,"Actual ELF loader callback population is unbounded");
+            long off=file(array,extent);for(long i=0;i<extent;i+=8){long slot=Math.addExact(array,i),raw=in.u64(off+i);Long relocated=relative(slot,target);long actual=relocated!=null?relocated:raw;require(actual>0,"Actual generated pre-entry callback target unresolved");barriers.add(actual);}
+        }
+        private Long relative(long slot,R8Product.Target target){
+            long table=dynamic.getOrDefault(7L,0L),extent=dynamic.getOrDefault(8L,0L);if(extent==0)return null;require(extent%24==0&&dynamic.getOrDefault(9L,0L)==24,"Actual ELF callback relocation record geometry differs");
+            long at=file(table,extent);Long value=null;long expected=target==R8Product.Target.T_LX?8:target==R8Product.Target.T_LA?1027:3;
+            for(long i=0;i<extent;i+=24){in.step();if(in.u64(at+i)!=slot)continue;long info=in.bits64(at+i+8);require(value==null&&(info>>>32)==0&&(info&0xffffffffL)==expected,"Actual callback relocation requires an unresolved external loader target");value=in.u64(at+i+16);}
+            return value;
+        }
+        long file(long address,long bytes){List<Segment> selected=loads.stream().filter(s->s.hasFile(address,bytes)).toList();require(selected.size()==1,"Actual ELF source field does not occupy a unique file-backed load");Segment p=selected.get(0);return Math.addExact(p.offset(),address-p.address());}
+        byte[] instructions(long address,R8Product.Target target){int n=target==R8Product.Target.T_LX?1:4;require(loads.stream().anyMatch(p->(p.flags()&1)!=0&&p.hasFile(address,n)),"Actual generated loader barrier is outside executable source");long off=file(address,n);return Arrays.copyOfRange(in.bytes,Math.toIntExact(off),Math.toIntExact(off+n));}
+        Symbol symbol(String name,int type){Set<Symbol> values=new LinkedHashSet<>(symbols.getOrDefault(name,Set.of()));values.removeIf(s->s.type()!=type);require(values.size()==1,"Actual linked ELF symbol identity absent or ambiguous: "+name);return values.iterator().next();}
+        Long bias(List<Vma> maps,long page){
+            Set<Long> candidates=new HashSet<>();for(Segment p:loads)if((p.flags()&1)!=0&&p.fileBytes()>0){
+                long filePage=p.offset()&-page,virtualPage=p.address()&-page;
+                for(Vma m:maps)if(m.key().equals(key)&&m.mode().equals("r-xp")&&m.offset()==filePage&&m.start()>=virtualPage)candidates.add(m.start()-virtualPage);
+            }
+            if(candidates.isEmpty())return null;require(candidates.size()==1,"Actual mapped ELF load bias is ambiguous");return candidates.iterator().next();
+        }
+        Vma fileMapping(List<Vma> maps,long bias,long address,long bytes,String mode){
+            long at=Math.addExact(bias,address),offset=file(address,bytes);List<Vma> m=maps.stream().filter(v->v.key().equals(key)&&v.mode().equals(mode)&&v.covers(at,bytes)&&Math.addExact(v.offset(),at-v.start())==offset).toList();require(m.size()==1,"Actual mapped ELF field identity or protection differs");return m.get(0);
+        }
+    }
+    private record Loaded(Image image,long bias,long linkMap){}
+    private record Anchor(Image image,Map<String,Object> row,String tlsName,Ids ids,List<Map<String,Object>> bindings){Anchor{bindings=List.copyOf(bindings);}}
+    private record Tls(long module,long base,Map<String,Object> moduleObservation,Map<String,Object> dataObservation){}
+    private static List<Vma> maps(String lines){return lines.lines().map(Vma::read).filter(Objects::nonNull).toList();}
+    private static Ref guarded(ContentRef c){require(c.present(),"Actual ELF content reference unavailable");return new Ref(c.artifactId(),c.sha256(),c.sizeBytes(),c.mediaType(),c.location());}
+    private static ContentRef content(Ref r){return R8EvidenceManifest.guardRef(r.wire());}
+    private static long word(byte[] b,int at){return ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).getLong(at);}
+    private static long positive(long x,String reason){require(x>0,reason);return x;}
+    private static long word(R8LinuxGuard.NativeRootGate gate,long at)throws IOException{return word(gate.read(positive(at,"Actual loader memory address differs"),8),0);}
+    private static void readable(List<Vma> maps,long at,long bytes){require(at>0&&maps.stream().anyMatch(m->m.mode().startsWith("r")&&m.covers(at,bytes)),"Actual loader read outside mapped readable region");}
+    private static Map<Long,Long> linkMaps(R8LinuxGuard.NativeRootGate gate,Image main,long bias,List<Vma> maps,long interpreter,R8SymbolJson.Checkpoint check)throws IOException{
+        long debugAt=Math.addExact(bias,main.debugCell);readable(maps,debugAt,8);long debug=word(gate,debugAt);readable(maps,debug,40);byte[] info=gate.read(debug,40);ByteBuffer b=ByteBuffer.wrap(info).order(ByteOrder.LITTLE_ENDIAN);
+        require(b.getInt(0)>=1&&b.getInt(24)==0&&b.getLong(32)==interpreter,"Actual dynamic loader debugger state is not consistent");
+        long next=b.getLong(8),prior=0;Set<Long> visited=new HashSet<>();Map<Long,Long> result=new LinkedHashMap<>();
+        while(next!=0){check.check();require(visited.size()<4096&&visited.add(next),"Actual dynamic loader link-map chain is cyclic or over limit");readable(maps,next,40);byte[] m=gate.read(next,40);long dyn=word(m,16),advance=word(m,24);require(word(m,32)==prior&&dyn>0&&result.putIfAbsent(dyn,next)==null,"Actual loader link-map linkage differs");prior=next;next=advance;}
+        require(result.containsKey(Math.addExact(bias,main.dynamicSegment.address())),"Actual executable link-map unavailable");return result;
+    }
+    private static Loaded loaded(Image image,List<Vma> maps,long page,Map<Long,Long> linkMaps){Long bias=image.bias(maps,page);require(bias!=null,"Actual linked ELF image not mapped");Long link=linkMaps.get(Math.addExact(bias,image.dynamicSegment.address()));require(link!=null,"Actual linked ELF image absent from loader link-map");return new Loaded(image,bias,link);}
+    private static Image image(R8GuardSupervisor supervisor,R8NativeRunnerPreparation.LinkedImage linked,R8Product.Target target,boolean executable,R8SymbolJson.Checkpoint check)throws IOException{
+        Ref actual=guarded(linked.image());supervisor.verifyNativeAdmissionReference(actual);return new Image(linked.image(),supervisor.nativeAdmissionPath(actual),supervisor.readNativeArtifactBytes(actual),target,executable,true,check);
+    }
+    private static void collectAnchors(R8GuardSupervisor s,R8NativeRunnerPreparation.LinkedImage linked,Image image,Map<String,Ids> ids,List<Anchor> result){
+        Map<String,Object> contribution=s.readNativeAdmissionContent(guarded(linked.contribution()));
+        List<Map<String,Object>> symbols=Json.array(contribution.get("symbols")).stream().map(Json::object).toList();
+        for(Object raw:Json.array(contribution.get("runtime_loader_admissions"))){Map<String,Object> row=Json.object(raw);String id=Json.text(row.get("symbol_id"));require("OBSERVED".equals(row.get("state"))&&id.endsWith("-loader-admission")&&R8Budget.unsigned(row.get("size_bytes"))==R8NativeLoaderRoot.BYTES,"Actual linked runtime directory anchor differs");
+            String rootId=id.substring(0,id.length()-"-loader-admission".length());List<Map<String,Object>> matching=symbols.stream().filter(v->rootId.equals(v.get("symbol_id"))&&row.get("object_id").equals(v.get("object_id"))).toList();
+            String key=Json.text(row.get("object_id"))+"/"+id;require(matching.size()==1&&ids.containsKey(key),"Actual linked TLS source symbol or reserved observation identity absent");
+            Map<String,Map<String,Object>> exact=new LinkedHashMap<>();for(Object rawReloc:Json.array(contribution.get("relocations"))){Map<String,Object> relocation=Json.object(rawReloc);if(!(relocation.get("actual_tls_link_binding") instanceof Map<?,?>))continue;var proof=Json.object(relocation.get("actual_tls_link_binding"));
+                if(!row.get("object_id").equals(proof.get("target_object_id"))||!rootId.equals(proof.get("target_symbol_id")))continue;String occurrence=Json.text(proof.get("recipe_address"));Map<String,Object> prior=exact.putIfAbsent(occurrence,proof);require(prior==null||prior.equals(proof),"Actual shared TLS recipe evidence differs between paired relocations");}
+            result.add(new Anchor(image,row,Json.text(matching.get(0).get("native_name")),ids.get(key),new ArrayList<>(exact.values())));
+        }
+    }
+    private static List<Map<String,Object>> observeX64TlsBindings(Anchor anchor,Loaded loaded,Loaded libc,R8LinuxStartupCoordinator.Target target,
+                List<Vma> maps,long slot,Symbol symbol,R8SymbolJson.Checkpoint check)throws IOException{
+        require(!anchor.bindings().isEmpty(),"Actual linked x64 TLS root recipe proof absent");var gate=target.gate();var regs=Json.object(gate.registers().get("registers"));long fs=R8Budget.unsigned(regs.get("fs_base"));readable(maps,fs,8);long threadPointer=word(gate,fs);require(fs>0&&threadPointer==fs,"Actual glibc thread pointer differs from x64 TLS recipe");long actualOffset=Math.subtractExact(slot,threadPointer);
+        List<Vma> interpreter=maps.stream().filter(m->m.covers(target.initialStack().interpreterBase(),1)&&!m.key().inode().equals("0")).toList();require(interpreter.size()==1,"Actual dynamic interpreter mapping identity unavailable");List<Map<String,Object>> observations=new ArrayList<>();
+        for(Map<String,Object> proof:anchor.bindings()){
+            check.check();require(anchor.tlsName().equals(proof.get("tls_symbol"))&&symbol.value()==R8Budget.unsigned(proof.get("tls_symbol_offset"))&&symbol.size()==R8Budget.unsigned(proof.get("tls_symbol_bytes")),"Actual linked TLS binding does not identify the measured worker-local root slot");
+            long virtual=R8Budget.unsigned(proof.get("recipe_address")),address=Math.addExact(loaded.bias(),virtual);byte[] code=HexFormat.of().parseHex(Json.text(proof.get("recipe_bytes")));require(code.length==18,"Actual linked TLS recipe extent differs");anchor.image().fileMapping(maps,loaded.bias(),virtual,code.length,"r-xp");require(Arrays.equals(code,gate.read(address,code.length)),"Actual loaded x64 TLS recipe bytes differ from linked proof");
+            String rewrite=Json.text(proof.get("rewrite"));Map<String,Object> actual=Json.obj("actual_recipe_address",Long.toString(address),"actual_recipe_sha256",Archive.sha256(code),"actual_thread_pointer",Long.toString(threadPointer),"actual_tls_slot",Long.toString(slot),"actual_tpoff",Long.toString(actualOffset),"rewrite",rewrite);
+            if(proof.get("expected_tpoff")!=null)require(Long.parseLong(Json.text(proof.get("expected_tpoff")))==actualOffset,"Actual loaded TLS thread offset differs from exact static linker binding");
+            if("TLSDESC_TO_IE".equals(rewrite)||"TLSDESC_UNRELAXED".equals(rewrite)){
+                long got=R8Budget.unsigned(proof.get("got_address")),at=Math.addExact(loaded.bias(),got);int extent="TLSDESC_TO_IE".equals(rewrite)?8:16;anchor.image().fileMapping(maps,loaded.bias(),got,extent,"r--p");byte[] bytes=gate.read(at,extent);actual.put("actual_got_address",Long.toString(at));actual.put("actual_got_bytes",HexFormat.of().formatHex(bytes));
+                if(extent==8)require(word(bytes,0)==actualOffset,"Actual initial-exec TLS GOT word differs from worker-local slot");
+                else{long resolver=word(bytes,0);require(resolver>0&&maps.stream().anyMatch(m->m.mode().equals("r-xp")&&m.covers(resolver,1)&&(m.key().equals(libc.image().key)||m.key().equals(interpreter.get(0).key()))),"Actual TLS descriptor resolver outside loaded approved loader/libc code");actual.put("actual_resolver_address",Long.toString(resolver));}
+            }else require("TLSDESC_TO_LE".equals(rewrite)&&proof.containsKey("expected_tpoff"),"Actual x64 TLS transformation is outside adopted linked recipes");
+            observations.add(actual);
+        }return List.copyOf(observations);
+    }
+    static Ref publish(R8LinuxStartupCoordinator.Target target,R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,
+                       Region scratch,long stackGrant,long stackObservation,Ref inputMapping,Map<String,Ids> ids,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        var local=target.local();var s=local.supervisor();var binding=local.binding();var gate=target.gate();var profile=binding.grant().target();
+        try{
+            check.check();s.nativeActorAuthority().verifyNativeGate(local.lease().operationId(),gate.proof());
+            var request=s.readNativeAdmissionContent(binding.plan().payload());ContentRef executable=ContentRef.read(request.get("executable_or_loader_ref"));
+            Map<String,Object> runner=s.readNativeAdmissionContent(guarded(ContentRef.read(request.get("runner_ref"))));Function<ContentRef,Map<String,Object>> read=c->s.readNativeAdmissionContent(guarded(c));
+            var caller=R8NativeRunnerPreparation.validateLinkEvidence(Json.object(runner.get("native_link_evidence")),executable,profile,binding.plan().identity(),read);
+            Image main=image(s,caller,profile,true,check);List<Image> generated=new ArrayList<>(List.of(main));List<Anchor> anchors=new ArrayList<>();collectAnchors(s,caller,main,ids,anchors);
+            if("SHARED_LIBRARY_CONSUMER".equals(request.get("artifact_kind"))){var selected=R8NativeRunnerPreparation.validateSharedConsumer(read.apply(ContentRef.read(request.get("consumer_ref"))),caller,ContentRef.read(request.get("artifact_ref")),ContentRef.read(runner.get("abi_witness_plan_ref")),profile,binding.plan().identity(),read);Image library=image(s,selected,profile,false,check);generated.add(library);collectAnchors(s,selected,library,ids,anchors);}
+            Set<String> anchorIds=new HashSet<>();for(Anchor a:anchors)require(anchorIds.add(Json.text(a.row().get("object_id"))+"/"+Json.text(a.row().get("symbol_id"))),"Repeated actual linked loader anchor ID");require(!anchors.isEmpty()&&anchorIds.equals(ids.keySet()),"Actual linked loader anchor population differs from reserved observation IDs");
+            var stack=s.readNativeAdmissionContent(target.initialStack().evidence());long page=R8Budget.unsigned(stack.get("actual_target_page_bytes"));
+            require(page>=4096&&(page&(page-1))==0&&target.initialStack().interpreterBase()>0,"Actual dynamic ELF page or interpreter geometry differs");
+            Map<String,Object> barrier=gate.advanceLoader(raw->{List<Vma> mapped=maps(raw);Map<Long,byte[]> points=new LinkedHashMap<>();for(Image image:generated){Long bias=image.bias(mapped,page);if(bias==null)continue;for(long at:image.barriers){long address=Math.addExact(bias,at);byte[] bytes=image.instructions(at,profile);image.fileMapping(mapped,bias,at,bytes.length,"r-xp");require(points.putIfAbsent(address,bytes)==null,"Actual generated loader barrier addresses alias");}}return points;});
+            List<Vma> actualMaps=maps(gate.mappings());Long mainBias=main.bias(actualMaps,page);require(mainBias!=null&&Math.addExact(mainBias,main.entry)==target.initialStack().entry(),"Actual executable entry and loaded image bias differ");
+            Map<Long,Long> linkMaps=linkMaps(gate,main,mainBias,actualMaps,target.initialStack().interpreterBase(),check);
+            var libc=local.plan().libc();List<ContentRef> libcRefs=caller.dependencies().stream().filter(c->c.sha256().equals(libc.sha256())&&c.sizeBytes()==libc.sizeBytes()).toList();require(libcRefs.size()==1,"Actual linked libc dependency differs from installed query authority");
+            ContentRef libcRef=libcRefs.get(0);Path libcPath=libc.path();require(libc.sizeBytes()<=binding.grant().profile().cap("artifact_bytes"),"Actual installed libc exceeds approved artifact extent");byte[] libcBytes=R8FileIdentity.read(libcPath,libc.sizeBytes());Image libcImage=new Image(libcRef,libcPath,libcBytes,profile,false,false,check);Loaded actualLibc=loaded(libcImage,actualMaps,page,linkMaps);Symbol query=libcImage.symbol("dlinfo",2);
+            long queryAddress=Math.addExact(actualLibc.bias(),query.value());byte[] queryInstruction=libcImage.instructions(query.value(),profile);libcImage.fileMapping(actualMaps,actualLibc.bias(),query.value(),queryInstruction.length,"r-xp");require(Arrays.equals(queryInstruction,gate.read(queryAddress,queryInstruction.length)),"Actual loaded glibc query code differs from approved image");
+            require(runtime.publication().roots().size()==1&&runtime.admission().activeWorkers().size()==1,"Actual primary native worker publication differs");
+            var seed=runtime.admission().activeWorkers().get(0);var root=runtime.publication().roots().get(seed.worker());require(root!=null&&seed.physicalProcess().equals(target.root())&&seed.nativeThreadIdentity()==gate.primaryThread(),"Actual Linux primary thread and runtime root differ");
+            var regs=Json.object(gate.registers().get("registers"));long sp=R8Budget.unsigned(regs.get(profile==R8Product.Target.T_LX?"rsp":"sp"));List<Vma> stackMaps=actualMaps.stream().filter(v->v.mode().equals("rw-p")&&v.line().endsWith("[stack]")&&v.covers(sp,8)).toList();require(stackMaps.size()==1,"Actual loaded primary stack unavailable");Vma stackMap=stackMaps.get(0);long stackBytes=stackMap.end()-stackMap.start();require(stackBytes>0&&stackBytes<=binding.grant().profile().cap("native_memory")&&stackGrant>0&&stackObservation>0,"Actual native stack bounds differ from admitted grant");
+            Ref loadedBarrier=s.retainMetadata("linux-loaded-native-barrier",Json.obj("kind","ACTUAL_LINUX_NATIVE_PRE_PAYLOAD_LOADER_BARRIER","identity",binding.plan().identity(),"lease_id",local.lease().leaseId(),"actual_gate_ref",gate.proof().evidence().wire(),"initial_exec_ref",target.initialStack().evidence().wire(),"actual_observation",barrier,"actual_worker_tid",Long.toString(seed.nativeThreadIdentity()),"actual_main_load_bias",Long.toString(mainBias),"actual_libc_ref",libcRef.wire(),"actual_loader_query_address",Long.toString(queryAddress),"actual_link_maps",linkMaps.entrySet().stream().map(e->Json.obj("dynamic_address",Long.toString(e.getKey()),"link_map_address",Long.toString(e.getValue()))).toList()));
+            List<Map<String,Object>> published=new ArrayList<>();Map<Image,Tls> tls=new IdentityHashMap<>();
+            for(Anchor anchor:anchors){check.check();Loaded image=loaded(anchor.image(),actualMaps,page,linkMaps);Tls block=tls.get(anchor.image());
+                if(block==null){Map<String,Object> module=gate.queryLoader(queryAddress,image.linkMap(),9,scratch),data=gate.queryLoader(queryAddress,image.linkMap(),10,scratch);require(R8Budget.unsigned(module.get("actual_status"))==0&&R8Budget.unsigned(data.get("actual_status"))==0&&anchor.image().tls!=null,"Actual loader TLS query failed");
+                    block=new Tls(positive(R8Budget.unsigned(module.get("actual_value")),"Actual TLS module identity missing"),positive(R8Budget.unsigned(data.get("actual_value")),"Actual loader TLS block unavailable"),module,data);tls.put(anchor.image(),block);}
+                Segment template=anchor.image().tls;Symbol slot=anchor.image().symbol(anchor.tlsName(),6);require(slot.size()==8&&slot.value()<=template.memoryBytes()-8,"Actual runtime TLS symbol differs from module template");long address=Math.addExact(block.base(),slot.value());List<Vma> current=maps(gate.mappings());
+                long tlsLo=block.base(),tlsBytes=template.memoryBytes();require(current.stream().anyMatch(v->v.mode().startsWith("rw-")&&v.covers(tlsLo,tlsBytes))&&address%8==0&&word(gate,address)==0,"Actual worker-local TLS mapping or virgin root pointer differs");
+                long virtual=R8Budget.unsigned(anchor.row().get("linked_address"));Vma readonly=anchor.image().fileMapping(current,image.bias(),virtual,R8NativeLoaderRoot.BYTES,"r--p");long actualAddress=Math.addExact(image.bias(),virtual);
+                List<Map<String,Object>> bindings=profile==R8Product.Target.T_LX?observeX64TlsBindings(anchor,image,actualLibc,target,current,address,slot,check):List.of();
+                Ref workerObservation=s.retainMetadata("linux-native-loader-worker",Json.obj("kind","ACTUAL_LINUX_LOADER_WORKER_ADMISSION","identity",binding.plan().identity(),"lease_id",local.lease().leaseId(),"actual_root_gate_ref",gate.proof().evidence().wire(),"actual_loaded_barrier_ref",loadedBarrier.wire(),"actual_runtime_root_ref",root.actualObservation().wire(),"actual_native_thread_ref",seed.nativeThreadObservation().wire(),"worker",Long.toString(root.worker().id()),"worker_generation",Long.toString(root.worker().generation()),"actual_image_ref",anchor.image().ref.wire(),"actual_link_map",Long.toString(image.linkMap()),"actual_module_query",block.moduleObservation(),"actual_tls_data_query",block.dataObservation(),"actual_linked_tls_bindings",bindings,"tls_module_id",Long.toString(block.module()),"tls_block",Long.toString(tlsLo),"tls_block_extent",Long.toString(tlsBytes),"tls_slot",Long.toString(address),"tls_slot_lower",Long.toString(tlsLo),"tls_slot_extent",Long.toString(tlsBytes),"resolver_observation",Long.toString(anchor.ids().resolver()),"slot_observation",Long.toString(anchor.ids().slot()),"stack_grant",Long.toString(stackGrant),"stack_observation",Long.toString(stackObservation),"stack_lower",Long.toString(stackMap.start()),"stack_extent",Long.toString(stackBytes),"actual_stack_vma",stackMap.line(),"startup_input_mapping_ref",inputMapping==null?null:inputMapping.wire()));
+                byte[] directory=R8NativeLoaderRoot.linuxDirectory(anchor.row(),target,memory,runtime,anchor.ids().publication(),workerObservation);
+                byte[] readback=gate.publishLoaderAnchor(actualAddress,directory,new byte[R8NativeLoaderRoot.BYTES],readonly.line());require(Arrays.equals(directory,readback),"Actual sealed loader directory readback differs");
+                published.add(Json.obj("symbol_id",anchor.row().get("symbol_id"),"actual_image_ref",anchor.image().ref.wire(),"actual_address",Long.toString(actualAddress),"actual_sha256",Archive.sha256(readback),"actual_vma",readonly.line(),"actual_worker_observation_ref",workerObservation.wire(),"publication_observation_id",Long.toString(anchor.ids().publication())));
+            }
+            check.check();require(published.size()==anchors.size(),"Actual loader anchor readback population incomplete");return s.retainMetadata("linux-native-runtime-startup-endpoint",Json.obj("kind","ACTUAL_LINUX_NATIVE_RUNTIME_STARTUP_ENDPOINT","identity",binding.plan().identity(),"lease_id",local.lease().leaseId(),"actual_root_gate_ref",gate.proof().evidence().wire(),"actual_loaded_barrier_ref",loadedBarrier.wire(),"actual_runtime_publication_ref",runtime.publication().observed().wire(),"actual_memory_publication_ref",memory.publication().observed().wire(),"actual_root_accounting_ref",target.rootAccounting().completion().wire(),"runtime_loader_admissions",published,"actual_complete_target_byte_readback",true,"payload_unstarted",true));
+        }catch(IOException|RuntimeException failure){var error=new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Linux loaded TLS, stack or runtime directory publication unresolved",true);error.addSuppressed(failure);throw error;}
+    }
+    private static void require(boolean ok,String why){if(!ok)throw new AicException("E_ENFORCEMENT_UNAVAILABLE",why);}
+}

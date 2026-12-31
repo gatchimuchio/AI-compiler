@@ -19,6 +19,7 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
         List<R8LinuxProtectedMapping.ManagerTransfer> runtimeTransfers(int firstDescriptor,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         Ref completeTarget(Prepared prepared,LeaseIdentity lease,R8NativeLocalLedgerReservation.Result reservation,R8LinuxProtectedMapping.TargetView commonLedger,R8LinuxRootLedgerAccounting.Result rootAccounting,R8LinuxGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         LinuxTerminal terminal(Prepared prepared,LeaseIdentity lease,R8NativeLocalLedgerReservation.Result reservation,Map<String,Object> actualKernelExit,Map<String,Long> actualStreamAndFileCounters,Map<String,Long> actualFileEntries)throws R8ExecutionGuard.GuardFailure;
+        void settlementAccepted(LeaseIdentity lease,Receipt settlement,R8NativeSidecars.Gate finalGate,long nextIdentity);
     }
     record LinuxTerminal(Ref actualLedger,Map<String,Long> commonCounters,Map<String,Long> managedCounters,Map<String,Long> managedFiles,Map<String,Object> nativeFacts,boolean unusedProved){
         LinuxTerminal{Objects.requireNonNull(actualLedger);commonCounters=Map.copyOf(commonCounters);managedCounters=Map.copyOf(managedCounters);managedFiles=Map.copyOf(managedFiles);nativeFacts=Map.copyOf(nativeFacts);}
@@ -31,6 +32,7 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
         Receipt holdUnknown(LeaseIdentity lease,String nativeReservation,String observationId,Ref priorReceipt);
         void verifyPhysicalTransaction(LeaseIdentity lease,Binding binding,Receipt actual);
         NativeCapture capture(LeaseIdentity lease,Ref actualSnapshot);
+        default void acceptVerifiedSettlement(LeaseIdentity lease,Receipt settlement)throws R8ExecutionGuard.GuardFailure{ }
     }
     record Prepared(R8GuardSupervisor supervisor,R8NativeBootstrapHeap heap,R8NativeMappedLedgerFactory.Mapped mapping,R8NativeMappedLedgerFactory.Initialized ledger,RuntimeTransactions runtime,R8SymbolJson.Checkpoint check){
         Prepared{Objects.requireNonNull(supervisor);Objects.requireNonNull(heap);Objects.requireNonNull(mapping);Objects.requireNonNull(ledger);Objects.requireNonNull(runtime);Objects.requireNonNull(check);}
@@ -62,6 +64,10 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
     synchronized LinuxTerminal linuxTerminal(LeaseIdentity actual,Map<String,Object> exit,Map<String,Long> counters,Map<String,Long> files)throws R8ExecutionGuard.GuardFailure{
         own(actual);require(!uncertain&&!settlementAttempted&&linuxStartupAttempted&&!linuxTerminalAttempted&&supportsLinuxStartup(),"Actual protected Linux terminal source unavailable");linuxTerminalAttempted=true;
         try{LinuxTerminal result=Objects.requireNonNull(((LinuxBootstrap)bootstrap).terminal(prepared,actual,local,exit,counters,files));prepared.supervisor().verifyControllerNativeProof(result.actualLedger());return result;}catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){uncertain=true;throw failure;}
+    }
+    synchronized void captureLinuxBeforeExit(LeaseIdentity actual,R8LinuxRuntimeTransactions.LiveExitReader reader)throws R8ExecutionGuard.GuardFailure{
+        own(actual);require(!uncertain&&linuxStartupAttempted&&!linuxTerminalAttempted&&prepared.runtime() instanceof R8LinuxRuntimeTransactions,"Actual live Linux runtime receipt capture unavailable");
+        try{((R8LinuxRuntimeTransactions)prepared.runtime()).captureBeforeExit(reader);}catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){uncertain=true;throw failure;}
     }
     private R8WindowsStartupCoordinator windowsCoordinator(){return bootstrap instanceof R8WindowsStartupCoordinator direct?direct:bootstrap instanceof WindowsBootstrap deferred?deferred.coordinator():null;}
     synchronized R8WindowsStartupCoordinator.Ready prepareWindowsTarget(LeaseIdentity actual,R8ProtectedActorAuthority authority,R8ExecutionGuard.Pending pending,R8SymbolJson.Checkpoint launchCheck)throws R8ExecutionGuard.GuardFailure{
@@ -130,7 +136,15 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
         R8NativeBootstrapHeap.RootAccountingResult accounting=observedRootAccounting(actual);if(accounting!=null){if(snapshot.equals(accounting.before().snapshotRef()))return accounting.before();if(snapshot.equals(accounting.after().snapshotRef()))return accounting.after();}
         require(verified.values().stream().anyMatch(r->snapshot.equals(r.beforeSnapshot())||snapshot.equals(r.afterSnapshot())),"Actual native capture not bound to a registered protected receipt");NativeCapture captured=Objects.requireNonNull(prepared.runtime().capture(actual,snapshot));require(snapshot.equals(captured.snapshotRef()),"Actual native runtime capture identity differs");return captured;
     }
-    @Override public synchronized void acceptVerifiedSettlement(LeaseIdentity actual,Binding requested,Receipt settlement){own(actual);require(binding.equals(requested)&&settlementAttempted&&settlement.transition()==Transition.SETTLE&&settlement.equals(verified.get(settlement.evidence())),"Actual verified native settlement occurrence unavailable");prepared.heap().acceptVerifiedManagedSettlement(settlement.evidence());}
+    @Override public synchronized void acceptVerifiedSettlement(LeaseIdentity actual,Binding requested,Receipt settlement){
+        own(actual);require(binding.equals(requested)&&settlementAttempted&&settlement.transition()==Transition.SETTLE&&settlement.equals(verified.get(settlement.evidence())),"Actual verified native settlement occurrence unavailable");prepared.heap().acceptVerifiedManagedSettlement(settlement.evidence());
+        try{
+            R8NativeSidecars.Gate finalGate=null;long nextIdentity=0;
+            if(bootstrap instanceof LinuxBootstrap){var captured=capture(actual,settlement.afterSnapshot());captured.verifyCaptured(actual,binding.actualControllerAdmission());var source=prepared.supervisor().readNativeAdmissionContent(settlement.afterSnapshot());var address=new java.math.BigInteger(Json.text(source.get("ledger_address")));var charge=new java.math.BigInteger(Json.text(source.get("ledger_charge")));byte[] bytes=captured.read(address,R8ManagedMeter.LEDGER_HEADER_BYTES,charge);Ref retained=Ref.read(source.get("ledger_bytes_ref"));require(Arrays.equals(bytes,prepared.supervisor().readNativeAdmissionBytes(retained)),"Actual accepted terminal native step gate readback differs");var record=R8NativeSidecars.decode("LedgerDirectoryPrefix",bytes,0);finalGate=R8NativeSidecars.verifyLedger(record,address,R8ManagedMeter.Limits.fromCaps(binding.grant().profile()::cap),captured);nextIdentity=record.word("next_identity").longValueExact();}
+            prepared.runtime().acceptVerifiedSettlement(actual,settlement);
+            if(bootstrap instanceof LinuxBootstrap linux)linux.settlementAccepted(actual,settlement,finalGate,nextIdentity);
+        }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){uncertain=true;AicException error=new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual native local backing retirement unresolved");error.addSuppressed(failure);throw error;}
+    }
     private void own(LeaseIdentity actual){require(lease!=null&&lease.equals(actual)&&prepared!=null&&local!=null,"Actual native managed ledger lease unavailable");}
     private static void require(boolean ok,String message){if(!ok)throw new AicException("E_ENFORCEMENT_UNAVAILABLE",message);}
 }

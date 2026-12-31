@@ -31,6 +31,7 @@ final class R8LinuxStartupCoordinator implements R8NativeManagedLedgerBacking.Li
          * and startup endpoint; publishInput only after selecting the actual registered worker. */
         Ref publishTarget(Target actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         R8NativeManagedLedgerBacking.LinuxTerminal terminal(Target actual,Map<String,Object> kernelExit,Map<String,Long> counters,Map<String,Long> files)throws R8ExecutionGuard.GuardFailure;
+        void settlementAccepted(LeaseIdentity lease,R8ProtectedNativeManagedPlan.Receipt settlement,R8NativeSidecars.Gate finalGate,long nextIdentity);
     }
     private final Binding binding;private final R8GuardSupervisor supervisor;private final R8HostProviders.Bound host;private final InstalledSource installed;
     private Local local;private Target target;private boolean attempted,terminalAttempted;
@@ -42,7 +43,8 @@ final class R8LinuxStartupCoordinator implements R8NativeManagedLedgerBacking.Li
         supervisor.verifyControllerNativeProof(plan.exclusiveRoot());supervisor.verifyControllerNativeProof(plan.approvedPins());supervisor.verifyControllerNativeProof(plan.actualStop());check.check();
         int depth=Math.toIntExact(binding.grant().profile().cap("native_threads"));int counters=Math.addExact(R8ManagedMeter.Metric.values().length-1,binding.nativeRootScopes().size());long bytes=R8NativeLocalLedgerController.requiredBytes(counters,depth,Math.addExact(depth,1));
         var mapping=R8NativeMappedLedgerFactory.map(heap,supervisor,host,plan.approvedRoot(),plan.exclusiveRoot(),plan.approvedPins(),new R8NativeMappedLedgerFactory.Linux(plan.libc()),R8LinuxProtectedMapping.roundedCharge(bytes),check);
-        var alloc=mapping.allocation();Ref role=supervisor.retainMetadata("linux-native-common-ledger-role",Json.obj("kind","ACTUAL_NATIVE_BOOTSTRAP_ROLE_ASSIGNMENT","identity",binding.plan().identity(),"lease_id",lease.leaseId(),"allocation_ref",alloc.receipt().wire(),"role","COMMON_LEDGER"));heap.assignBootstrapRole(heap.reservationFor(alloc),role);
+        // The actual common-ledger controller assigns its unique role when it
+        // initializes the mapping after all other startup storage is charged.
         R8LinuxStartupBank bank=R8LinuxStartupBank.prepare(heap,supervisor,host,plan.approvedRoot(),plan.exclusiveRoot(),plan.approvedPins(),plan.libc(),check);R8LinuxRuntimeBackings runtimeBackings=new R8LinuxRuntimeBackings(heap,supervisor,host,plan);installed.preallocate(plan,heap,supervisor,runtimeBackings,check);check.check();
         var ledger=mapping.initialize(prior,plan.workers(),plan.stopSignal(),plan.actualStop(),check);local=new Local(binding,lease,heap,supervisor,plan,mapping,ledger,bank,runtimeBackings,startupSources);
         return new R8NativeManagedLedgerBacking.Prepared(supervisor,heap,mapping,ledger,Objects.requireNonNull(installed.actualTransactions(local,check)),check);
@@ -57,5 +59,6 @@ final class R8LinuxStartupCoordinator implements R8NativeManagedLedgerBacking.Li
         require(target!=null&&!terminalAttempted&&target.local().lease().equals(lease)&&target.reservation().equals(reservation)&&target.local().mapping()==prepared.mapping(),"Actual Linux terminal scope unavailable or already attempted");terminalAttempted=true;
         var terminal=Objects.requireNonNull(installed.terminal(target,Map.copyOf(exit),Map.copyOf(counters),Map.copyOf(files)));supervisor.verifyControllerNativeProof(terminal.actualLedger());return terminal;
     }
+    @Override public synchronized void settlementAccepted(LeaseIdentity lease,R8ProtectedNativeManagedPlan.Receipt settlement,R8NativeSidecars.Gate finalGate,long nextIdentity){require(local!=null&&local.lease().equals(lease),"Actual settled Linux startup lease differs");installed.settlementAccepted(lease,settlement,finalGate,nextIdentity);}
     private static void require(boolean valid,String reason){if(!valid)throw new AicException("E_ENFORCEMENT_UNAVAILABLE",reason);}
 }

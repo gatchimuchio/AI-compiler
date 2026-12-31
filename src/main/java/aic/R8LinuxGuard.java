@@ -347,6 +347,9 @@ final class R8LinuxGuard implements Provider {
         void write(long address,byte[] bytes)throws IOException{meter.nativeWrite(address,bytes);}
         Map<String,Object> mapLedger(R8LinuxProtectedMapping.ManagerTransfer transfer)throws IOException{return meter.mapNativeLedger(transfer);}
         Map<String,Object> sealInputBank(R8LinuxProtectedMapping.ManagerTransfer transfer)throws IOException{return meter.sealNativeBank(transfer);}
+        Map<String,Object> advanceLoader(java.util.function.Function<String,Map<Long,byte[]>> barriers)throws IOException{return meter.advanceLoader(barriers);}
+        Map<String,Object> queryLoader(long function,long linkMap,int request,R8NativeLedgerBootstrap.Region scratch)throws IOException{return meter.loaderQuery(function,linkMap,request,scratch);}
+        byte[] publishLoaderAnchor(long address,byte[] exact,byte[] virgin,String mappingLine)throws IOException{return meter.publishLoaderAnchor(address,exact,virgin,mappingLine);}
     }
 
     private static final class LinuxSession implements Session {
