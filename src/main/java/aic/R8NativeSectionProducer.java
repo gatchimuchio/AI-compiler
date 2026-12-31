@@ -116,6 +116,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     private final Map<String,R8ConstantData.NativeRelocationBinding> relocationProfiles=new LinkedHashMap<>();
     private final Map<String,ContentRef> globalProofs=new LinkedHashMap<>();private final List<ContentRef> globalRefs=new ArrayList<>(),importRefs=new ArrayList<>();
     private final Map<String,R8ConstantData.GlobalImage> staticImages=new LinkedHashMap<>();
+    private final Map<String,ContentRef> runtimeInitializerBindings=new LinkedHashMap<>();
     private final Map<String,List<SymbolSpec>> globalAliases=new LinkedHashMap<>();
     private final Map<String,String> machWeakSectionNames=new LinkedHashMap<>();
     private boolean globalsPrepared;
@@ -331,7 +332,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         require(Set.of("LOCAL","GLOBAL","WEAK").contains(binding),"Unrecognized D10 global linkage");
     }
     /** Register actual D10 global declarations before any symbolic constant or static relocation is selected. */
-    void prepareGlobals(R8ModuleResolver.ResolvedGraph resolved,R8AggregateDomain.StaticData actual){
+    void prepareGlobals(R8ModuleResolver.ResolvedGraph resolved,R8AggregateDomain.StaticData actual,boolean executableLifecycleAvailable){
         mutable();check.check();require(!globalsPrepared&&actual.plan().graph()==graph,"Actual native static preparation is repeated or belongs to another graph");
         List<R8ModuleResolver.Module> modules=resolved.resolution().modules().stream().filter(m->m.graph()==graph).toList();
         require(modules.size()==1,"Actual resolved native global owner is absent or ambiguous");R8ModuleResolver.Module module=modules.get(0);nativeModule=module;
@@ -340,10 +341,6 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         Map<String,SymbolSpec> named=new LinkedHashMap<>();
         for(R8ConstantData.GlobalImage image:actual.plan().globals()){
             check.check();String id=image.global().id();
-            // A zero-filled template is not an initialized global. Do not emit it
-            // until the guarded lifecycle and protected custody are bound.
-            if(image.runtimeInitializer()!=null)
-                throw unavailable("Actual guarded runtime initializer is not bound for native global: "+id);
             if(!image.fixups().isEmpty()||!image.activeMembers().isEmpty())
                 throw unavailable("Actual protected initialization and active-member custody are not bound for native global: "+id);
             require(graph.globals().get(id)==image.global()&&staticImages.putIfAbsent(id,image)==null,"Actual static image identity differs");
@@ -354,6 +351,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             String name=privateName?nativeSpelling("aic_data_"+key):nativeSpelling(Json.text(external));
             ContentRef type=declarationType(resolved,row),source=evidence("native-global-declaration",Json.obj("kind","NATIVE_GLOBAL_DECLARATION","resolved_graph_ref",resolved.graphRef().wire(),"module",module.key().wire(),"module_content_ref",module.canonical().wire(),"static_plan_ref",actual.evidence().wire(),"d10_symbol",row));
             SymbolSpec symbol=new SymbolSpec("native-data-"+key,name,binding,visibility,image.storage().equals("TLS")?"TLS":"OBJECT",source,NONE,type,true,Json.obj("global_id",id),Json.object(row.get("abi")));
+            if(image.runtimeInitializer()!=null)bindRuntimeGlobalInitializer(resolved,actual,image,symbol,executableLifecycleAvailable);
             registerGlobal(id,symbol);require(named.putIfAbsent(name,symbol)==null,"Duplicate actual native global spelling");
         }
         require(globals.keySet().equals(graph.globals().keySet()),"Actual native global population differs from accepted graph");
@@ -370,6 +368,28 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             registerExport(export.id(),symbol.id(),source);
         }
         globalsPrepared=true;
+    }
+
+    /** Bind the runtime-owned initializer function to one exact guarded executable lifecycle occurrence. */
+    private void bindRuntimeGlobalInitializer(R8ModuleResolver.ResolvedGraph resolved,R8AggregateDomain.StaticData actual,
+                                              R8ConstantData.GlobalImage image,SymbolSpec symbol,boolean executableLifecycleAvailable){
+        String id=image.global().id();
+        if(!executableLifecycleAvailable)throw unavailable("Actual guarded runtime global initialization requires an executable lifecycle: "+id);
+        if(!Set.of("DATA","BSS").contains(image.storage())||!image.mutability().equals("mutable")||!symbol.binding().equals("LOCAL")
+                ||!image.relocations().isEmpty()||!image.fixups().isEmpty()||!image.activeMembers().isEmpty())
+            throw unavailable("Runtime global initializer requires private mutable ordinary storage without relocations or protected members: "+id);
+        List<R8ModuleLifecycle.Entry> matches=resolved.lifecycle().init().stream().filter(entry->entry.module().graph()==graph
+                &&entry.function().id().equals(image.runtimeInitializer())).toList();
+        if(matches.size()!=1)throw unavailable("Runtime global initializer must bind one exact accepted module.init occurrence: "+id);
+        R8ModuleLifecycle.Entry entry=matches.get(0);Function initializer=graph.functions().get(image.runtimeInitializer());
+        if(initializer==null||entry.phase()!=R8ModuleLifecycle.Phase.INIT||entry.function()!=initializer
+                ||!entry.function().signature().abi().equals("DP09-PRIVATE-CALL"))
+            throw unavailable("Runtime global initializer does not bind the exact private lifecycle function: "+id);
+        ContentRef binding=evidence("runtime-global-initializer-binding",Json.obj("kind","NATIVE_RUNTIME_GLOBAL_INITIALIZER_BINDING","state","COMPILE_PLAN",
+                "target",target.id,"global_id",id,"symbol_id",symbol.id(),"static_plan_ref",actual.evidence().wire(),"resolved_graph_ref",resolved.graphRef().wire(),
+                "module_lifecycle_plan_ref",resolved.initPlan().wire(),"initializer_function_id",image.runtimeInitializer(),"lifecycle_occurrence_ref",entry.wire(),
+                "executable_startup_lifecycle_required",true,"storage",image.storage(),"mutability",image.mutability(),"protected_fixups",0,"active_members",0,"relocations",0));
+        require(runtimeInitializerBindings.putIfAbsent(id,binding)==null,"Duplicate actual runtime global initializer binding");
     }
 
     /** Publish an imported AIC data export as an alias of the actual owning storage, never a copied value. */
@@ -537,6 +557,13 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
     /** Freeze target-specific global groups after all module re-export aliases have been registered. */
     void prepareGlobalGroups(R8ModuleResolver.ResolvedGraph resolved){
         mutable();require(globalsPrepared&&nativeModule!=null,"Actual native global owner is not prepared");
+        for(var entry:runtimeInitializerBindings.entrySet()){
+            check.check();SymbolSpec owner=globals.get(entry.getKey());require(owner!=null,"Runtime-initialized global declaration is absent");
+            List<SymbolSpec> symbols=new ArrayList<>();symbols.add(owner);symbols.addAll(globalAliases.getOrDefault(entry.getKey(),List.of()));
+            if(symbols.size()!=1||!owner.binding().equals("LOCAL"))
+                throw unavailable("Runtime-initialized private global cannot have exported, aliased, or coalesced storage: "+entry.getKey());
+            proof(entry.getValue());
+        }
         if(windows()||mach())for(var entry:globals.entrySet()){
             check.check();String id=entry.getKey();List<SymbolSpec> symbols=new ArrayList<>();symbols.add(entry.getValue());symbols.addAll(globalAliases.getOrDefault(id,List.of()));
             List<SymbolSpec> weak=symbols.stream().filter(s->s.binding().equals("WEAK")).toList();if(weak.isEmpty())continue;
@@ -796,8 +823,8 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
                 ||!windows()&&!mach()&&Set.of("INTERNAL","PROTECTED").contains(symbol.visibility()));
         boolean bound=symbol!=null&&(symbol.binding().equals("LOCAL")||publicBinding&&visibility
                 &&(!windows()||symbol.binding().equals("GLOBAL")||globalGroupProofs.containsKey(address.symbolId())));
-        return image!=null&&bound&&!image.storage().equals("TLS")
-                &&image.runtimeInitializer()==null&&image.fixups().isEmpty()&&image.activeMembers().isEmpty();
+        boolean initializerBound=image!=null&&(image.runtimeInitializer()==null||runtimeInitializerBindings.containsKey(address.symbolId()));
+        return image!=null&&bound&&!image.storage().equals("TLS")&&initializerBound&&image.fixups().isEmpty()&&image.activeMembers().isEmpty();
     }
     R8NativeSymbolAddress.Binding definedAddress(R8LogicalValue.SymbolicAddress address){
         if(address.symbolKind()==SymbolKind.IMPORT){
@@ -833,9 +860,10 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             if(got)proof(nativeGlobalLinkPlan);
             var route=got?R8NativeSymbolAddress.Route.GOT_DEFINITION:R8NativeSymbolAddress.Route.DIRECT_LOCAL;
             var request=new R8NativeSymbolAddress.Request(target,graph.moduleId(),address.symbolId(),symbol.id(),route,"STATIC",address.addend());
+            ContentRef initializer=runtimeInitializerBindings.get(address.symbolId());if(initializer!=null)proof(initializer);
             ContentRef plan=evidence("global-address-plan",Json.obj("kind","NATIVE_GLOBAL_ADDRESS_PLAN","state","COMPILE_PLAN",
                     "target",target.id,"route",route.name(),"symbol_id",symbol.id(),"native_name",symbol.name(),"binding",symbol.binding(),"visibility",symbol.visibility(),"typed_ir_ref",accepted.typedRef().wire(),
-                    "declaration_ref",symbol.source().wire(),"type_ref",symbol.signature().wire(),"coff_group_ref",groupProof==null?null:groupProof.wire(),
+                    "declaration_ref",symbol.source().wire(),"type_ref",symbol.signature().wire(),"coff_group_ref",groupProof==null?null:groupProof.wire(),"runtime_initializer_binding_ref",initializer==null?null:initializer.wire(),
                     "resolution",local?"LOCAL_DEFINITION":got?"LINKER_GOT_DEFINITION":"NONPREEMPTIBLE_DEFINITION"));
             ContentRef binding=evidence("global-address-binding",Json.obj("kind","NativeSymbolAddressBinding","request",request.wire(),
                     "resolution",local?"LOCAL_DEFINITION":got?"LINKER_GOT_DEFINITION":"NONPREEMPTIBLE_DEFINITION","declaration_ref",symbol.source().wire(),"symbol_plan_ref",plan.wire(),"linkage_authority_ref",got?nativeGlobalLinkPlan.wire():plan.wire()));
@@ -1151,12 +1179,13 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
             if(logicalZero&&initialized)for(byte value:store.readVerified(backing))require(value==0,"Typed zero static backing contains nonzero bytes");
             boolean deferredImports=image.relocations().stream().anyMatch(deferredStaticImports::containsKey);
             boolean runtime=image.runtimeInitializer()!=null||!image.fixups().isEmpty()||!image.activeMembers().isEmpty()||deferredImports;
+            ContentRef initializerBinding=runtimeInitializerBindings.get(id);require((image.runtimeInitializer()!=null)==(initializerBinding!=null),"Actual runtime global initializer evidence differs");if(initializerBinding!=null)proof(initializerBinding);
             boolean weakTls=mach()&&tls&&group!=null;
             String section=weakTls?"native-weak-tls-template-"+digest(machWeakSectionNames.get(group.id()))
                     :group==null?sectionId(kind,ORDINARY):"native-group-"+digest(kind+"/"+group.id()+"/"+id);
             SymbolSpec registered=globals.get(id);String storageSymbol=mach()&&tls?tlsTemplateSymbolId(id):registered.id();
             ContentRef groupProof=globalGroupProofs.get(id);if(group!=null&&(windows()||mach()))proof(groupProof);
-            ContentRef staticProof=evidence("native-static-source",Json.obj("kind","NATIVE_STATIC_TEMPLATE_SOURCE","static_data_plan_ref",actual.evidence().wire(),"global_id",id,"actual_global",row,"symbol_id",registered.id(),"template_symbol_id",storageSymbol,"section_id",section,"native_group_ref",groupProof==null?null:groupProof.wire(),"runtime_registration_required",runtime,"native_initialization_state",runtime?"PENDING_TRUSTED_INITIALIZATION":"TYPED_TEMPLATE"));
+            ContentRef staticProof=evidence("native-static-source",Json.obj("kind","NATIVE_STATIC_TEMPLATE_SOURCE","static_data_plan_ref",actual.evidence().wire(),"global_id",id,"actual_global",row,"symbol_id",registered.id(),"template_symbol_id",storageSymbol,"section_id",section,"native_group_ref",groupProof==null?null:groupProof.wire(),"runtime_initializer_binding_ref",initializerBinding==null?null:initializerBinding.wire(),"runtime_registration_required",runtime,"native_initialization_state",runtime?"PENDING_TRUSTED_INITIALIZATION":"TYPED_TEMPLATE"));
             globalProofs.put(id,staticProof);
             long physicalSize=mach()&&group!=null?Math.max(1,size):size;
             ContentRef payload=zero?null:physicalSize!=size?zeroTemplate(physicalSize,"empty-coalesced-atom")
@@ -1195,7 +1224,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
                 }else require(retainedBacking==null,"Retained protected fixup fabricates native backing bytes");
             }
             if(mach()&&tls)machDescriptor(id,registered,storageSymbol,staticProof);
-            globalRefs.add(evidence("native-global",Json.obj("kind","NATIVE_GLOBAL_PLAN","global_id",id,"symbol_id",registered.id(),"template_symbol_id",storageSymbol,"template_section_id",section,"static_source_ref",staticProof.wire(),"backing_symbols",backingSymbols,"static_import_initialization_ref",deferredImports?staticImportInitialization().evidence().wire():null,"runtime_initialization_pending",runtime,"logical_storage",image.storage(),"mutability",image.mutability(),"logical_size_bytes",Long.toString(size),"alignment_bytes",Long.toString(alignment))));
+            globalRefs.add(evidence("native-global",Json.obj("kind","NATIVE_GLOBAL_PLAN","global_id",id,"symbol_id",registered.id(),"template_symbol_id",storageSymbol,"template_section_id",section,"static_source_ref",staticProof.wire(),"backing_symbols",backingSymbols,"static_import_initialization_ref",deferredImports?staticImportInitialization().evidence().wire():null,"runtime_initializer_binding_ref",initializerBinding==null?null:initializerBinding.wire(),"runtime_initialization_pending",runtime,"logical_storage",image.storage(),"mutability",image.mutability(),"logical_size_bytes",Long.toString(size),"alignment_bytes",Long.toString(alignment))));
         }
         require(retained.isEmpty(),"Unaccounted retained static global occurrence");
     }

@@ -80,7 +80,7 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
     private String id(String label){return prefix+"-"+label+"-"+ids.getAndIncrement();}
     R8NativeSectionProducer sectionsProducer(){return sectionProducer;}
     @Override public R8LegalIR.HelperAuthority plans(){return plans;}
-    @Override public void prepareStatic(R8AggregateDomain.StaticData data,R8ConstantData.ConstantPool constants){sectionProducer.prepareGlobals(installation.resolved(),data);sectionProducer.prepareImports(installation.resolved());sectionProducer.prepareConstantImports(constants);}
+    @Override public void prepareStatic(R8AggregateDomain.StaticData data,R8ConstantData.ConstantPool constants){sectionProducer.prepareGlobals(installation.resolved(),data,requiresExternalLifecycle());sectionProducer.prepareImports(installation.resolved());sectionProducer.prepareConstantImports(constants);}
     @Override public Boundary functions(R8LegalIR.Result legal,R8LoweringPasses.Prepared prepared){
         if(installation.resolved().resolution().modules().size()!=1)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Complete resolved native module preparation required before machine selection");
         return R8NativeResolvedCompilation.prepare(store,List.of(new R8NativeResolvedCompilation.Unit(this,legal,prepared)),checkpoint).get(accepted.graph());
