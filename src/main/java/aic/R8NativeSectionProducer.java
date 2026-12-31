@@ -322,7 +322,14 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         List<Map<String,Object>> rows=Json.array(store.readJson(resolved.graphRef()).get("symbol_table")).stream().map(Json::object).toList();
         Map<String,SymbolSpec> named=new LinkedHashMap<>();
         for(R8ConstantData.GlobalImage image:actual.plan().globals()){
-            check.check();String id=image.global().id();require(graph.globals().get(id)==image.global()&&staticImages.putIfAbsent(id,image)==null,"Actual static image identity differs");
+            check.check();String id=image.global().id();
+            // A zero-filled template is not an initialized global. Do not emit it
+            // until the guarded lifecycle and protected custody are bound.
+            if(image.runtimeInitializer()!=null)
+                throw unavailable("Actual guarded runtime initializer is not bound for native global: "+id);
+            if(!image.fixups().isEmpty()||!image.activeMembers().isEmpty())
+                throw unavailable("Actual protected initialization and active-member custody are not bound for native global: "+id);
+            require(graph.globals().get(id)==image.global()&&staticImages.putIfAbsent(id,image)==null,"Actual static image identity differs");
             Map<String,Object> row=globalDeclaration(rows,module,id,false);require(image.storage().equals(known(row.get("section"))),"Actual global storage differs from D10");
             String binding=Json.text(row.get("linkage")),visibility=Json.text(row.get("visibility"));Object external=known(row.get("external_name"));
             boolean privateName=external==null||binding.equals("LOCAL");if(privateName){binding="LOCAL";visibility="DEFAULT";}nativeGlobalLinkage(binding);
