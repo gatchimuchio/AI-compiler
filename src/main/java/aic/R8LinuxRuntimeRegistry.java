@@ -176,14 +176,14 @@ final class R8LinuxRuntimeRegistry {
     }
     /** Reserve all static owner/cell/bitmap identities and physical metadata
      * before the common native heap ledger is sealed. Actual image addresses
-     * are bound only after the independently stopped ELF image is read back. */
+     * are bound only after the independently stopped target image is read back. */
     void prepareStatic(List<R8LinuxGlobalStorage.Source> globals,long actor,R8SymbolJson.Checkpoint check){
         require(backing==null&&staticPlans.isEmpty(),"Actual static registration reservation repeated");
         Ref executable=ref(supervisor.readNativeAdmissionContent(binding.plan().payload()).get("executable_or_loader_ref"));Set<List<Object>> declarations=new HashSet<>();
         Map<Long,RecordImage> types=new HashMap<>();for(var row:rows.get("TypeLayoutRecord"))require(types.putIfAbsent(row.word("type_index").longValueExact(),row)==null,"Actual protected static TypeIndex is ambiguous");
         R8ModuleResolver.ModuleKey reconstructedModule=null;R8ConstantData.StaticPlan reconstructed=null;
         for(var source:globals){
-            check.check();require(Set.of(R8Product.Target.T_LX,R8Product.Target.T_LA,R8Product.Target.T_LR,R8Product.Target.T_WX,R8Product.Target.T_MX).contains(binding.grant().target())&&source.image().equals(executable),"Actual non-main or unsupported-target static initialization admission unavailable");
+            check.check();require(Set.of(R8Product.Target.T_LX,R8Product.Target.T_LA,R8Product.Target.T_LR,R8Product.Target.T_WX,R8Product.Target.T_WA,R8Product.Target.T_MX).contains(binding.grant().target())&&source.image().equals(executable),"Actual non-main or unsupported-target static initialization admission unavailable");
             var module=staticTypes.get(source.module());require(module!=null&&declarations.add(List.of(source.module(),source.global())),"Actual retained static source repeated or unrelated");var decl=module.graph().globals().get(source.global());require(decl!=null&&R8LinuxGlobalStorage.supportsDeclaration(module.graph(),decl)&&decl.type().id().equals(source.type()),"Actual declared static type requires qualified initializer custody");var layout=module.layouts().get(source.type());require(layout.size().longValueExact()==source.bytes()&&R8CoreTypes.unsigned(decl.syntax().field("alignment"),64).longValueExact()==source.alignment()&&R8TypedCore.text(decl.syntax(),"storage").equals(source.storage())&&R8TypedCore.text(decl.syntax(),"mutability").equals(source.mutability()),"Actual retained global storage differs from independently rebuilt DP07 layout");
             StaticScope scope=moduleScope(source.module(),actor);
             long recordCap=binding.grant().profile().cap("record_count"),bitmapExtent=Math.addExact(source.bytes(),7)/8;
