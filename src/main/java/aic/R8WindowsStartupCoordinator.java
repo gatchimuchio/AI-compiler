@@ -32,7 +32,7 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
                          R8WindowsStartupAllocator allocator,LocalPlan plan,R8WindowsStartupAllocator.LocalPrepared receiptBacking,
                          R8WindowsMemoryBootstrapController.Preallocated memory,R8WindowsRuntimeTablesController.Preallocated runtime,
                          R8WindowsServiceTerminalBootstrap.Preallocated serviceTerminals,R8WindowsArenaBootstrap.Prepared arena,
-                         R8NativeStartupSources.Retained startupSources,Map<String,R8LinuxStartupEndpoint.Ids> loaderIds,R8WindowsStartupBank inputBank){
+                         R8NativeStartupSources.Retained startupSources,Map<String,R8LinuxStartupEndpoint.Ids> loaderIds,R8WindowsStartupBank inputBank,R8WindowsEntryIssuance entryIssuance){
         Preallocation{for(Object value:List.of(binding,lease,heap,supervisor,allocator,plan,receiptBacking,memory,runtime,serviceTerminals,startupSources))Objects.requireNonNull(value);loaderIds=Map.copyOf(loaderIds);}
     }
     record Local(Preallocation preallocation,R8NativeMappedLedgerFactory.Initialized ledger){
@@ -169,6 +169,7 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
             if(!input.protectedArguments().isEmpty())throw new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Windows protected root/token entry authority unavailable",false);
             allocator=new R8WindowsStartupAllocator(heap,supervisor,host,root,actualExclusiveRoot,actualApprovedPins,windows);
             LocalPlan plan=Objects.requireNonNull(provider.select(binding,lease,heap,prior,files,check));
+            if(!input.protectedArguments().isEmpty())plan=new LocalPlan(plan.receipts(),plan.directoryMaximumCharge(),R8WindowsEntryIssuance.withEntryCapacity(plan.memoryTables(),input.protectedArguments().size()),plan.runtime(),plan.serviceTerminals(),plan.workers(),plan.stopSignal(),plan.actualStop(),plan.arena());
             R8WindowsStartupAllocator.LocalPrepared receipt=allocator.prepareLocal(plan.receipts(),check);
             var memory=R8WindowsMemoryBootstrapController.preallocate(allocator,heap,supervisor,plan.directoryMaximumCharge(),plan.memoryTables(),check);
             var runtime=R8WindowsRuntimeTablesController.preallocate(allocator,heap,supervisor,plan.runtime(),check);
@@ -176,12 +177,14 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
             var arena=plan.arena()==null?null:R8WindowsArenaBootstrap.preallocate(allocator,heap,supervisor,plan.arena(),check);
             var bank=R8WindowsStartupBank.prepare(heap,supervisor,allocator,materialRef,input,check);
             var startupSources=R8NativeStartupSources.read(binding,supervisor,check);
+            var entryIssuance=R8WindowsEntryIssuance.reserve(binding,heap,supervisor,allocator,materialRef,input,startupSources,files,check);
             Map<String,R8LinuxStartupEndpoint.Ids> loaderIds=new LinkedHashMap<>();
             for(var anchor:startupSources.loaderAnchors())require(loaderIds.putIfAbsent(anchor.key(),new R8LinuxStartupEndpoint.Ids(heap.allocateIdentity(),heap.allocateIdentity(),heap.allocateIdentity()))==null,"Actual Windows loader observation reservation repeated");
-            Preallocation preallocation=new Preallocation(binding,lease,heap,supervisor,allocator,plan,receipt,memory,runtime,terminal,arena,startupSources,loaderIds,bank);
+            Preallocation preallocation=new Preallocation(binding,lease,heap,supervisor,allocator,plan,receipt,memory,runtime,terminal,arena,startupSources,loaderIds,bank,entryIssuance);
             Map<Allocation,Ref> roles=new LinkedHashMap<>();addRoles(roles,memory.roles());addRoles(roles,runtime.roles());addRoles(roles,terminal.roles());
             if(arena!=null)addRoles(roles,arena.roles());
             if(bank!=null)addRoles(roles,bank.roles());
+            if(entryIssuance!=null)addRoles(roles,entryIssuance.roles());
             addRoles(roles,Objects.requireNonNull(provider.allocateOtherRoles(preallocation,check)));
             var initialized=allocator.initializeLedger(roles,prior,plan.workers(),plan.stopSignal(),plan.actualStop(),check);
             local=new Local(preallocation,initialized);
@@ -338,7 +341,7 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
                 gate.pinAdmittedSharedImage(actor,supervisor,binding,check);
                 Preallocation pre=local.preallocation();
                 var receiptMappings=allocator.mapTargets(gate,actor,check);
-                if(pre.inputBank()!=null)pre.inputBank().mapTarget(allocator,gate,actor,check);
+                if(pre.inputBank()!=null&&!pre.inputBank().needsResolution())pre.inputBank().mapTarget(allocator,gate,actor,check);
                 R8NativeLedgerBootstrap.Result ledger=local.ledger().result();
 
                 // The RuntimeContext backing must be an observed target allocation before D08
@@ -355,6 +358,7 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
                 provider.prepareOpaqueTargetRoots(scope,check);
                 var memorySource=Objects.requireNonNull(provider.initialMemory(scope,check));
                 if(arena!=null)memorySource=R8WindowsArenaBootstrap.memoryRows(arena,pre.memory(),memorySource,check);
+                if(pre.entryIssuance()!=null)memorySource=pre.entryIssuance().augment(scope,memorySource,check);
                 memoryController=new R8WindowsMemoryBootstrapController(pre.memory(),ledger,receiptMappings.ledger(),gate,actor,memorySource,check);
                 R8NativeMemoryBootstrap.Result memory=memoryController.initialize();
                 var serviceTerminals=terminalController.initialize(memory,Objects.requireNonNull(provider.installedServiceTerminals(scope,memory,check)));
@@ -368,6 +372,12 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
                 R8NativeRuntimeTablesBootstrap.Result runtime=runtimeController.initialize(memory,runtimeInputs.sources(),runtimeInputs.actual());
                 require(runtime.admission().activeWorkers().size()==1&&runtime.admission().activeWorkers().get(0).worker().equals(worker)
                         &&runtime.admission().activeWorkers().get(0).nativeThreadObservation().equals(primary),"Actual runtime main worker differs from the observed primary native thread");
+                if(pre.entryIssuance()!=null){
+                    require(pre.inputBank()!=null&&pre.inputBank().needsResolution(),"Actual Windows protected input bank is unavailable for issued entry arguments");
+                    var issued=pre.entryIssuance().observe(scope,memory,runtime,memoryController,check);
+                    pre.inputBank().resolve(gate,runtime.publication().roots().get(worker),issued,check);
+                    pre.inputBank().mapTarget(allocator,gate,actor,check);
+                }
                 Ref startupInput=pre.inputBank()==null?null:pre.inputBank().publish(gate,actor,runtime.publication().roots().get(worker),check);
 
                 var receiptBacking=pre.receiptBacking();

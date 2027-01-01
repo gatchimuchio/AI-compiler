@@ -8,7 +8,7 @@ import java.util.*;
 
 /** Independent controller custody of actual native service-terminal evidence and its D19 slot. */
 final class R8NativeServiceEvidenceRegistry {
-    private enum State { RESERVED, RETAINING, RETAINED, CANCELLED, UNKNOWN }
+    private enum State { RESERVED, RETAINING, RETAINED, RETIRED, CANCELLED, UNKNOWN }
     record Key(BigInteger provider,BigInteger providerGeneration,BigInteger ticket,BigInteger generation,
                BigInteger site,BigInteger semanticSequence,long ordinal,BigInteger outcomeReservation,
                BigInteger outcomeSequence,BigInteger retentionTicket){
@@ -91,6 +91,23 @@ final class R8NativeServiceEvidenceRegistry {
     synchronized Registered register(Ticket ticket,Capture capture){
         own(ticket);
         try{return registerActual(ticket,capture);}catch(RuntimeException failure){ticket.state=State.UNKNOWN;supervisor.holdNativeServiceEvidenceReservation(ticket.reservation);throw failure;}
+    }
+    /** After durable ServiceObservation acknowledgement, release evidence remains append-only. */
+    synchronized Registered registerClosure(Ticket ticket,Capture capture,int expectedRole){
+        require(ticket!=null&&tickets.get(ticket.admission.key())==ticket&&ticket.state==State.RETAINED&&List.of("RETENTION_ACK","SERVICE_OBSERVATION","ROLE_RELEASE_INTENT_OR_OBSERVATION","ROLE_CHARGE_RELEASE","TICKET_RETIREMENT").stream().anyMatch(name->R8NativeServiceTerminalGeometry.receiptRole(name)==expectedRole),"Actual retained service release registration unavailable");
+        try{
+            int role=R8NativeServiceTerminalGeometry.decodeReceiptBinding(supervisor.readNativeAdmissionBytes(capture.rawBindingRow())).words().get("role_code").intValueExact();
+            require(role==expectedRole,"Actual service release receipt role differs");return registerActual(ticket,capture);
+        }catch(RuntimeException failure){ticket.state=State.UNKNOWN;throw failure;}
+    }
+    synchronized void completeRetirement(Ticket ticket,Ref proof,long receipt){
+        require(ticket!=null&&tickets.get(ticket.admission.key())==ticket&&ticket.state==State.RETAINED,"Actual terminal retirement registration unavailable");
+        var observed=proof(proof,"ACTUAL_NATIVE_SERVICE_TICKET_RETIRED_READBACK",ticket.admission.key());
+        require(Long.toString(receipt).equals(observed.get("ticket_retirement_receipt_id"))&&ticket.receipts.containsKey(BigInteger.valueOf(receipt))&&ticket.receipts.get(BigInteger.valueOf(receipt)).role()==R8NativeServiceTerminalGeometry.receiptRole("TICKET_RETIREMENT"),"Actual terminal retirement receipt differs");
+        ticket.state=State.RETIRED;
+    }
+    synchronized void holdRetainedUnknown(Ticket ticket){
+        require(ticket!=null&&tickets.get(ticket.admission.key())==ticket&&Set.of(State.RETAINED,State.UNKNOWN).contains(ticket.state),"Actual retained service ticket unavailable for unresolved closure");ticket.state=State.UNKNOWN;
     }
     private Registered registerActual(Ticket ticket,Capture capture){
         Admission a=ticket.admission;Key key=a.key();

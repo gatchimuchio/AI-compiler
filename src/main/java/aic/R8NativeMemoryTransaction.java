@@ -537,7 +537,14 @@ final class R8NativeMemoryTransaction {
         Label notDescendant=b.label("plain-store-no-declared-descendant"),staged=b.label("plain-store-cell-staged");Reg action=b.fresh();b.literal(action,0);
         b.branchZero(descendant,notDescendant);
         Reg declared=declaredCell(b,bound,path,basePath.used(),ref.offset(),typeIndex,lo,hi,invalid);
-        b.branchZero(declared,notDescendant);b.literal(action,1);
+        b.branchZero(declared,notDescendant);
+        // Aggregate replacement retains historical cell identities. Revive only
+        // the exact current typed cell chosen by the same ordinary selection
+        // rule as the root, never every obsolete cell with a matching path.
+        Label current=b.label("plain-store-current-descendant");
+        Reg fresh=binary(b,"OR",eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","VALID"))),eq(b,state,b.literal(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","UNINITIALIZED"))));b.branchZero(not(b,fresh),current);
+        Reference descendantRef=new Reference(ref.descriptor(),ref.allocation(),ref.payload(),ref.allocationId(),ref.generation(),lo,ref.lower(),ref.upper(),ref.rights(),ref.leaseId(),ref.life(),field(b,item,k,"path_slice"));
+        Reg selected=typedCell(b,directory,descendantRef,typeIndex,checkedSubtract(b,hi,lo,invalid),false,true,ownership,invalid);b.branchZero(eq(b,item,selected),next);b.mark(current);b.literal(action,1);
         for(String field:List.of("active_member","tag_present","tag_type","tag_lo","tag_hi","owner_scope","descriptor_id"))constant(b,field(b,item,k,field),0,invalid);
         b.jump(staged);b.mark(notDescendant);
         // Proper containing typed paths remain valid when one declared plain component is replaced.

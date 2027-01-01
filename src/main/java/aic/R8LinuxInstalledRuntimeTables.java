@@ -42,7 +42,7 @@ final class R8LinuxInstalledRuntimeTables {
     private Worker worker;
     private Ref workerSeedProof,preallocation;
     private int workerCapacity,actorCapacity,outcomeCapacity;
-    private long processScope,domainGeneration,actorIdentity,actorGeneration,ownerScope,scopeIdentity,lifetime,regionContract,contextReceipt,admissionIdentity,lifetimeIdentity,lifecycleIdentity,rootObservation,drainAuthority,arenaId,arenaAuthority,arenaFree,arenaGeneration,stackGrant,stackObservation;
+    private long processScope,domainGeneration,actorIdentity,actorGeneration,ownerScope,scopeIdentity,lifetime,regionContract,contextReceipt,admissionIdentity,lifetimeIdentity,lifecycleIdentity,rootObservation,drainAuthority,arenaId,arenaAuthority,arenaFree,arenaGeneration,registryArenaId,registryArenaAuthority,stackGrant,stackObservation;
     private List<R8NativeRuntimeTablesBootstrap.Slot> slots;
     private Endpoint serviceEndpoint,guardEndpoint;
     private Ref arenaPublication,servicePublication;
@@ -78,7 +78,7 @@ final class R8LinuxInstalledRuntimeTables {
         processScope=id();domainGeneration=id();actorIdentity=id();actorGeneration=id();ownerScope=id();
         scopeIdentity=registry.name("NATIVE_WORKER",0,0,0,0,s(worker.id())+"/"+s(worker.generation()));
         lifetime=id();regionContract=id();contextReceipt=id();admissionIdentity=id();lifetimeIdentity=id();lifecycleIdentity=id();rootObservation=id();drainAuthority=id();
-        stackGrant=id();stackObservation=id();arenaId=id();arenaAuthority=id();arenaFree=id();arenaGeneration=id();
+        stackGrant=id();stackObservation=id();arenaId=id();arenaAuthority=id();arenaFree=id();arenaGeneration=id();registryArenaId=id();registryArenaAuthority=id();
         workerCapacity=Math.toIntExact(profile.cap("native_threads"));actorCapacity=Math.toIntExact(Math.max(workerCapacity,Math.min(profile.cap("record_count"),binding.stepAllowance()+1)));
         long depth=profile.cap("native_stack_depth");require(depth>0&&workerCapacity>0,"Actual admitted native worker/frame capacity absent");
         long records=profile.cap("record_count");long outcomeLimit=Math.min(Math.max(1,binding.stepAllowance()),Math.min(records,Math.max(1,profile.cap("native_heap")/Math.multiplyExact(8,stride(R8NativeActorLowering.OUTCOME)))));
@@ -114,7 +114,7 @@ final class R8LinuxInstalledRuntimeTables {
             capacities.put(g.id(),capacity);generations.put(g.id(),id());tables.put(g.id(),allocate("MEMORY_TABLE_"+g.id(),Math.multiplyExact(capacity,g.stride())));
         }
         if(entryIssuance!=null)entryIssuance.addDescriptors(tables.get("DescriptorHeader"));
-        arenaDirectory=allocate("NATIVE_ARENA_DIRECTORY",112);arenaTable=allocate("NATIVE_ARENA_TABLE",80);guard=allocate("NATIVE_OPERATION_GUARD",R8NativeOperationGuardRoot.BYTES);
+        arenaDirectory=allocate("NATIVE_ARENA_DIRECTORY",112);arenaTable=allocate("NATIVE_ARENA_TABLE",160);guard=allocate("NATIVE_OPERATION_GUARD",R8NativeOperationGuardRoot.BYTES);
         long eventCount=Math.max(1,Math.min(records,Math.min(Math.max(1,binding.stepAllowance()),Math.max(1,profile.cap("native_heap")/65536))));
         eventLayout=new R8NativeOperationGuardRoot.EventLayout(eventCount,actorCapacity,eventCount,workerCapacity,eventCount);eventBacking=allocate("NATIVE_OPERATION_EVENT_TABLES",eventLayout.bytes());
         long slotMaximum=Math.min(profile.cap("per_file_bytes"),Math.min(profile.cap("artifact_bytes"),65536)),slotRecords=128;
@@ -181,8 +181,13 @@ final class R8LinuxInstalledRuntimeTables {
         require(Arrays.equals(bytes,physical.read(region,0,bytes.length)),"Actual immutable registry byte readback differs");return physical.publish(claim,check).publication();
     }
     private void publishArena(Map<R8NativeReceiptBootstrap.Role,R8NativeReceiptBootstrap.Mapped> mapped)throws R8ExecutionGuard.GuardFailure{
-        var run=binding.runtime();byte[] directoryImage=words(magic("AICARN1\0"),1,112,run.runtimeInstance(),run.ledgerId(),run.generation(),run.authorityId(),arenaTable.address().longValueExact(),1,1,arenaTable.bytes(),arenaGeneration,arenaTable.charge(),arenaDirectory.charge());
-        byte[] row=words(arenaId,arena.allocation().generation(),code("ENUM_ALLOCATION_KIND","HEAP"),code("ENUM_ALLOC_STATE","LIVE"),arena.address().longValueExact(),arena.bytes(),arena.charge(),arenaAuthority,3,0);
+        var run=binding.runtime();byte[] directoryImage=words(magic("AICARN1\0"),1,112,run.runtimeInstance(),run.ledgerId(),run.generation(),run.authorityId(),arenaTable.address().longValueExact(),2,2,arenaTable.bytes(),arenaGeneration,arenaTable.charge(),arenaDirectory.charge());
+        // Registry data and startup cell/index/bitmap slices share a separately
+        // charged, live protected mapping. It has no allocator free intervals;
+        // retiring one slice must never release or recycle the whole backing.
+        Region registryBacking=registry.backing();require(registryArenaId>arenaId&&registryBacking!=null&&registryBacking.charge()!=arena.charge(),"Actual static metadata arena backing differs");
+        byte[] row=words(arenaId,arena.allocation().generation(),code("ENUM_ALLOCATION_KIND","HEAP"),code("ENUM_ALLOC_STATE","LIVE"),arena.address().longValueExact(),arena.bytes(),arena.charge(),arenaAuthority,3,0,
+                registryArenaId,registryBacking.allocation().generation(),code("ENUM_ALLOCATION_KIND","STATIC"),code("ENUM_ALLOC_STATE","LIVE"),registryBacking.address().longValueExact(),registryBacking.bytes(),registryBacking.charge(),registryArenaAuthority,3,0);
         byte[] grant=R8NativeReceiptBootstrap.nativeGrant(receiptPrepared,mapped,retention.reservedSlotCount());
         byte[] rootImage=R8NativeOperationGuardRoot.image(run,arenaDirectory.address(),arenaDirectory.charge(),guard.charge(),eventBacking.address(),eventBacking.charge(),eventLayout,grant);
         byte[] eventImage=R8NativeOperationGuardRoot.atomicDirectoryImage(run,eventBacking.address(),eventBacking.charge(),eventLayout);
@@ -192,7 +197,7 @@ final class R8LinuxInstalledRuntimeTables {
         for(var v:Map.of(arenaDirectory,directoryImage,arenaTable,row,guard,rootImage,eventBacking,eventImage).entrySet())require(Arrays.equals(v.getValue(),physical.read(v.getKey(),0,v.getValue().length)),"Actual arena or operation guard bytes differ");
         var published=physical.publish(claim,check);
         Ref layout=evidence("linux-native-operation-guard-layout","NATIVE_OPERATION_GUARD_ROOT_LAYOUT","version","4","bytes",s(R8NativeOperationGuardRoot.BYTES),"private_receipt_grant_offset",s(R8NativeOperationGuardRoot.RECEIPT_OFFSET),"arena_binding_sha256",Archive.sha256(R8Product.current().asset("DP12_NativeArenaBindingSupplement.json")),"atomic_observation_sha256",Archive.sha256(R8Product.current().asset(R8NativeAtomicWitness.ASSET)));
-        arenaPublication=evidence("linux-native-arena-publication","ACTUAL_NATIVE_ARENA_DIRECTORY_PUBLICATION","actual_root_gate_ref",actual.gate().proof().evidence().wire(),"actual_gated_initialization_publication_ref",published.publication().wire(),"regions",regions.stream().map(this::view).toList(),"arena_id",s(arenaId),"region_authority_id",s(arenaAuthority),"free_interval_id",s(arenaFree),"guard_layout_ref",layout.wire(),"guard_sha256",Archive.sha256(rootImage),"receipt_preparation_ref",receiptPrepared.reservation().wire());
+        arenaPublication=evidence("linux-native-arena-publication","ACTUAL_NATIVE_ARENA_DIRECTORY_PUBLICATION","actual_root_gate_ref",actual.gate().proof().evidence().wire(),"actual_gated_initialization_publication_ref",published.publication().wire(),"regions",regions.stream().map(this::view).toList(),"arena_id",s(arenaId),"region_authority_id",s(arenaAuthority),"free_interval_id",s(arenaFree),"static_metadata_arena_id",s(registryArenaId),"static_metadata_authority_id",s(registryArenaAuthority),"static_metadata_backing",view(registryBacking),"static_metadata_free_intervals",0,"guard_layout_ref",layout.wire(),"guard_sha256",Archive.sha256(rootImage),"receipt_preparation_ref",receiptPrepared.reservation().wire());
         guardEndpoint=new Endpoint(EndpointKind.GUARD,guard,layout,arenaPublication,Archive.sha256(rootImage),List.of());
     }
     private void publishServices()throws R8ExecutionGuard.GuardFailure{

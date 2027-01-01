@@ -185,6 +185,18 @@ final class R8WindowsStartupAllocator {
         var observed=mapping.mapReadOnlyInputBank(heap,supervisor,role,gate,actor,check);additionalInputTargets.put(a,observed);return observed;
     }
 
+    /** Entry payloads are a separate actual writable protected section, initially
+     * virgin and published through the same gated initialization discipline as the
+     * other D08 runtime backings. Retain the first view for known startup cancellation. */
+    synchronized R8WindowsProtectedMapping.TargetView mapEntryPayload(R8WindowsProtectedMapping mapping,Ref role,R8WindowsGuard.NativeRootGate gate,
+            R8ActorLedger.ActorRecord actor,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        Allocation a=mapping.localAllocation();
+        require(state==State.TARGET_MAPPED&&actualGate!=null&&actualGate.equals(gate.proof())&&actualGate.root().equals(actor)
+                &&additional.get(a)==mapping&&!additionalInputTargets.containsKey(a),"Actual entry payload mapping is outside allocated Windows target custody");
+        heap.verifyBootstrapRole(heap.reservationFor(a),role);require("STARTUP_PROTECTED_ENTRY_PAYLOADS".equals(supervisor.readNativeAdmissionContent(role).get("role")),"Actual protected entry payload role differs");
+        var observed=mapping.mapFreshTarget(gate,actor,role,check);additionalInputTargets.put(a,observed);return observed;
+    }
+
     /** All actual other startup planners must supply their already assigned role proofs here. */
     synchronized R8NativeMappedLedgerFactory.Initialized initializeLedger(Map<Allocation,Ref> exactAdditionalRoles,R8NativeBudgetBridge.Prior prior,
                     List<R8NativeLocalLedgerController.WorkerSeed> workers,long stopSignal,Ref actualStop,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{

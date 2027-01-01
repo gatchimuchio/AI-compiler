@@ -485,7 +485,8 @@ final class R8WindowsProtectedMapping {
                                                Region region,long offset,int count,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         boolean gated=initializedPeer!=null&&initializedPeer.observed().equals(exactView)&&gatedHash!=null;
         boolean bank=peerProtection==PAGE_READONLY&&peerView!=null&&peerView.observed().equals(exactView)&&localPublication!=null;
-        require(state==State.LOCALLY_PUBLISHED&&peer==PeerState.MAPPED&&(gated||bank)
+        boolean local=initializedPeer==null&&freshRole==null&&peerView!=null&&peerView.observed().equals(exactView)&&localPublication!=null;
+        require(state==State.LOCALLY_PUBLISHED&&peer==PeerState.MAPPED&&(gated||bank||local)
                 &&region.allocation().equals(allocation)&&offset>=0&&count>0&&offset<=region.bytes()-count,"Actual guarded initialized target read extent unavailable");
         long at=Math.addExact(region.address().subtract(allocation.base()).longValueExact(),offset);
         require(at>=0&&at<=allocation.mappedBytes()-count,"Actual published target read outside its admitted backing");
@@ -511,6 +512,14 @@ final class R8WindowsProtectedMapping {
                 return bytes;
             });
         }catch(RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
+    }
+    /** Read a published, heap-accounted backing only from the actual held Windows target. */
+    synchronized byte[] readHeldPublished(R8NativeBootstrapHeap heap,R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,
+                                            Region region,long offset,int count,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        require(request.binding().equals(heap.binding())&&peerView!=null,"Actual held startup mapping differs from the native heap");
+        Ref view=initializedPeer==null?peerView.observed():initializedPeer.observed();
+        heap.verifyWindowsTargetView(heap.reservationFor(allocation),view,gate.proof());
+        return readInitializedTarget(gate,root,view,region,offset,count,check);
     }
     synchronized InitializedTargetView observeInitializedTarget(R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         Objects.requireNonNull(gate);Objects.requireNonNull(root);Objects.requireNonNull(check);

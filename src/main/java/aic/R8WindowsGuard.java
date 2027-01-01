@@ -341,6 +341,30 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             if(closed||liveIsolation!=null||armed==null)throw fail("Actual native mapping isolation admission differs",false);
             liveIsolation=armed;
         }
+        /** Reobserve the exact logical ROOT authority under the already-armed
+         * native effect lease. The capability is a scoped identity, not a raw OS handle. */
+        R8GuardChannel.Ref verifyEntryRootScope(R8ActorLedger.ActorRecord root,R8GuardSupervisor supervisor,
+                R8ProtectedNativeManagedPlan.Binding binding,R8NativeEntryInput.Source source,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+            return withSuspendedRoot(root,(process,gate)->{
+                check.check();if(liveIsolation==null||!(spec.control().get("actualNativeEffectLease") instanceof R8EffectBroker.Lease lease)
+                        ||!binding.plan().equals(lease.plan)||!lease.id.equals(spec.control().get("effectLeaseId"))||source.root()==null
+                        ||!"ROOT".equals(source.kind())||source.root().startsWith(spec.approvedRoot())||spec.approvedRoot().startsWith(source.root()))
+                    throw fail("Actual Windows entry ROOT is outside the armed dedicated native effect scope",false);
+                R8NativeEntryInput.validateRoot(source,binding.grant());
+                if(!source.rootIdentity().equals(R8FileIdentity.identity(source.root()))
+                        ||lease.reservation.effects().keySet().stream().noneMatch(key->source.resourceId().equals(key.resourceId())))
+                    throw fail("Actual Windows entry ROOT identity or effect resource differs",false);
+                List<Map<String,Object>> admitted=new ArrayList<>();
+                for(var file:source.files()){
+                    Path path=file.path(source.root());var slots=lease.reservation.files().stream().filter(slot->slot.slotId().equals(file.slotId())).toList();
+                    if(slots.size()!=1||!slots.get(0).path().equals(path)||slots.get(0).access()!=file.access()||slots.get(0).existing()!=file.existing())throw fail("Actual Windows entry ROOT file slot differs from the armed lease",false);
+                    admitted.add(Json.obj("slot_id",file.slotId(),"path",path.toString(),"access",file.access().name(),"existing",file.existing()));
+                }
+                return supervisor.retainMetadata("windows-entry-root-scope",Json.obj("kind","ACTUAL_WINDOWS_ENTRY_ROOT_SCOPE_SELECTED","identity",binding.plan().identity(),"lease_id",lease.id,
+                        "actual_root_gate_ref",gate.wire(),"actual_root_birth_ref",root.birth().observation().wire(),"actual_controller_admission_ref",binding.actualControllerAdmission().wire(),
+                        "root_path",source.root().toString(),"root_identity",source.rootIdentity(),"root_access",source.rootAccess().name(),"resource_id",source.resourceId(),"actual_file_slots",admitted,"actual_armed_effect_scope",true));
+            });
+        }
         MappingContinuityObservation observeMappingContinuity(R8ProtectedActorAuthority.LiveWindowsRoot live,
                 Map<String,Object> selected,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
             return withLiveRoot(live,(process,gate)->{

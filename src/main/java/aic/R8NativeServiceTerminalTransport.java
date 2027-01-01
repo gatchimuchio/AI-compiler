@@ -33,6 +33,7 @@ final class R8NativeServiceTerminalTransport implements R8NativeServiceResultAss
         Claim claimAndCapture(R8WordBuilder b,NativeContext caller,Root root,Prepared prepared,Provider provider,Ticket ticket,Reg tag,Reg event,Slot assembled,Label unresolved);
         /** Actual post-store readback, visibility receipt and durable acknowledgement for the identical protected occurrence. */
         Reg publish(R8WordBuilder b,NativeContext caller,Root root,Prepared prepared,Provider provider,Ticket ticket,Claim claim,FrameAccess published,List<Slot> actual,Label unresolved);
+        void retire(R8WordBuilder b,NativeContext caller,Root root,Prepared prepared,Provider provider,Ticket ticket,Label unresolved);
     }
     record Claim(Reg identity,Reg projectionCapture,Reg publicationIntent){
         Claim{for(Reg value:List.of(identity,projectionCapture,publicationIntent))Objects.requireNonNull(value);}
@@ -302,5 +303,6 @@ final class R8NativeServiceTerminalTransport implements R8NativeServiceResultAss
         Label ackPending=b.label("terminal-publication-ack-pending");b.branchZero(eq(b,observed.ticket().get("phase"),b.literal(R8NativeServiceTerminalGeometry.phase("DURABLY_RETAINED"))),ackPending);
         constant(b,publicationReceipt.get("state"),3,bad);equal(b,publicationReceipt.get("durable_ack_id"),observed.ticket().get("durable_ack_id"),bad);b.mark(ackPending);
         release(b,gate);b.jump(done);b.mark(bad);release(b,gate);b.jump(unresolved);b.mark(done);
+        physical.retire(b,caller,witness.root(),prepared,provider,ticket,unresolved);
     }
 }

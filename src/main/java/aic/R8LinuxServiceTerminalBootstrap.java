@@ -71,18 +71,11 @@ final class R8LinuxServiceTerminalBootstrap {
             if(args.bitmapBytes()>0)regions.put(Role.ADAPTER_ARGUMENT_BITMAP,grant(root,sub(root,argsBitmapStart,args.bitmapBytes()),contract));if(result.bitmapBytes()>0)regions.put(Role.ADAPTER_RESULT_BITMAP,grant(root,sub(root,resultBitmapStart,result.bitmapBytes()),contract));
             regions.put(Role.TICKET_TABLE,grant(backing,sub(backing,offset,ticketBytes),commonContract));offset=Math.addExact(offset,ticketBytes);
             regions.put(Role.RECEIPT_TABLE,grant(backing,sub(backing,offset,receiptBytes),commonContract));offset=Math.addExact(offset,receiptBytes);
-            // These are independent precharged protected extents, disjoint
-            // from the adapter and each other. Capture is a non-owning copy.
-            Map<String,Object> terminalLayout=supervisor.readNativeAdmissionContent(plan.layout());
+            // Capture is a non-owning copy. Terminal-owned roles are admitted from
+            // the actual heap arena separately for each occurrence.
             Map<String,Object> helper=supervisor.readNativeAdmissionContent(plan.helper());
-            frame(regions,source.numericId(),Role.CONTROL_FRAME,Role.CONTROL_BITMAP,reference(terminalLayout,"control_frame_ref"),register,check);
-            frame(regions,source.numericId(),Role.EVIDENCE_FRAME,Role.EVIDENCE_BITMAP,reference(terminalLayout,"evidence_frame_ref"),register,check);
             frame(regions,source.numericId(),Role.CAPTURE_FRAME,Role.CAPTURE_BITMAP,reference(helper,"result_layout_ref"),register,check);
             boolean counted=Set.of("io.stream.read","io.stream.write").contains(source.service());
-            if((counted||Set.of("io.stream.seek","io.file.open","io.handle.close").contains(source.service()))&&plan.normalProjection())
-                frame(regions,source.numericId(),Role.CARRIER_FRAME,Role.CARRIER_BITMAP,reference(Json.object(terminalLayout.get("normal_projection")),"frame_ref"),register,check);
-            if(counted&&plan.partialProjection())
-                frame(regions,source.numericId(),Role.PARTIAL_CARRIER_FRAME,Role.PARTIAL_CARRIER_BITMAP,reference(Json.object(terminalLayout.get("partial_projection")),"frame_ref"),register,check);
             if(counted){
                 // The same cap used for initial TypedCellRecord table capacity. The
                 // receive transition reserves one protected word per possible cell.

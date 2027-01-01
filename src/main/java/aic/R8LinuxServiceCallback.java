@@ -54,6 +54,8 @@ final class R8LinuxServiceCallback {
     interface SourceAuthority {
         List<R8LinuxLinkMeter.CallbackRegion> writable();
         Source observe(Invocation actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
+        default Map<R8LinuxServiceRuntimeRoot.Role,R8LinuxServiceRuntimeRoot.Backing> reserveTerminalRoles(Source actual,Map<R8LinuxServiceRuntimeRoot.Role,long[]> shapes,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual service terminal allocation unavailable");}
+        default Ref observeTerminalRelease(Source actual,R8LinuxServiceRuntimeRoot.Backing backing,long observation,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual service terminal release unavailable");}
         long identity(R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
         Ref begin(Source actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
         default void reserveOpenHandle(Source actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual file capability reservation unavailable");}
@@ -70,14 +72,14 @@ final class R8LinuxServiceCallback {
         Ref verifyPublication(Source actual,Invocation publication,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
     }
     static final class Controller implements R8LinuxLinkMeter.CallbackHandler {
-        private final R8LinuxServiceTerminalPublisher publisher;
+        private R8LinuxServiceTerminalPublisher publisher;
         private final SourceAuthority authority;
         Controller(R8LinuxStartupCoordinator.Target target,R8EffectBroker.Lease lease,R8NativeServiceEvidenceRegistry registry,R8LinuxServiceEffects backend,
                    R8LinuxServiceTerminalBootstrap.Installation installation,Bound bound,SourceAuthority authority,long deadline){
             this.authority=Objects.requireNonNull(authority);publisher=new R8LinuxServiceTerminalPublisher(target,lease,registry,backend,installation,bound,authority,deadline);
         }
         List<R8LinuxLinkMeter.CallbackRegion> writable(){var ranges=new ArrayList<>(publisher.writable());ranges.addAll(authority.writable());return ranges.stream().distinct().toList();}
-        @Override public R8LinuxLinkMeter.CallbackResult invoke(R8LinuxLinkMeter.CallbackEntry actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{return publisher.invoke(actual,memory);}
+        @Override public R8LinuxLinkMeter.CallbackResult invoke(R8LinuxLinkMeter.CallbackEntry actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{if(publisher.retired())publisher=publisher.next(actual,memory);return publisher.invoke(actual,memory);}
     }
     record Region(long address,long extent){
         Region{require(address>0&&extent>0&&Math.addExact(address,extent)>address,"Actual callback registered region unavailable");}
@@ -227,10 +229,11 @@ final class R8LinuxServiceCallback {
         if(Set.of("io.stream.seek","io.file.open","io.handle.close").contains(expected.site.service())){
             exactWords(invocation,R8LinuxStreamServiceIssuer.inputWords(expected.site.service()));long phase=invocation.phase();
             boolean fileOpen=expected.site.service().equals("io.file.open");
-            require(phase>=R8LinuxStreamServiceIssuer.RESERVE&&phase<=(fileOpen?R8LinuxStreamServiceIssuer.START:R8LinuxStreamServiceIssuer.PUBLISH),"Actual controller service callback phase differs");
+            require(phase>=R8LinuxStreamServiceIssuer.RESERVE&&phase<=(fileOpen?R8LinuxStreamServiceIssuer.START:R8LinuxStreamServiceIssuer.PUBLISH)||phase>=R8LinuxStreamServiceIssuer.RELEASE_INTENT&&phase<=R8LinuxStreamServiceIssuer.RETIRE,"Actual controller service callback phase differs");
             if(phase==R8LinuxStreamServiceIssuer.RESERVE||phase==R8LinuxStreamServiceIssuer.DISPATCH||phase==R8LinuxStreamServiceIssuer.START){
                 require((phase==R8LinuxStreamServiceIssuer.RESERVE)==(invocation.ticket().signum()==0)&&word(invocation,"event")==0&&word(invocation,"tag")==0&&invocation.frame()==0&&invocation.bitmap()==0,"Actual service reservation or dispatch frame population differs");
-            }else require(invocation.ticket().signum()>0&&word(invocation,"event")!=0&&invocation.frame()>0&&invocation.bitmap()>0,"Actual service capture or publication source unavailable");
+            }else if(phase>=R8LinuxStreamServiceIssuer.RELEASE_INTENT)require(invocation.ticket().signum()>0&&(phase==R8LinuxStreamServiceIssuer.RELEASE_OBSERVED)==(word(invocation,"event")!=0)&&invocation.frame()==0&&invocation.bitmap()==0,"Actual service role retirement callback differs");
+            else require(invocation.ticket().signum()>0&&word(invocation,"event")!=0&&invocation.frame()>0&&invocation.bitmap()>0,"Actual service capture or publication source unavailable");
         }
         return invocation;
     }

@@ -68,7 +68,7 @@ final class R8InstalledNativeOperations {
             requireSource(operation,managed);if(!Set.of("load","store").contains(operation.opcode())||operation.operands().isEmpty()||operation.operands().get(0).isEmpty())throw invalid("Actual generated ordinary memory route lacks its registered operation authority");
             var ref=operation.operands().get(0).get(0).type();if(ref.kind()!=R8TypedCore.TypeKind.REFERENCE)throw invalid("Actual ordinary memory reference type differs");
             var referent=managed.graph().type(ref.referentTypeId());
-            if(!R8NativeOrdinaryDispatch.supportsPlain(managed.graph(),referent)||
+            if(!R8LinuxGlobalStorage.supportsValue(managed.graph(),referent)||
                     R8NativeAggregateMemory.scopeBound(managed.graph(),referent)||
                     operation.opcode().equals("load")&&"MOVE".equals(R8TypedCore.text(operation.node().attributes(),"transfer"))&&"NONOWNING".equals(ref.field("ownership")))
                 throw invalid("Actual qualified storage or nonowning global move authority is unavailable");

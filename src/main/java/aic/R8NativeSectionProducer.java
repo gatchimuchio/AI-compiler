@@ -341,7 +341,8 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
         Map<String,SymbolSpec> named=new LinkedHashMap<>();
         for(R8ConstantData.GlobalImage image:actual.plan().globals()){
             check.check();String id=image.global().id();
-            if(!image.fixups().isEmpty()||!image.activeMembers().isEmpty())
+            boolean activeRegistration=executableLifecycleAvailable&&!windows()&&!mach()&&image.runtimeInitializer()==null&&image.relocations().isEmpty()&&R8LinuxGlobalStorage.supportsDeclaration(graph,image.global());
+            if(!image.fixups().isEmpty()||!image.activeMembers().isEmpty()&&!activeRegistration)
                 throw unavailable("Actual protected initialization and active-member custody are not bound for native global: "+id);
             require(graph.globals().get(id)==image.global()&&staticImages.putIfAbsent(id,image)==null,"Actual static image identity differs");
             Map<String,Object> row=globalDeclaration(rows,module,id,false);require(image.storage().equals(known(row.get("section"))),"Actual global storage differs from D10");
@@ -839,7 +840,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
      * used to correlate protected storage, never to issue a user raw pointer. */
     R8NativeSymbolAddress.Binding registeredStaticAddress(R8TypedCore.Decl declaration){
         mutable();check.check();String id=declaration.id();var image=staticImages.get(id);var symbol=globalAddressSymbol(id);
-        require(graph.globals().get(id)==declaration&&R8LinuxGlobalStorage.supportsDeclaration(graph,declaration)&&image!=null&&symbol!=null&&!symbol.binding().equals("WEAK")&&globalGroups.get(id)==null&&globalAliases.getOrDefault(id,List.of()).isEmpty()&&image.runtimeInitializer()==null&&image.relocations().isEmpty()&&image.fixups().isEmpty()&&image.activeMembers().isEmpty(),"Actual installed plain static global source differs");
+        require(graph.globals().get(id)==declaration&&R8LinuxGlobalStorage.supportsDeclaration(graph,declaration)&&image!=null&&symbol!=null&&!symbol.binding().equals("WEAK")&&globalGroups.get(id)==null&&globalAliases.getOrDefault(id,List.of()).isEmpty()&&image.runtimeInitializer()==null&&image.relocations().isEmpty()&&image.fixups().isEmpty(),"Actual installed ordinary static global source differs");
         return globalAddressBinding(id,BigInteger.ZERO);
     }
     private R8NativeSymbolAddress.Binding globalAddressBinding(String id,BigInteger addend){
@@ -1201,10 +1202,14 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
                     :group==null?sectionId(kind,ORDINARY):"native-group-"+digest(kind+"/"+group.id()+"/"+id);
             SymbolSpec registered=globals.get(id);String storageSymbol=mach()&&tls?tlsTemplateSymbolId(id):registered.id();
             ContentRef groupProof=globalGroupProofs.get(id);if(group!=null&&(windows()||mach()))proof(groupProof);
-            ContentRef staticProof=evidence("native-static-source",Json.obj("kind","NATIVE_STATIC_TEMPLATE_SOURCE","static_data_plan_ref",actual.evidence().wire(),"global_id",id,"actual_global",row,"symbol_id",registered.id(),"template_symbol_id",storageSymbol,"section_id",section,"native_group_ref",groupProof==null?null:groupProof.wire(),"runtime_initializer_binding_ref",initializerBinding==null?null:initializerBinding.wire(),"runtime_registration_required",runtime,"native_initialization_state",runtime?"PENDING_TRUSTED_INITIALIZATION":"TYPED_TEMPLATE"));
+            // A zero-extent ordinary ELF object needs a physical/linker anchor.
+            // The symbol and protected logical allocation retain size zero;
+            // the private zero byte is measured as native image storage only.
+            boolean elfEmptyAnchor=!mach()&&!windows()&&!tls&&size==0&&group==null&&image.runtimeInitializer()==null&&image.relocations().isEmpty()&&image.fixups().isEmpty()&&R8LinuxGlobalStorage.supportsDeclaration(graph,image.global());
+            long physicalSize=(mach()&&group!=null||elfEmptyAnchor)?Math.max(1,size):size;
+            ContentRef staticProof=evidence("native-static-source",Json.obj("kind","NATIVE_STATIC_TEMPLATE_SOURCE","static_data_plan_ref",actual.evidence().wire(),"global_id",id,"actual_global",row,"symbol_id",registered.id(),"template_symbol_id",storageSymbol,"section_id",section,"native_group_ref",groupProof==null?null:groupProof.wire(),"runtime_initializer_binding_ref",initializerBinding==null?null:initializerBinding.wire(),"runtime_registration_required",runtime,"native_initialization_state",runtime?"PENDING_TRUSTED_INITIALIZATION":"TYPED_TEMPLATE","physical_storage_bytes",Long.toString(physicalSize),"elf_empty_anchor",elfEmptyAnchor));
             globalProofs.put(id,staticProof);
-            long physicalSize=mach()&&group!=null?Math.max(1,size):size;
-            ContentRef payload=zero?null:physicalSize!=size?zeroTemplate(physicalSize,"empty-coalesced-atom")
+            ContentRef payload=zero?null:physicalSize!=size?zeroTemplate(physicalSize,elfEmptyAnchor?"empty-static-symbol-anchor":"empty-coalesced-atom")
                     :initialized?backing:zeroTemplate(physicalSize,"static-preinitialization-template");
             Map<String,R8BranchPlacement.DataField> fieldMap=new LinkedHashMap<>();List<Fixup> typedRelocations=new ArrayList<>();
             for(int j=0;j<image.relocations().size();j++){
@@ -1240,7 +1245,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
                 }else require(retainedBacking==null,"Retained protected fixup fabricates native backing bytes");
             }
             if(mach()&&tls)machDescriptor(id,registered,storageSymbol,staticProof);
-            globalRefs.add(evidence("native-global",Json.obj("kind","NATIVE_GLOBAL_PLAN","global_id",id,"symbol_id",registered.id(),"template_symbol_id",storageSymbol,"template_section_id",section,"static_source_ref",staticProof.wire(),"backing_symbols",backingSymbols,"static_import_initialization_ref",deferredImports?staticImportInitialization().evidence().wire():null,"runtime_initializer_binding_ref",initializerBinding==null?null:initializerBinding.wire(),"runtime_initialization_pending",runtime,"logical_storage",image.storage(),"mutability",image.mutability(),"logical_size_bytes",Long.toString(size),"alignment_bytes",Long.toString(alignment))));
+            globalRefs.add(evidence("native-global",Json.obj("kind","NATIVE_GLOBAL_PLAN","global_id",id,"symbol_id",registered.id(),"template_symbol_id",storageSymbol,"template_section_id",section,"static_source_ref",staticProof.wire(),"backing_symbols",backingSymbols,"static_import_initialization_ref",deferredImports?staticImportInitialization().evidence().wire():null,"runtime_initializer_binding_ref",initializerBinding==null?null:initializerBinding.wire(),"runtime_initialization_pending",runtime,"logical_storage",image.storage(),"mutability",image.mutability(),"logical_size_bytes",Long.toString(size),"alignment_bytes",Long.toString(alignment),"physical_storage_bytes",Long.toString(physicalSize),"elf_empty_anchor",elfEmptyAnchor)));
         }
         require(retained.isEmpty(),"Unaccounted retained static global occurrence");
     }

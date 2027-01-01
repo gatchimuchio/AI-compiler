@@ -49,7 +49,19 @@ final class R8NumericDomain {
     Binding bind(Graph graph,Function function,R8OpcodeValidator.BoundNode node){return bind(graph,function.id(),null,function.values(),node);}
     Binding bindConstant(Graph graph,ConstantGraph constant,R8OpcodeValidator.BoundNode node){return bind(graph,null,constant.constantId(),constant.values(),node);}
     private Binding bind(Graph graph,String function,String constant,Map<String,ValueDef> defs,R8OpcodeValidator.BoundNode bound){
-        store.checkpointGuarded();Node node=bound.node();String op=node.opId();Map<String,Object> row=Holder.REGISTRY.rows.get(op);
+        store.checkpointGuarded();Binding actual=bindShape(graph,function,constant,defs,bound);
+        if(constant!=null||actual.memory())return actual;
+        List<Map<String,Object>> retained=guards(graph,function,null,bound,Holder.REGISTRY.rows.get(bound.node().opId()),actual.attributes());
+        return new Binding(graph,bound,function,null,actual.operands(),actual.attributes(),actual.projectedType(),actual.result(),actual.flagged(),actual.memory(),actual.genericSelect(),retained);
+    }
+    /** Independently reconstruct the accepted pure constant transition in the
+     * controller. Constant evaluation never publishes executable trap guards. */
+    static Binding reconstructConstant(Graph graph,ConstantGraph constant,R8OpcodeValidator.BoundNode bound,R8SymbolJson.Checkpoint check){
+        check.check();if(graph.constantNodes().get(constant.constantId())!=constant||constant.nodes().get(bound.node().id())!=bound.node())throw defect("Actual constant reconstruction source differs");
+        return bindShape(graph,null,constant.constantId(),constant.values(),bound);
+    }
+    private static Binding bindShape(Graph graph,String function,String constant,Map<String,ValueDef> defs,R8OpcodeValidator.BoundNode bound){
+        Node node=bound.node();String op=node.opId();Map<String,Object> row=Holder.REGISTRY.rows.get(op);
         if(row==null||!bound.transitionId().equals(row.get("reference_transition_id")))throw defect("Actual numeric transition binding differs from frozen row");
         List<Operand> operands=operands(node,row,defs);Map<String,Object> attrs=attrs(node);
         Set<String> required=new LinkedHashSet<>();for(Object raw:Json.array(row.get("required_attrs")))required.add(Json.text(Json.object(raw).get("name")));
@@ -66,8 +78,7 @@ final class R8NumericDomain {
             }
             validatePure(op,sourceTypes,result,attrs);
         }
-        List<Map<String,Object>> guards=memory?List.of():guards(graph,function,constant,bound,row,attrs);
-        return new Binding(graph,bound,function,constant,operands,attrs,projection,result,flagged,memory,generic,guards);
+        return new Binding(graph,bound,function,constant,operands,attrs,projection,result,flagged,memory,generic,List.of());
     }
     private static List<Operand> operands(Node node,Map<String,Object> row,Map<String,ValueDef> defs){
         List<Object> roles=Json.array(row.get("operand_roles"));if(roles.size()!=node.operands().size())throw type(node,"Numeric ordered operand slots differ");

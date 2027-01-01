@@ -113,7 +113,7 @@ final class R8NativeLinkContribution {
         List<Map<String,Object>> loaderAdmissions=loaderAdmissions(store,image,sources,placements,check);
         List<Map<String,Object>> privatePlans=privateCallPlans(store,command.target(),in,image,actual,sources,placements,dynamic,check);
         for(Source source:sources.values())for(Relocation relocation:source.staged().plan().relocations()){
-            check.check();relocations.add(relocation(in,image,source,relocation,placements,allSymbols,selected,externalTargets,dynamic));
+            check.check();relocations.add(relocation(in,image,source,relocation,placements,allSymbols,selected,externalTargets,dynamic,actual));
         }
         List<Map<String,Object>> crtInitializers=windowsCrtInitializers(store,command,actual,image,nativeMap,sources,placements,allSymbols,selected,relocations,check);
         boolean unresolved=loaderAdmissions.stream().anyMatch(r->!"OBSERVED".equals(r.get("state")))||crtInitializers.stream().anyMatch(r->!"OBSERVED".equals(r.get("state")))||publicExports.stream().anyMatch(r->!"OBSERVED".equals(r.get("state")))||privatePlans.stream().anyMatch(r->!"READ_ONLY_BYTES_OBSERVED".equals(r.get("state")))||coverage.stream().map(Json::object).anyMatch(r->"UNKNOWN".equals(r.get("state")))||sectionRows.stream().map(Json::object).anyMatch(r->Set.of("MAP_DISCARDED","UNKNOWN_MAP_SYMBOL_CONFLICT").contains(r.get("state")))||ranges.stream().map(Json::object).anyMatch(r->!Set.of("MAP_BYTES_OBSERVED","MAP_ZERO_FILL_OBSERVED").contains(r.get("state")))||relocations.stream().map(Json::object).anyMatch(r->!"STATIC_FIELD_OBSERVED".equals(r.get("state"))&&!"DYNAMIC_FIELD_BINDING_OBSERVED".equals(r.get("state")));
@@ -493,12 +493,12 @@ final class R8NativeLinkContribution {
         return new Image(base,sections,symbols);
     }
     private static Image machImage(Bytes in){
-        require(in.u32(0)==0xfeedfacfL,"Contribution Mach-O image identity differs");long commands=in.u32(16),end=32+in.u32(20),symoff=0,nsyms=0,stroff=0,strsize=0;List<NativeSection> sections=new ArrayList<>();List<NativeSymbol> symbols=new ArrayList<>();
-        for(long p=32,i=0;i<commands;i++){in.step();long cmd=in.u32(p),size=in.u32(p+4);require(size>=8&&size<=end-p,"Linked Mach contribution command extent differs");if(cmd==25){long n=in.u32(p+64),initial=in.u32(p+60);require(size==72+80*n,"Linked Mach section command count differs");for(long j=0;j<n;j++){
+        require(in.u32(0)==0xfeedfacfL,"Contribution Mach-O image identity differs");long commands=in.u32(16),end=32+in.u32(20),symoff=0,nsyms=0,stroff=0,strsize=0,base=-1;List<NativeSection> sections=new ArrayList<>();List<NativeSymbol> symbols=new ArrayList<>();
+        for(long p=32,i=0;i<commands;i++){in.step();long cmd=in.u32(p),size=in.u32(p+4);require(size>=8&&size<=end-p,"Linked Mach contribution command extent differs");if(cmd==25){long n=in.u32(p+64),initial=in.u32(p+60);require(size==72+80*n,"Linked Mach section command count differs");if("__TEXT".equals(in.fixed(p+8,16))){require(base<0&&in.u64(p+40)==0,"Linked Mach image has ambiguous file-header base");base=in.u64(p+24);}for(long j=0;j<n;j++){
                 long q=p+72+j*80,flags=in.u32(q+64),kind=flags&255,extent=in.u64(q+40),raw=Set.of(1L,12L,18L).contains(kind)?0:extent;long file=in.u32(q+48);if(raw>0)in.range(file,raw);sections.add(new NativeSection(sections.size()+1,in.fixed(q,16),in.fixed(q+16,16),in.u64(q+32),extent,file,raw,(flags&0x80000400L)!=0&&(initial&4)!=0,kind==17||kind==18||kind==19));}}
             else if(cmd==2){symoff=in.u32(p+8);nsyms=in.u32(p+12);stroff=in.u32(p+16);strsize=in.u32(p+20);}p+=size;}
         if(nsyms!=0){in.range(symoff,mul(nsyms,16));in.range(stroff,strsize);for(long i=0;i<nsyms;i++){in.step();long p=symoff+i*16,name=in.u32(p),value=in.bits64(p+8);int type=in.u8(p+4),sect=in.u8(p+5);if((type&0xe0)!=0||(type&14)!=14||sect==0||sect>sections.size()||name==0)continue;require(name<strsize,"Linked Mach symbol string index outside actual table");NativeSection section=sections.get(sect-1);if(value>=0&&section.contains(value,0))symbols.add(new NativeSymbol(in.string(stroff+name,stroff+strsize),value,sect,null,"MACH_NLIST"));}}
-        return new Image(0,sections,symbols);
+        require(base>=0,"Linked Mach image header base unavailable");return new Image(base,sections,symbols);
     }
 
     private static NativeMap readMap(R8EvidenceStore store,ContentRef map,long maximum,Command command,Image image,R8SymbolJson.Checkpoint check){
@@ -703,7 +703,7 @@ final class R8NativeLinkContribution {
         result.put("actual_tls_link_binding",proof);result.put("actual_target_address",num(member==pair.call()?plt:tls.address()));result.put("actual_target_name",member==pair.call()?resolver.name():target.name());
         return dynamicObserved(result,"Exact GD TLS argument pair and resolver PLT binding observed; actual loaded worker TLS and resolver still required");
     }
-    private static Map<String,Object> relocation(Bytes image,Image linked,Source source,Relocation r,Map<SectionKey,List<Placement>> places,Map<SymbolKey,Symbol> symbols,Map<SymbolKey,SymbolKey> selected,Map<SymbolKey,TargetValue> external,Map<Long,List<Map<String,Object>>> dynamic){
+    private static Map<String,Object> relocation(Bytes image,Image linked,Source source,Relocation r,Map<SectionKey,List<Placement>> places,Map<SymbolKey,Symbol> symbols,Map<SymbolKey,SymbolKey> selected,Map<SymbolKey,TargetValue> external,Map<Long,List<Map<String,Object>>> dynamic,Map<String,Object> actual){
         String object=source.staged().objectId();Map<String,Object> result=Json.obj("object_id",object,"intent_id",r.id(),"kind",r.kind(),"source_section_id",r.sectionId(),"source_offset",num(r.offset()),"target_id",r.targetId(),"pair_group",r.pairGroup(),"logical_addend",r.addend().toString(),"mask",r.mask().toString(16));
         Where field=where(places,new SectionKey(object,r.sectionId()),r.offset(),r.patchSpan());if(field==null||!field.place().nativeSection().material(field.address(),r.patchSpan()))return unresolved(result,"Actual relocated source field has no unique materialized contribution");
         long address=field.address(),file=field.place().nativeSection().fileAt(address);SourceSection material=source.sections().get(r.sectionId());long stagedAt=material.file()+r.offset();
@@ -711,6 +711,8 @@ final class R8NativeLinkContribution {
         BigInteger observed=readBits(image.bytes,file,r.patchSpan()).and(r.mask());result.put("actual_encoded_field_bits",observed.toString(16));List<Map<String,Object>> actualDynamic=dynamic.getOrDefault(address,List.of());result.put("actual_dynamic_site_records",actualDynamic);
         if(source.staged().plan().target()==Target.T_LX&&Set.of("R_X86_64_GOTPC32_TLSDESC","R_X86_64_TLSDESC_CALL").contains(r.kind()))return tlsRelocation(result,image,linked,source,r,places,symbols,selected,dynamic);
         GdPair pair=gdPair(source,r);if(pair!=null)return gdRelocation(result,image,linked,source,pair,r,places,symbols,selected,dynamic);
+        if(Set.of(Target.T_MX,Target.T_MA).contains(source.staged().plan().target())&&(Set.of("X86_64_RELOC_TLV","ARM64_RELOC_TLVP_LOAD_PAGE21","ARM64_RELOC_TLVP_LOAD_PAGEOFF12").contains(r.kind())||Set.of("MACH_TLV_BOOTSTRAP","MACH_TLV_TEMPLATE").contains(r.form())))
+            return machTlvRelocation(result,image,linked,source,r,field,places,symbols,selected,dynamic,actual);
         if(r.width()==0)return unresolved(result,"Zero-patch annotation needs exact linked instruction/optimization group evidence");
         TargetValue value=target(source,r.targetId(),places,symbols,selected,external);Symbol original=symbols.get(new SymbolKey(object,r.targetId()));String expectedName=original==null?null:original.name();
         if(value!=null){result.put("actual_target_address",value.value().toString());result.put("actual_target_name",value.name());}
@@ -766,6 +768,102 @@ final class R8NativeLinkContribution {
         BigInteger expected=patchBits(r,encoded);result.put("expected_logical_value",logical.toString());result.put("expected_encoded_field_bits",expected.toString(16));
         if(!observed.equals(expected))return unresolved(result,"Actual patched relocation differs from direct formula; no unproved rewrite accepted");
         result.put("state","STATIC_FIELD_OBSERVED");result.put("reason","Actual linked field matches original typed geometry and independently observed source/target coordinates");return result;
+    }
+    /** Match the independently decoded Mach-O descriptor and chained fixups,
+     * including ld64's TLV template-offset conversion. Runtime resolver
+     * execution and the resulting worker-local address remain separate. */
+    private static Map<String,Object> machTlvRelocation(Map<String,Object> result,Bytes image,Image linked,Source source,Relocation r,
+            Where field,Map<SectionKey,List<Placement>> places,Map<SymbolKey,Symbol> symbols,Map<SymbolKey,SymbolKey> selected,
+            Map<Long,List<Map<String,Object>>> dynamic,Map<String,Object> actual){
+        long address=field.address(),file=field.place().nativeSection().fileAt(address);
+        if(r.addend().signum()!=0)return unresolved(result,"Actual Mach TLV relocation requires the exact zero-addend descriptor recipe");
+        String object=source.staged().objectId();
+        if(Set.of("MACH_TLV_BOOTSTRAP","MACH_TLV_TEMPLATE").contains(r.form())){
+            long descriptor=r.form().equals("MACH_TLV_BOOTSTRAP")?address:address-16;
+            Map<String,Object> tlv=machTlvFact(actual,descriptor);NativeSection definition=linked.section(descriptor,24,"__thread_vars",null);
+            if(r.width()!=64||r.patchSpan()!=8||tlv==null||definition==null||!definition.material(descriptor,24)||!definition.tls()||definition.execute())
+                return unresolved(result,"Actual Mach TLV field is not in the unique linked descriptor");
+            if(r.form().equals("MACH_TLV_BOOTSTRAP")){
+                Symbol helper=symbols.get(new SymbolKey(object,r.targetId()));var rows=dynamic.getOrDefault(address,List.of());Object fixup=tlv.get("thunk_fixup");
+                if(helper==null||!"__tlv_bootstrap".equals(helper.name())||rows.size()!=1||!rows.get(0).equals(fixup)||!machBootstrapBind(rows.get(0)))
+                    return unresolved(result,"Actual Mach TLV thunk lacks exact independent __tlv_bootstrap bind");
+                result.put("actual_tls_link_binding",Json.obj("recipe","MACH_TLV_DESCRIPTOR_BOOTSTRAP","descriptor_address",num(descriptor),"actual_descriptor",tlv,"actual_thunk_binding",rows.get(0),"runtime_tls_observation","NOT_RUN"));
+                return dynamicObserved(result,"Exact Mach descriptor bootstrap bind observed; actual dyld resolver remains required");
+            }
+            TargetValue template=target(source,r.targetId(),places,symbols,selected);long offset=number(tlv.get("template_offset"));
+            if(template==null||template.section()==null||!template.section().tls()||!Set.of("__thread_data","__thread_bss").contains(template.section().name())
+                    ||!template.value().equals(BigInteger.valueOf(number(tlv.get("template_address"))))||image.bits64(file)!=offset||!dynamic.getOrDefault(address,List.of()).isEmpty())
+                return unresolved(result,"Actual Mach TLV template word does not equal the exact linked selected template offset");
+            result.put("actual_target_address",template.value().toString());result.put("actual_target_name",template.name());result.put("expected_logical_value",num(offset));
+            result.put("actual_tls_link_binding",Json.obj("recipe","MACH_TLV_DESCRIPTOR_TEMPLATE","descriptor_address",num(descriptor),"template_address",template.value().toString(),"template_offset",num(offset),"actual_descriptor",tlv,"runtime_tls_observation","NOT_RUN"));
+            result.put("state","STATIC_FIELD_OBSERVED");result.put("reason","Exact ld64 TLV template offset independently observed");return result;
+        }
+        SymbolKey targetKey=new SymbolKey(object,r.targetId());Symbol symbol=symbols.get(targetKey);
+        if(symbol!=null&&symbol.definition().equals("UNDEFINED")){targetKey=selected.get(targetKey);symbol=targetKey==null?null:symbols.get(targetKey);}
+        TargetValue target=target(source,r.targetId(),places,symbols,selected);
+        if(symbol==null||target==null||target.section()==null||!"TLS".equals(symbol.kind())||symbol.size()!=24||!"__thread_vars".equals(target.section().name())
+                ||!target.section().tls()||target.section().execute()||!"TLS_DESCRIPTOR".equals(symbol.attributes().get("native_metadata_role")))
+            return unresolved(result,"Actual Mach TLV code target is not the selected typed descriptor");
+        long descriptor=target.value().longValueExact();Map<String,Object> tlv=machTlvFact(actual,descriptor);
+        if(tlv==null||!target.section().material(descriptor,24)||!(tlv.get("thunk_fixup") instanceof Map<?,?>)||!machBootstrapBind(Json.object(tlv.get("thunk_fixup"))))
+            return unresolved(result,"Actual Mach TLV descriptor has no exact bootstrap binding");
+        String templateId=Objects.toString(symbol.attributes().get("template_symbol_id"),"");Symbol template=symbols.get(new SymbolKey(targetKey.object(),templateId));
+        Where templateAt=template==null?null:where(places,new SectionKey(targetKey.object(),template.sectionId()),template.offset(),template.size());
+        if(templateAt==null||!templateAt.place().nativeSection().tls()||!Set.of("__thread_data","__thread_bss").contains(templateAt.place().nativeSection().name())
+                ||templateAt.address()!=number(tlv.get("template_address")))
+            return unresolved(result,"Actual Mach TLV descriptor template does not match selected linked TLS symbol");
+        long entry,recipeAddress,recipeBytes;
+        if(r.kind().equals("X86_64_RELOC_TLV")){
+            if(source.staged().plan().target()!=Target.T_MX||r.width()!=32||r.patchSpan()!=4||!bias(r).equals(BigInteger.valueOf(4))||file<3||address<3
+                    ||(image.u8(file-3)&0xf8)!=0x48||image.u8(file-2)!=0x8b||(image.u8(file-1)&0xc7)!=5)
+                return unresolved(result,"Actual Mach x64 TLV RIP-relative load instruction differs");
+            entry=Math.addExact(Math.addExact(address,4),(int)image.u32(file));recipeAddress=address-3;recipeBytes=7;
+        }else{
+            if(source.staged().plan().target()!=Target.T_MA||r.pairGroup()==null)return unresolved(result,"Actual Mach AArch64 TLVP pair unavailable");
+            var group=source.staged().plan().relocations().stream().filter(q->r.pairGroup().equals(q.pairGroup())).toList();
+            Relocation high=group.stream().filter(q->q.kind().equals("ARM64_RELOC_TLVP_LOAD_PAGE21")).findFirst().orElse(null),low=group.stream().filter(q->q.kind().equals("ARM64_RELOC_TLVP_LOAD_PAGEOFF12")).findFirst().orElse(null);
+            if(group.size()!=2||high==null||low==null||!high.sectionId().equals(low.sectionId())||!high.targetId().equals(low.targetId())||!high.targetId().equals(r.targetId())
+                    ||low.offset()!=high.offset()+4||high.addend().signum()!=0||low.addend().signum()!=0)
+                return unresolved(result,"Actual Mach AArch64 TLVP source pair differs");
+            Where hi=where(places,new SectionKey(object,high.sectionId()),high.offset(),4),lo=where(places,new SectionKey(object,low.sectionId()),low.offset(),4);
+            if(hi==null||lo==null||lo.address()!=hi.address()+4||!hi.place().nativeSection().material(hi.address(),8)||!hi.place().nativeSection().execute())
+                return unresolved(result,"Actual linked Mach AArch64 TLVP pair placement differs");
+            long h=image.u32(hi.place().nativeSection().fileAt(hi.address())),l=image.u32(lo.place().nativeSection().fileAt(lo.address()));
+            int reg=(int)(h&31);if((h&0x9f000000L)!=0x90000000L||(l&0xffc00000L)!=0xf9400000L||reg==31||(l&31)!=reg||((l>>>5)&31)!=reg)
+                return unresolved(result,"Actual linked Mach AArch64 TLVP ADRP/LDR registers or encoding differ");
+            long pages=((h>>>5)&0x7ffff)*4+((h>>>29)&3);if((pages&0x100000)!=0)pages-=0x200000;
+            entry=Math.addExact(Math.addExact(hi.address()&~4095L,Math.multiplyExact(pages,4096)),Math.multiplyExact((l>>>10)&0xfff,8));recipeAddress=hi.address();recipeBytes=8;
+        }
+        NativeSection pointer=linked.section(entry,8,"__thread_ptrs",null),code=linked.section(recipeAddress,recipeBytes,null,null);
+        var fixups=dynamic.getOrDefault(entry,List.of());
+        if(entry<=0||pointer==null||!pointer.material(entry,8)||pointer.execute()||machSectionKind(image,pointer)!=20||code==null||!code.execute()||!code.material(recipeAddress,recipeBytes)
+                ||fixups.size()!=1||!"CHAINED_REBASE".equals(fixups.get(0).get("table"))||number(fixups.get(0).get("width"))!=8||number(fixups.get(0).get("target"))!=descriptor||!"0".equals(fixups.get(0).get("high8")))
+            return unresolved(result,"Actual Mach TLVP pointer cell lacks exact chained rebase to selected descriptor");
+        long recipeFile=code.fileAt(recipeAddress);
+        result.put("actual_target_address",num(descriptor));result.put("actual_target_name",target.name());
+        result.put("actual_tls_link_binding",Json.obj("recipe",r.kind().equals("X86_64_RELOC_TLV")?"D15-TLS-MAC-X64-TLV":"D15-TLS-MAC-A64-TLVP","pair_group",r.pairGroup(),"recipe_address",num(recipeAddress),
+                "recipe_bytes",HexFormat.of().formatHex(image.bytes,integer(recipeFile),integer(recipeFile+recipeBytes)),"target_object_id",targetKey.object(),"target_symbol_id",targetKey.symbol(),"tls_symbol",target.name(),
+                "descriptor_address",num(descriptor),"descriptor_bytes","24","template_address",num(templateAt.address()),"template_offset",tlv.get("template_offset"),"template_bytes",num(template.size()),
+                "actual_descriptor",tlv,"tlv_pointer_address",num(entry),"actual_pointer_site_record",fixups.get(0),"runtime_tls_observation","NOT_RUN"));
+        return dynamicObserved(result,"Exact Mach linked TLVP cell and selected descriptor/template observed; actual dyld applied pointer and worker TLS remain required");
+    }
+    private static Map<String,Object> machTlvFact(Map<String,Object> actual,long address){
+        List<Map<String,Object>> found=new ArrayList<>();
+        for(Object raw:Json.array(actual.get("tls"))){Map<String,Object> section=Json.object(raw);if(!(section.get("descriptors") instanceof List<?>))continue;
+            for(Object value:Json.array(section.get("descriptors"))){var descriptor=Json.object(value);if(number(descriptor.get("address"))==address)found.add(descriptor);}}
+        return found.size()==1&&"0".equals(found.get(0).get("initial_key"))?found.get(0):null;
+    }
+    private static boolean machBootstrapBind(Map<String,Object> binding){
+        return "CHAINED_BIND".equals(binding.get("table"))&&"__tlv_bootstrap".equals(binding.get("name"))&&"0".equals(binding.get("addend"))&&"8".equals(binding.get("width"))&&!Boolean.TRUE.equals(binding.get("weak"))
+                &&binding.get("provider") instanceof String provider&&provider.startsWith("/usr/lib/");
+    }
+    private static long machSectionKind(Bytes image,NativeSection actual){
+        long commands=image.u32(16),at=32;int index=0;
+        for(long i=0;i<commands;i++){image.step();long kind=image.u32(at),size=image.u32(at+4);
+            if(kind==25){long n=image.u32(at+64);for(long j=0;j<n;j++){long section=at+72+j*80;if(++index==actual.index())return image.u32(section+64)&255;}}
+            at=add(at,size);
+        }
+        return -1;
     }
     private static boolean wholeAddress(String kind){return Set.of("R_X86_64_64","R_AARCH64_ABS64","R_RISCV_64","IMAGE_REL_AMD64_ADDR64","IMAGE_REL_ARM64_ADDR64","X86_64_RELOC_UNSIGNED","ARM64_RELOC_UNSIGNED").contains(kind);}
     private static Map<String,Object> unresolved(Map<String,Object> row,String reason){row.put("state","UNKNOWN");row.put("reason",reason);return row;}

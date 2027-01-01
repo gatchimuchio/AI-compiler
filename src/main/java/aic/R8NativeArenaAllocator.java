@@ -3330,7 +3330,14 @@ final class R8NativeArenaAllocator {
         noLiveAtomic(b,directory,new AllocationIdentity(allocation,allocationId,generation),conflict,invalid);noCleanup(b,directory,descriptor,allocationId,generation,denied,invalid);
     }
     static Reg forestRetiredSliceState(R8WordBuilder b,Runtime rt,Reg directory,Reg allocation,Table slice,Label invalid){
-        Directory arenas=arenaDirectory(b,rt,invalid);preflightSliceRange(b,arenas,slice,invalid);return ownedSliceRetirementState(b,allocation,slice,arenas,invalid);
+        Directory arenas=arenaDirectory(b,rt,invalid);preflightSliceRange(b,arenas,slice,invalid);
+        Reg state=b.fresh();Label ordinary=b.label("forest-ordinary-backing"),done=b.label("forest-retirement-selected");b.branchZero(slice.extent(),ordinary);
+        Arena metadata=arenaForCharge(b,arenas,field(b,slice.descriptor(),"SliceDescriptor","charge_id"),invalid);
+        // A bootstrap STATIC metadata arena is precharged as a whole and has
+        // no allocator free intervals. Replacing one cell index retires its
+        // identity; its bytes remain held until the controller retires the arena.
+        b.branchZero(eq(b,metadata.kind(),code(b,"ENUM_ALLOCATION_KIND","STATIC")),ordinary);constant(b,metadata.owner(),0,invalid);b.move(state,code(b,"ENUM_ALLOC_STATE","RETIRED"));b.jump(done);
+        b.mark(ordinary);b.move(state,ownedSliceRetirementState(b,allocation,slice,arenas,invalid));b.mark(done);return state;
     }
     static void verifyForestAliasCleanup(R8WordBuilder b,Reg directory,Reg descriptor,Label denied,Label invalid){noCleanupForDescriptor(b,directory,descriptor,denied,invalid);}
     /** Resolve the exact live scope selected by the adopted extent Id from trusted scoped metadata. */
