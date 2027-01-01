@@ -124,7 +124,7 @@ final class R8NativeFileBroker {
         verifyResolved(b,a,path,actual,unknown);Label exists=b.label("file-existing"),canAct=b.label("file-can-act");
         if(open){Label otherMode=b.label("file-existing-mode");b.branchZero(eq(b,mode,b.literal(OPEN_NEW)),otherMode);b.branchZero(actual.exists(),canAct);reject(b,runtime,request,a,Failure.ALREADY_EXISTS,actual.observation(),true,out,unknown);b.mark(otherMode);}
         b.branchZero(actual.exists(),exists);Label regular=b.label("file-target-regular");b.branchZero(not(b,eq(b,actual.regularFile(),b.literal(1))),regular);reject(b,runtime,request,a,Failure.INVALID_PATH,actual.observation(),true,out,unknown);b.mark(regular);nonzero(b,actual.targetIdentity(),unknown);nonzero(b,actual.targetGeneration(),unknown);nonzero(b,actual.targetGuard(),unknown);b.jump(canAct);
-        b.mark(exists);reject(b,runtime,request,a,Failure.NOT_FOUND,actual.observation(),true,out,unknown);b.mark(canAct);
+        b.mark(exists);if(open||delete)reject(b,runtime,request,a,Failure.NOT_FOUND,actual.observation(),true,out,unknown);else b.jump(canAct);b.mark(canAct);
         if(open)open(b,runtime,request,a,start,path,actual,directory,gate,mode,out,unknown);
         else if(delete)delete(b,runtime,request,a,start,path,actual,out,unknown);
         else observe(b,runtime,request,a,start,path,actual,directory,gate,out,unknown);

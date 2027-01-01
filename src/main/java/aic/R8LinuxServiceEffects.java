@@ -144,7 +144,7 @@ final class R8LinuxServiceEffects {
 
     synchronized Result observeIdentity(Ticket ticket,EffectKey effect,Path root,byte[] relative,OpenAdmission expected,long deadline){
         Admission admitted=admit(ticket,effect,"file.identity.observe",0,deadline);ScopedFile scoped=file(root,relative,false,false,expected.rootAccess(),expected.rootIdentity());verifyFileResource(admitted,scoped);supervisor.verifyControllerNativeProof(expected.evidence());
-        require(expected.fileSlot().equals(scoped.allowance().slotId())&&expected.pathSha256().equals(scoped.pathHash())&&expected.target()!=null&&expected.target().regular(),"Actual identity target is not an admitted regular file");
+        require(expected.fileSlot().equals(scoped.allowance().slotId())&&expected.pathSha256().equals(scoped.pathHash())&&(expected.target()==null||expected.target().regular()),"Actual identity target is not an admitted regular file or an admitted absent name");
         require(identities.size()<grant.profile().cap("record_count"),"Actual file identity lease population exhausted");
         Pending started=begin(ticket,admitted,effect,Json.obj("actual_path_sha256",scoped.pathHash(),"actual_file_slot",scoped.allowance().slotId(),"actual_rooted_identity_admission_ref",expected.evidence().wire()));
         Result result=execute(started,()->{try(RootHandle rootFd=rootHandle(root)){
@@ -153,9 +153,20 @@ final class R8LinuxServiceEffects {
             try{
                 FileIdentity parent=identity(parentFd);require(expected.parentFileIdentity().sameFile(parent),"Actual identity parent changed");
                 byte[] name=Arrays.copyOfRange(scoped.relative(),slash+1,scoped.relative().length);
-                int fd=api.openAt2(parentFd,name,O_PATH|O_NOFOLLOW|O_CLOEXEC,0);boolean held=false;
+                int fd;
+                try{fd=api.openAt2(parentFd,name,O_PATH|O_NOFOLLOW|O_CLOEXEC,0);}
+                catch(NativeFailure failure){
+                    if(failure.error!=ENOENT)throw failure;
+                    boolean stillAbsent;
+                    try{metadata(parentFd,name);stillAbsent=false;}
+                    catch(NativeFailure observed){if(observed.error!=ENOENT)throw observed;stillAbsent=true;}
+                    require(expected.parentFileIdentity().sameFile(identity(parentFd))&&expected.rootFileIdentity().sameFile(identity(rootFd.fd())),"Actual absent identity name lost its rooted parent observation");
+                    if(stillAbsent)return new Actual(R8EffectRuntime.Kind.KNOWN_ERROR,ENOENT,Json.obj("actual_identity_observation_failure",true,"actual_final_openat2_failure",true,"actual_name_unchanged",true,"actual_identity_descriptor_held",false,"actual_file_slot",scoped.allowance().slotId(),"actual_path_sha256",scoped.pathHash()),null);
+                    return new Actual(R8EffectRuntime.Kind.UNKNOWN,ENOENT,Json.obj("actual_identity_observation_failure",true,"actual_final_openat2_failure",true,"actual_name_unchanged",false,"actual_identity_descriptor_held",false,"actual_started_action_outcome_unresolved",true),null);
+                }
+                boolean held=false;
                 try{
-                    FileIdentity actual=identity(fd);require(expected.target().sameFile(actual)&&actual.regular()&&actual.sameFile(metadata(parentFd,name))&&expected.parentFileIdentity().sameFile(identity(parentFd)),"Actual identity target or parent changed");
+                    FileIdentity actual=identity(fd);require((expected.target()==null||expected.target().sameFile(actual))&&actual.regular()&&actual.sameFile(metadata(parentFd,name))&&expected.parentFileIdentity().sameFile(identity(parentFd)),"Actual identity target or parent changed");
                     HandleKey key=key(admitted);require(identities.putIfAbsent(key,new Identity(actual,scoped.allowance(),fd))==null,"Actual identity lease already issued");held=true;
                     return Actual.completed(Json.obj("identity_lease",keyWire(key),"authorized_root_id",R8FileIdentity.identity(root),"actual_path_sha256",scoped.pathHash(),"actual_file_slot",scoped.allowance().slotId(),"actual_root_file_identity",observedRoot.wire(),"actual_parent_file_identity",parent.wire(),"actual_file_identity",actual.wire(),"expected_identity_sha256",identityDigest(root,scoped,actual),"actual_identity_descriptor_held",true));
                 }finally{if(!held)api.closeKnown(fd);}

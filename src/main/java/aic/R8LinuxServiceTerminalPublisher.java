@@ -306,7 +306,7 @@ final class R8LinuxServiceTerminalPublisher {
     }
     private Ref startOpen(Invocation call,R8LinuxLinkMeter.CallbackAccess m,Map<String,Long> out)throws IOException{
         require(fileRoute,"Actual rooted file start is unavailable for this service");sameOccurrence(call,"RESERVED");verifyOpenPath(m);
-        var file=source.rooted();require(fileOpen&&source.open().mode()==R8LinuxServiceEffects.OpenMode.CREATE_NEW_RW?file.admission().target()==null:file.admission().target()!=null&&file.admission().target().regular(),"Actual rooted file open precondition failed before start");
+        var file=source.rooted();boolean admittedTarget=fileOpen&&source.open().mode()==R8LinuxServiceEffects.OpenMode.CREATE_NEW_RW?file.admission().target()==null:identityObserve?file.admission().target()==null||file.admission().target().regular():file.admission().target()!=null&&file.admission().target().regular();require(admittedTarget,"Actual rooted file service precondition failed before start");
         // Start intent consumes the occurrence only after reserving both
         // successor and issued handle backing, before any native file effect.
         event=identity(m);transition(m,"START_INTENT",Map.of());Ref tokenStart=authority.begin(source,m);supervisor.verifyControllerNativeProof(tokenStart);if(fileOpen)authority.reserveOpenHandle(source,m);
@@ -329,8 +329,9 @@ final class R8LinuxServiceTerminalPublisher {
             result=R8LinuxServiceCallback.stream(call,supervisor,registry,backend,ticket,source.effect(),deadline);
         }
         terminalSource=result.evidence();supervisor.verifyControllerNativeProof(terminalSource);
-        if(!close&&!flush&&!identityObserve&&result.kind()==R8EffectRuntime.Kind.KNOWN_ERROR){
-            require(result.start()==R8EffectRuntime.Start.STARTED&&result.nativeError()>0&&(fileOpen?Boolean.TRUE.equals(result.facts().get("actual_final_openat2_failure"))&&Boolean.TRUE.equals(result.facts().get("actual_name_unchanged"))&&Boolean.FALSE.equals(result.facts().get("created"))&&Boolean.FALSE.equals(result.facts().get("truncated"))&&Boolean.FALSE.equals(result.facts().get("handle_issued")):Boolean.TRUE.equals(result.facts().get("actual_cursor_unchanged"))&&Boolean.FALSE.equals(result.facts().get("actual_position_known"))),"Actual failed file endpoint lacks exact unchanged state observation");nativeEndpointIndex();
+        if(!close&&!flush&&result.kind()==R8EffectRuntime.Kind.KNOWN_ERROR){
+            boolean exactNoAction=fileOpen?Boolean.TRUE.equals(result.facts().get("actual_final_openat2_failure"))&&Boolean.TRUE.equals(result.facts().get("actual_name_unchanged"))&&Boolean.FALSE.equals(result.facts().get("created"))&&Boolean.FALSE.equals(result.facts().get("truncated"))&&Boolean.FALSE.equals(result.facts().get("handle_issued")):identityObserve?Boolean.TRUE.equals(result.facts().get("actual_identity_observation_failure"))&&Boolean.TRUE.equals(result.facts().get("actual_final_openat2_failure"))&&Boolean.TRUE.equals(result.facts().get("actual_name_unchanged"))&&Boolean.FALSE.equals(result.facts().get("actual_identity_descriptor_held")):Boolean.TRUE.equals(result.facts().get("actual_cursor_unchanged"))&&Boolean.FALSE.equals(result.facts().get("actual_position_known"));
+            require(result.start()==R8EffectRuntime.Start.STARTED&&result.nativeError()>0&&exactNoAction,"Actual failed service endpoint lacks exact unchanged state observation");nativeEndpointIndex();
             countedOutcome=1;nativeErrno=result.nativeError();successor=authority.settle(source,event,result,m);verifySuccessor();diagnostic=authority.diagnostic(source,result,m);transitionObservation=identity(m);
             receipt(m,"EVENT_IDENTITY_PUBLICATION",identity(m),event,startIntent,null,true);Registered started=receipt(m,"START",identity(m),event,terminalSource,null,true);control.put("start_observation_id",started.bindingId().longValueExact());transition(m,"START_OBSERVED",Map.of());
             actualEffects=terminalSource;resource=supervisor.retainMetadata("linux-native-seek-error-resource-settlement",with("ACTUAL_LINUX_NATIVE_SERVICE_RESOURCE_SETTLEMENT","actual_kernel_terminal_ref",terminalSource.wire(),"actual_token_settlement_ref",successor.evidence().wire(),"actual_observation_reservation_ref",ticket.reservation().wire()));
@@ -404,7 +405,7 @@ final class R8LinuxServiceTerminalPublisher {
         return values;
     }
     private long nativeEndpointIndex(){String symbol=counted?(receiving?"read":"write"):"lseek";List<Object> rows=Json.array(read(site.source().plan().pinned().get("endpoint_registry_ref")).get("selected_endpoints"));
-        if(fileOpen){require(rows.size()==1&&"APPROVED_GUARD_PROTOCOL".equals(Json.object(rows.get(0)).get("kind")),"Actual final openat2 error lacks unique selected broker protocol attribution");return 1;}
+        if(fileRoute){require(rows.size()==1&&"APPROVED_GUARD_PROTOCOL".equals(Json.object(rows.get(0)).get("kind")),"Actual rooted file error lacks unique selected broker protocol attribution");return 1;}
         long result=0;for(int i=0;i<rows.size();i++)if(symbol.equals(Json.object(rows.get(i)).get("native_symbol_or_protocol_id"))){require(result==0,"Actual error endpoint identity is repeated");result=i+1;}require(result>0,"Actual error-producing endpoint absent from selected plan");return result;}
     private long diagnosticPiece(List<Map<String,Object>> path,int[] pieces){
         require(diagnostic!=null&&!path.isEmpty(),"Actual typed diagnostic member unavailable");String id=Json.text(path.get(0).get("id"));
