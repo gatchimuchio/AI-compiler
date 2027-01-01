@@ -38,7 +38,7 @@ final class R8NativeRunObservation {
         require(new LinkedHashSet<>(admitted.approvedDependencies()).size()==admitted.approvedDependencies().size(),"Repeated admitted native dependency identity");
         if(admitted.environment().present())store.verifyPresent(admitted.environment());
         same(admitted.target().id,admitted.targetProfile().get("id"),"Exact native target profile differs");same(host(admitted.target()).id,admitted.hostProfile().get("id"),"Native run host does not equal target family");
-        Map<String,Object> runner=store.readJson(admitted.runner());same(admitted.targetProfile(),runner.get("target_profile"),"Actual native runner target differs");same(admitted.hostProfile(),runner.get("host_profile"),"Actual native runner host differs");
+        Map<String,Object> runner=store.readJson(admitted.runner());same(admitted.targetProfile(),runner.get("target_profile"),"Actual native runner target differs");same(R8NativeLinkCommand.artifactProfile(admitted.target(),admitted.kind()),runner.get("target_artifact_profile"),"Actual native runner artifact profile differs");same(admitted.hostProfile(),runner.get("host_profile"),"Actual native runner host differs");
         require(List.of("LOCAL_NATIVE","REMOTE_AUTHORIZED_NATIVE").contains(runner.get("execution_kind")),"Actual native runner is not qualified for the native target route");
         if(admitted.kind()==ArtifactKind.EXE){same(admitted.artifact(),admitted.executable(),"Direct executable admission substitutes a different artifact");require(!admitted.consumer().present(),"Direct executable requires no synthetic consumer");}
         else{
