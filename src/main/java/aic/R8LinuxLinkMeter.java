@@ -38,6 +38,8 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
         byte[] read(long address,int bytes)throws IOException;
         void compareAndWrite(long address,byte[] expected,byte[] update)throws IOException;
         String maps()throws IOException;
+        default void writeCountedPrefix(R8LinuxServiceCallback.CountedBuffer buffer,byte[] prefix)throws IOException{throw new IOException("Actual counted buffer publication unavailable");}
+        default Map<String,Long> countedOtherCounters()throws IOException{throw new IOException("Actual counted service counter observation unavailable");}
     }
     @FunctionalInterface interface CallbackHandler{CallbackResult invoke(CallbackEntry actual,CallbackAccess memory)throws IOException;}
     record ServiceCallback(String symbol,long address,byte[] original,String mapping,List<CallbackRegion> writable,Set<String> effects,CallbackHandler handler){
@@ -78,7 +80,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             R8EffectBroker.Lease lease=(R8EffectBroker.Lease)spec.control().get("actualNativeEffectLease");
             Set<String> reservedCounters=new HashSet<>(lease.reservation.counters().keySet());if(lease.reservation.managed()!=null)reservedCounters.addAll(lease.reservation.managed().cumulativeFields());
             Set<String> effects=lease.reservation.effects().keySet().stream().map(R8EffectBroker.EffectKey::effectId).collect(java.util.stream.Collectors.toUnmodifiableSet());
-            need(spec.allowedEffects().equals(effects)&&(nativeRoot?lease.reservation.effects().keySet().stream().allMatch(e->Set.of("io.stream.seek","io.file.open","io.handle.close").contains(e.serviceId())):effects.isEmpty()),"Actual native service provider population differs from the protected effect lease");
+            need(spec.allowedEffects().equals(effects)&&(nativeRoot?lease.reservation.effects().keySet().stream().allMatch(e->Set.of("io.stream.seek","io.file.open","io.handle.close","io.stream.read","io.stream.write").contains(e.serviceId())):effects.isEmpty()),"Actual native service provider population differs from the protected effect lease");
             need((nativeRoot?Set.of(R8EffectBroker.Operation.EXECUTE,R8EffectBroker.Operation.VERIFY).contains(lease.plan.operation())&&lease.reservation.managed() instanceof R8ProtectedNativeManagedPlan actual&&actual.supportsLinuxStartup():lease.plan.operation()==R8EffectBroker.Operation.LINK&&lease.reservation.managed()==null)&&spec.operationId().equals(lease.plan.operationId())&&spec.runId().equals(lease.plan.identity().get("run_id"))&&lease.id.equals(spec.control().get("effectLeaseId"))&&(nativeRoot?reservedCounters.containsAll(COUNTERS):COUNTERS.equals(reservedCounters)),"Actual native lease, protected runtime or counter population differs");
             need(spec.control().get("linuxPrivilegeScopeSha256") instanceof String hash&&hash.matches("[0-9a-f]{64}")&&spec.control().get("hostControlApprovalSource") instanceof String source&&!source.isBlank(),"Independently approved Linux privilege/control source unavailable");
             String caps=field(Path.of("/proc/self/status"),"CapEff:");need(new java.math.BigInteger(caps,16).testBit(19),"Actual approved supervisor CAP_SYS_PTRACE unavailable");
@@ -98,7 +100,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             need(slots.containsKey(spec.stdout())&&slots.containsKey(spec.stderr())&&!spec.stdout().equals(spec.stderr()),"Actual stream and write closure population differs");
             Map<String,ServiceFile> serviceFiles=new LinkedHashMap<>();Set<Path> paths=new HashSet<>();
             boolean openAllowed=nativeRoot&&lease.reservation.effects().keySet().stream().anyMatch(e->"io.file.open".equals(e.serviceId()));
-            for(var close:lease.reservation.effects().keySet())if("io.handle.close".equals(close.serviceId()))
+            for(var close:lease.reservation.effects().keySet())if(Set.of("io.handle.close","io.stream.read","io.stream.write").contains(close.serviceId()))
                 need(close.resourceId()!=null&&lease.reservation.effects().keySet().stream().anyMatch(open->"io.file.open".equals(open.serviceId())&&close.resourceId().equals(open.resourceId())),"Actual handle-close lease lacks a file-open resource authority");
             for(var allowance:lease.reservation.files()){
                 need(paths.add(allowance.path()),"Actual rooted file path is reserved more than once");
@@ -373,7 +375,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             }
             need(openResources.isEmpty()||rootResources.containsAll(openResources)&&issuedSlots.equals(entry.serviceFiles().keySet())&&!tokens.isEmpty(),"Actual initial ROOT and EFFECT_TOKEN issuance unavailable for admitted file open");
             if(!openResources.isEmpty()){
-                for(String service:List.of("io.file.open","io.handle.close")){
+                for(String service:List.of("io.file.open","io.handle.close","io.stream.read","io.stream.write","io.stream.seek")){
                     if(entry.lease().reservation.effects().keySet().stream().noneMatch(effect->service.equals(effect.serviceId())))continue;
                     Map<String,Object> contract=Json.object(R8ServiceRegistry.row(service).get("canonical_effect_contract"));
                     need(Json.array(contract.get("admission_base")).stream().anyMatch(tokens::contains),"Actual initial token is not authorized for rooted file service domain: "+service);
@@ -584,8 +586,30 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             int callExtent=R8LinuxSyscallTrace.callExtent(nativeTarget);need(mappings.lines().anyMatch(callback.mapping()::equals)&&executableMappingContains(callback.mapping(),call.continuation()-callExtent,callExtent),"Actual service callback return site lies outside the registered mapped image");
             int owner=actualTracerTid();
             var stopped=stoppedNativeReader();CallbackAccess access=new CallbackAccess(){
+                private boolean countedPublished;
                 @Override public byte[] read(long at,int count)throws IOException{return stopped.read(at,count);}
                 @Override public String maps()throws IOException{return stopped.maps();}
+                @Override public Map<String,Long> countedOtherCounters()throws IOException{
+                    need(actualTracerTid()==owner&&pending==null&&!closed,"Actual counted counter observation is outside the stopped service boundary");
+                    maps();
+                    long writes=0;for(Slot slot:entry.slots().values())writes=Math.addExact(writes,slot.written);
+                    long streams=Math.addExact(entry.slots().get(entry.spec().stdout()).written,entry.slots().get(entry.spec().stderr()).written);
+                    return Map.of("io_bytes",streams,"filesystem_write_bytes",writes);
+                }
+                @Override public void writeCountedPrefix(R8LinuxServiceCallback.CountedBuffer buffer,byte[] prefix)throws IOException{
+                    need(actualTracerTid()==owner&&!countedPublished&&!closed&&pending==null&&buffer.receiving()&&buffer.requested()>0&&prefix.length>0&&prefix.length<=buffer.requested()&&buffer.extent()==buffer.requested(),"Actual counted prefix publication is outside the granted stopped receive");
+                    var authority=supervisor();authority.verifyControllerNativeProof(buffer.evidence());
+                    Map<String,Object> proof=authority.readNativeAdmissionContent(buffer.evidence());
+                    need("ACTUAL_LINUX_COUNTED_BUFFER_ADMISSION".equals(proof.get("kind"))&&entry.lease().plan.identity().equals(proof.get("identity"))&&entry.lease().id.equals(proof.get("lease_id"))&&Boolean.TRUE.equals(proof.get("receiving")),"Actual counted prefix proof belongs to another service lease or direction");
+                    Map<String,Long> fields=Map.ofEntries(Map.entry("descriptor",buffer.descriptor()),Map.entry("type_index",buffer.typeIndex()),Map.entry("allocation",buffer.allocation()),Map.entry("generation",buffer.generation()),Map.entry("offset",buffer.offset()),Map.entry("address",buffer.address()),Map.entry("extent",buffer.extent()),Map.entry("requested",buffer.requested()),Map.entry("pin",buffer.pinLease()),Map.entry("pin_observation",buffer.pinObservation()),Map.entry("backing_charge",buffer.backingCharge()),Map.entry("scope",buffer.scope()),Map.entry("actor",buffer.actor()),Map.entry("source_site",buffer.sourceSite()));
+                    for(var field:fields.entrySet())need(field.getValue()==R8Budget.unsigned(proof.get(field.getKey())),"Actual counted prefix proof coordinates differ: "+field.getKey());
+                    var transfer=protectedBackings.values().stream().filter(t->"NATIVE_HEAP_ARENA".equals(t.role())&&buffer.address()>=t.address()&&buffer.extent()<=t.bytes()&&buffer.address()-t.address()<=t.bytes()-buffer.extent()).findFirst().orElseThrow(()->new IOException("Actual counted receive range is outside protected native arena"));
+                    requireProtectedMapping(transfer,maps());countedPublished=true;
+                    for(int offset=0;offset<prefix.length;){
+                        int count=Math.min(65536,prefix.length-offset);byte[] part=Arrays.copyOfRange(prefix,offset,offset+count);long at=Math.addExact(buffer.address(),offset);
+                        R8LinuxSyscallTrace.write(pid,at,part);need(Arrays.equals(read(at,count),part),"Actual counted receive prefix readback differs");offset+=count;
+                    }
+                }
                 @Override public void compareAndWrite(long at,byte[] expected,byte[] update)throws IOException{
                     need(actualTracerTid()==owner&&expected.length==update.length&&expected.length>0&&expected.length<=65536&&callback.writable().stream().anyMatch(region->region.contains(at,update.length)),"Actual service callback mutation exceeds its independently granted region");
                     requireServiceMapping(at,update.length,maps());need(Arrays.equals(read(at,expected.length),expected),"Actual service result prior bytes differ");
@@ -841,15 +865,31 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                     need("ACTUAL_LINUX_OS_SERVICE_DISPATCH_INTENT".equals(dispatch.get("kind"))&&entry.lease().plan.identity().equals(dispatch.get("identity"))&&entry.lease().id.equals(dispatch.get("lease_id"))&&Objects.equals(terminal.get("key"),dispatch.get("key"))&&Objects.equals(terminal.get("service_id"),dispatch.get("service_id"))&&Objects.equals(terminal.get("effect_id"),dispatch.get("effect_id")),"Actual service request and terminal occurrence differ");
                     var effect=new R8EffectBroker.EffectKey(Json.text(dispatch.get("effect_id")),Json.text(dispatch.get("service_id")),(String)dispatch.get("resource_id"));
                     var bound=entry.lease().reservation.effects().get(effect);need(bound!=null,"Actual service dispatch is outside protected effect reservation");
-                    var prior=actualEffects.getOrDefault(effect,new R8EffectBroker.Usage(0,0));actualEffects.put(effect,new R8EffectBroker.Usage(Math.incrementExact(prior.uses()),prior.bytes()));
+                    Map<String,Object> facts=Json.object(terminal.get("actual_kernel_observation"));
+                    boolean receiving="io.stream.read".equals(effect.serviceId()),sending="io.stream.write".equals(effect.serviceId());
+                    long transferred=0;Map<String,Long> expectedCounters=new LinkedHashMap<>(counters);
+                    if(receiving||sending){
+                        Map<String,Object> operands=Json.object(dispatch.get("actual_operand_scope")),handle=Json.object(operands.get("owned_handle"));
+                        need(handle.equals(facts.get("owned_handle"))&&effect.resourceId()!=null&&effect.resourceId().equals(openedHandles.get(handle))&&Boolean.TRUE.equals(facts.get("actual_count_known")),"Actual counted dispatch lacks the independently observed owned file and accepted count");
+                        long requested=serviceAmount(operands.get("requested"));transferred=serviceAmount(facts.get("count"));
+                        need(requested>0&&transferred<=requested,"Actual counted service extent differs");
+                        if("KNOWN_ERROR".equals(terminal.get("outcome")))need(transferred==0&&serviceAmount(terminal.get("native_errno"))>0,"Actual known counted error lacks an empty confirmed prefix");
+                        else{
+                            if(receiving)need("COMPLETED".equals(terminal.get("outcome"))&&serviceAmount(facts.get("actual_returned_bytes"))==transferred&&Json.text(facts.get("actual_returned_sha256")).matches("[0-9a-f]{64}"),"Actual read terminal lacks confirmed returned bytes");
+                            else need((transferred==requested?"COMPLETED":"PARTIAL").equals(terminal.get("outcome"))&&Json.text(facts.get("actual_input_prefix_sha256")).matches("[0-9a-f]{64}"),"Actual write terminal lacks confirmed input prefix");
+                            expectedCounters.merge("io_bytes",transferred,Math::addExact);
+                            if(sending)expectedCounters.merge("filesystem_write_bytes",transferred,Math::addExact);
+                        }
+                    }
+                    var prior=actualEffects.getOrDefault(effect,new R8EffectBroker.Usage(0,0));actualEffects.put(effect,new R8EffectBroker.Usage(Math.incrementExact(prior.uses()),Math.addExact(prior.bytes(),transferred)));
                     var observedEffects=serviceEffectRows(terminal.get("cumulative_effects"));
                     need(observedEffects.equals(actualEffects),"Actual controller service use count differs from retained dispatch population");
                     Map<String,Long> next=serviceAmounts(terminal.get("cumulative_counters"));
+                    need(next.equals(expectedCounters),"Actual service cumulative counters differ from independently retained accepted byte counts");
                     for(var amount:next.entrySet())need(Set.of("io_bytes","total_artifact_bytes","filesystem_write_bytes").contains(amount.getKey())&&amount.getValue()>=counters.getOrDefault(amount.getKey(),0L)&&amount.getValue()<=entry.lease().reservation.bound(amount.getKey()),"Actual service cumulative resource counter differs");
                     for(var previous:counters.entrySet())need(next.containsKey(previous.getKey()),"Actual service cumulative counter disappeared");
                     counters=next;
                     Map<String,Long> nextFiles=serviceAmounts(terminal.get("cumulative_file_entries"));
-                    Map<String,Object> facts=Json.object(terminal.get("actual_kernel_observation"));
                     if("io.file.open".equals(effect.serviceId())){
                         Map<String,Object> operands=Json.object(dispatch.get("actual_operand_scope"));String slot=Json.text(operands.get("actual_file_slot"));ServiceFile selected=entry.serviceFiles().get(slot);
                         need(selected!=null,"Actual controller file open targeted an independently metered ptrace slot");

@@ -26,8 +26,9 @@ final class R8LinuxServiceTerminalPublisher {
     private final SourceAuthority authority;
     private final Site site;
     private final long deadline;
-    private final boolean fileOpen,close;
-    private final Ref controlLayout,evidenceLayout,carrierLayout;
+    private final boolean fileOpen,close,counted,receiving;
+    private final Ref controlLayout,evidenceLayout,normalCarrierLayout,partialCarrierLayout;
+    private Ref carrierLayout;
     private final Map<String,Object> terminalLayout;
     private final Map<String,Long> ticketWords=new LinkedHashMap<>(),control=new LinkedHashMap<>();
     private final Map<Integer,Registered> receipts=new LinkedHashMap<>();
@@ -41,6 +42,13 @@ final class R8LinuxServiceTerminalPublisher {
     private Map<String,Long> openWords;
     private Map<String,Long> inputs;
     private Ref startIntent,closedHandle;
+    private R8LinuxServiceEffects.CountedAdmission countedAdmission;
+    private R8LinuxServiceEffects.Result countedResult;
+    private Map<String,Long> countedWords;
+    private byte[] countedOutbound,countedPrefix;
+    private Ref countedConfirmation,countedRelease,countedInputProof;
+    private long countedCount,countedDisposition,countedOutcome,countedErrno;
+    private boolean countedFinished,countedZero;
     private Key key;
     private Ticket ticket;
     private Ref reservation,typedResult,capture,visibility,terminalSource,resource,actualEffects;
@@ -50,12 +58,13 @@ final class R8LinuxServiceTerminalPublisher {
             R8LinuxServiceEffects backend,R8LinuxServiceTerminalBootstrap.Installation installed,Bound bound,SourceAuthority authority,long deadline){
         this.target=Objects.requireNonNull(target);this.lease=Objects.requireNonNull(lease);this.registry=Objects.requireNonNull(registry);
         this.backend=Objects.requireNonNull(backend);this.installed=Objects.requireNonNull(installed);this.bound=Objects.requireNonNull(bound);this.authority=Objects.requireNonNull(authority);this.deadline=deadline;
-        supervisor=target.local().supervisor();site=installed.site();providerBytes=installed.providerImage();fileOpen=site.source().service().equals("io.file.open");close=site.source().service().equals("io.handle.close");
-        require((fileOpen||close||"io.stream.seek".equals(site.source().service()))&&lease.id.equals(target.local().lease().leaseId()),"Actual Linux seek controller installation differs");
+        supervisor=target.local().supervisor();site=installed.site();providerBytes=installed.providerImage();fileOpen=site.source().service().equals("io.file.open");close=site.source().service().equals("io.handle.close");receiving=site.source().service().equals("io.stream.read");counted=receiving||site.source().service().equals("io.stream.write");
+        require((fileOpen||close||counted||"io.stream.seek".equals(site.source().service()))&&lease.id.equals(target.local().lease().leaseId()),"Actual Linux service controller installation differs");
         supervisor.verifyControllerNativeProof(installed.physicalRegistration());
         terminalLayout=read(site.source().plan().layout());controlLayout=ref(terminalLayout,"control_frame_ref");evidenceLayout=ref(terminalLayout,"evidence_frame_ref");
-        carrierLayout=ref(Json.object(terminalLayout.get("normal_projection")),"frame_ref");
-        require(fileOpen||close||"u64".equals(Json.object(terminalLayout.get("normal_projection")).get("type_id")),"Actual seek normal carrier type differs");
+        carrierLayout=normalCarrierLayout=ref(Json.object(terminalLayout.get("normal_projection")),"frame_ref");
+        partialCarrierLayout=counted?ref(Json.object(terminalLayout.get("partial_projection")),"frame_ref"):null;
+        require(fileOpen||close||counted||"u64".equals(Json.object(terminalLayout.get("normal_projection")).get("type_id")),"Actual seek normal carrier type differs");
     }
     List<R8LinuxLinkMeter.CallbackRegion> writable(){
         var p=bound.placement();List<R8LinuxLinkMeter.CallbackRegion> ranges=new ArrayList<>();
@@ -66,6 +75,7 @@ final class R8LinuxServiceTerminalPublisher {
         for(Role role:List.of(Role.TICKET_TABLE,Role.RECEIPT_TABLE,Role.CONTROL_FRAME,Role.CONTROL_BITMAP,Role.EVIDENCE_FRAME,Role.EVIDENCE_BITMAP,Role.CARRIER_FRAME,Role.CARRIER_BITMAP)){
             var actual=backing(role).region();ranges.add(new R8LinuxLinkMeter.CallbackRegion(actual.address().longValueExact(),actual.bytes()));
         }
+        if(counted)for(Role role:List.of(Role.PARTIAL_CARRIER_FRAME,Role.PARTIAL_CARRIER_BITMAP)){var actual=backing(role).region();ranges.add(new R8LinuxLinkMeter.CallbackRegion(actual.address().longValueExact(),actual.bytes()));}
         return List.copyOf(ranges);
     }
     synchronized R8LinuxLinkMeter.CallbackResult invoke(R8LinuxLinkMeter.CallbackEntry actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{
@@ -75,8 +85,13 @@ final class R8LinuxServiceTerminalPublisher {
             Map<String,Long> response=blankResponse();Ref proof;
             switch((int)call.phase()){
                 case (int)R8LinuxStreamServiceIssuer.RESERVE->proof=reserve(call,memory,response);
-                case (int)R8LinuxStreamServiceIssuer.DISPATCH->proof=dispatch(call,memory,response);
-                case (int)R8LinuxStreamServiceIssuer.START->proof=startOpen(call,memory,response);
+                case (int)R8LinuxStreamServiceIssuer.DISPATCH->proof=counted?dispatchCounted(call,memory,response):dispatch(call,memory,response);
+                case (int)R8LinuxStreamServiceIssuer.START->proof=counted?startCounted(call,memory,response):startOpen(call,memory,response);
+                case (int)R8LinuxStreamServiceIssuer.CONFIRM->proof=confirmCounted(call,memory,response);
+                case (int)R8LinuxStreamServiceIssuer.FINISH->proof=finishCounted(call,memory,response);
+                case (int)R8LinuxStreamServiceIssuer.SETTLE->proof=settleCounted(call,memory,response);
+                case (int)R8LinuxStreamServiceIssuer.ZERO->proof=zeroCounted(call,memory,response);
+                case (int)R8LinuxStreamServiceIssuer.REJECT,(int)R8LinuxStreamServiceIssuer.UNKNOWN->throw blocked("Actual counted service ordinary terminal unavailable for rejected or unresolved occurrence");
                 case (int)R8LinuxStreamServiceIssuer.CLAIM->proof=claim(call,memory,response);
                 case (int)R8LinuxStreamServiceIssuer.PUBLISH->proof=publish(call,memory,response);
                 default->throw blocked("Actual seek callback phase unavailable");
@@ -92,17 +107,22 @@ final class R8LinuxServiceTerminalPublisher {
     private Ref reserve(Invocation call,R8LinuxLinkMeter.CallbackAccess m,Map<String,Long> out)throws IOException{
         require(phase==0&&source==null,"Actual service terminal reservation cannot be repeated");
         source=Objects.requireNonNull(authority.observe(call,m));verifySource(call);
-        inputs=new LinkedHashMap<>(call.arguments());for(String phase:List.of("phase","ticket","event","tag","frame","bitmap"))inputs.remove(phase);
+        inputs=new LinkedHashMap<>(call.arguments());for(String phase:List.of("phase","ticket","event","tag","frame","bitmap","chunk_offset","chunk_bytes","dispatch_ordinal","confirmed","disposition","native_code","observed_count","actual_count"))inputs.remove(phase);
         R8LinuxServiceEffects.SeekAdmission seek=null;R8LinuxServiceEffects.CloseAdmission closeAdmission=null;
         if(fileOpen){
             var open=source.open();var admission=open.admission();supervisor.verifyControllerNativeProof(admission.evidence());verifyOpenPath(m);
             openWords=new LinkedHashMap<>(Map.ofEntries(Map.entry("root_identity",identity(m)),Map.entry("namespace_guard",identity(m)),Map.entry("root_policy",identity(m)),Map.entry("rights_evidence",identity(m)),Map.entry("root_handle",open.rootHandle()),Map.entry("root_generation",open.rootGeneration()),Map.entry("root_scope",open.rootScope()),Map.entry("root_lifetime",open.rootLifetime()),Map.entry("file_type_index",open.handleTypeIndex()),Map.entry("token_domain",source.domain()),Map.entry("token_sequence",source.sequence()),Map.entry("token_predecessor",source.predecessor()),Map.entry("path_limit",4095L),Map.entry("component_limit",4095L),Map.entry("path_address",open.pathAddress()),Map.entry("path_length",(long)open.relative().length),Map.entry("path_extent",open.pathExtent()),Map.entry("parent_identity",identity(m)),Map.entry("path_evidence",identity(m)),Map.entry("exists",admission.target()==null?0L:1L),Map.entry("regular_file",admission.target()==null?0L:1L),Map.entry("target_identity",admission.target()==null?0L:identity(m)),Map.entry("target_generation",admission.target()==null?0L:identity(m)),Map.entry("target_guard",admission.target()==null?0L:identity(m))));
-        }else if(close)closeAdmission=backend.inspectClose(source.handle(),source.effect(),deadline);else{offset=call.word("offset");origin=call.word("origin");seek=backend.inspectSeek(source.handle(),source.effect(),origin(call),deadline);}
+        }else if(counted){var buffer=source.counted();supervisor.verifyControllerNativeProof(buffer.evidence());countedAdmission=backend.inspectCounted(source.handle(),source.effect(),receiving,buffer.requested(),deadline);supervisor.verifyControllerNativeProof(countedAdmission.evidence());
+            var scratch=backing(Role.COUNTED_CELL_SCRATCH).region();require(scratch.bytes()>0&&scratch.bytes()%8==0,"Actual counted cell scratch geometry differs");
+            countedWords=Map.ofEntries(Map.entry("counted_address",buffer.address()),Map.entry("counted_extent",buffer.extent()),Map.entry("counted_requested",buffer.requested()),Map.entry("counted_pin_observation",buffer.pinObservation()),Map.entry("counted_allocation",buffer.allocation()),Map.entry("counted_generation",buffer.generation()),Map.entry("counted_offset",buffer.offset()),Map.entry("counted_pin",buffer.pinLease()),Map.entry("counted_charge",buffer.backingCharge()),Map.entry("counted_scratch_address",scratch.address().longValueExact()),Map.entry("counted_scratch_capacity",scratch.bytes()/8),Map.entry("counted_scratch_extent",scratch.bytes()),Map.entry("counted_scratch_charge",scratch.charge()),Map.entry("max_chunk",buffer.requested()),Map.entry("max_dispatches",1L));
+        }
+        else if(close)closeAdmission=backend.inspectClose(source.handle(),source.effect(),deadline);else{offset=call.word("offset");origin=call.word("origin");seek=backend.inspectSeek(source.handle(),source.effect(),origin(call),deadline);}
         require(Arrays.equals(providerBytes,read(m,installed.providerRow().address().longValueExact(),providerBytes.length)),"Actual protected provider row changed before reservation");
         require(site.tickets().capacity()>0&&site.receipts().capacity()>=24,"Actual terminal receipt population insufficient");
         // The initial ticket-owned backing is provisioned once. A later
         // occurrence requires actual role re-admission, never reuse by ID.
-        for(Role role:OWNED){Backing b=backing(role);require(zero(read(m,address(b),Math.toIntExact(b.region().bytes()))),"Actual pre-admitted terminal role already used");}
+        List<Role> admittedRoles=new ArrayList<>(OWNED);if(counted)admittedRoles.addAll(List.of(Role.PARTIAL_CARRIER_FRAME,Role.PARTIAL_CARRIER_BITMAP));
+        for(Role role:admittedRoles){Backing b=backing(role);require(zero(read(m,address(b),Math.toIntExact(b.region().bytes()))),"Actual pre-admitted terminal role already used");}
         ticketAddress=address(backing(Role.TICKET_TABLE));ticketBytes=read(m,ticketAddress,Math.toIntExact(layout(TICKET).stride()));
         require(zero(ticketBytes),"Actual terminal ticket slot is not virgin");
         long id=identity(m),generation=identity(m),retention=identity(m),providerAdmission=identity(m),reservationId=identity(m);
@@ -110,6 +130,7 @@ final class R8LinuxServiceTerminalPublisher {
         Map<String,Object> evidence=proof("ACTUAL_NATIVE_SERVICE_TERMINAL_TICKET_RESERVATION");
         evidence.putAll(Json.obj("actual_provider_registration_ref",installed.physicalRegistration().wire(),"typed_ir_ref",source.typedIr().wire(),"service_binding_ref",serviceBinding().wire(),"actual_semantic_site_catalog_ref",target.local().startupSources().catalog().wire(),"actual_service_site",source.siteIdentity(),"actual_effect_id",source.effect().effectId(),"actual_effect_resource_id",source.effect().resourceId(),"actual_service_start_unobserved",true,"actual_ticket_backing_verified",true,"actual_directory_generation",s(installed.directoryGeneration()),"actual_receipt_table_generation",s(site.receipts().generation()),"actual_source_ref",source.evidence().wire(),"actual_handle_descriptor",s(source.handleDescriptor()),"actual_effect_token",s(source.token())));
         if(fileOpen){var actual=source.open().admission();evidence.putAll(Json.obj("actual_open_admission_ref",actual.evidence().wire(),"actual_file_slot",actual.fileSlot(),"actual_relative_path_sha256",actual.pathSha256(),"actual_file_root_identity",actual.rootIdentity(),"actual_open_mode",source.open().mode().name(),"actual_open_admission_identities",openWords));}
+        else if(counted)evidence.putAll(Json.obj("actual_counted_admission_ref",countedAdmission.evidence().wire(),"actual_counted_buffer_ref",source.counted().evidence().wire(),"actual_counted_admission_words",countedWords,"actual_requested",s(countedAdmission.requested()),"actual_receiving",receiving,"actual_file_slot",countedAdmission.fileSlot(),"actual_owned_service_handle",Json.obj("id",source.handle().id().toString(),"generation",source.handle().generation().toString())));
         else evidence.putAll(Json.obj(close?"actual_close_admission_ref":"actual_seek_admission_ref",close?closeAdmission.evidence().wire():seek.evidence().wire(),"actual_file_slot",close?closeAdmission.fileSlot():seek.fileSlot(),"actual_owned_service_handle",Json.obj("id",source.handle().id().toString(),"generation",source.handle().generation().toString())));
         if(source.predecessorRef()!=null)evidence.putAll(Json.obj("actual_predecessor_ref",source.predecessorRef().wire(),"actual_predecessor_event_id",s(source.predecessor()),"actual_predecessor_birth_or_handoff_verified",false));
         reservation=supervisor.retainMetadata("linux-native-service-ticket-reservation",evidence);
@@ -117,7 +138,7 @@ final class R8LinuxServiceTerminalPublisher {
         ticket=registry.reserve(new Admission(key,installed.physicalRegistration(),reservation,source.typedIr(),serviceBinding(),target.local().startupSources().catalog(),source.siteIdentity(),source.effect().effectId()),cap,cap);
         initialiseTicket(id,generation,providerAdmission,reservationId,retention);
         // Ordered immutable backing admissions precede the dynamic receipt IDs.
-        List<Role> ordered=OWNED.stream().sorted(Comparator.comparingLong(r->backing(r).receipt())).toList();
+        List<Role> ordered=admittedRoles.stream().sorted(Comparator.comparingLong(r->backing(r).receipt())).toList();
         for(Role role:ordered){
             Backing backing=backing(role);Ref originProof=supervisor.retainMetadata("linux-native-service-role-admission",with("ACTUAL_LINUX_SERVICE_ROLE_BACKING_ADMISSION","actual_backing",backing.wire(),"role",role.name(),"actual_initial_backing_verified",true,"actual_provider_registration_ref",installed.physicalRegistration().wire()));
             receipt(m,"ROLE_BACKING_ADMISSION",backing.receipt(),0,originProof,null,false);
@@ -129,7 +150,7 @@ final class R8LinuxServiceTerminalPublisher {
         transition(m,"RESERVED",Map.of());
         setProvider(m,"ticket_used",1);
         out.putAll(Map.ofEntries(Map.entry("ticket_id",id),Map.entry("ticket_generation",generation),Map.entry("provider_admission",providerAdmission),Map.entry("reservation_receipt",reservationId),Map.entry("retention_ticket",retention)));
-        if(fileOpen)out.putAll(openWords);else out.putAll(Map.of("handle_generation",source.handle().generation().longValueExact(),"serialized",1L,"seekable",1L,"cursor",close?0L:seek.cursor(),"max_dispatches",1L));
+        if(fileOpen)out.putAll(openWords);else if(counted)out.putAll(countedWords);else out.putAll(Map.of("handle_generation",source.handle().generation().longValueExact(),"serialized",1L,"seekable",1L,"cursor",close?0L:seek.cursor(),"max_dispatches",1L));
         return reservation;
     }
     private void verifySource(Invocation call){
@@ -142,6 +163,8 @@ final class R8LinuxServiceTerminalPublisher {
         if(source.predecessorRef()!=null)supervisor.verifyControllerNativeProof(source.predecessorRef());
         require(token(source.tokenPayload(),source.sequence()).equals(source.canonicalToken()),"Actual canonical input token differs");
         require(fileOpen==(source.open()!=null),"Actual file open source type differs");
+        require(counted==(source.counted()!=null),"Actual counted service source type differs");
+        if(counted){var buffer=source.counted();require(buffer.receiving()==receiving&&buffer.requested()==call.word("length")&&buffer.descriptor()==call.word("buffer")&&buffer.pinLease()==call.word("pin")&&buffer.pinObservation()==call.word("pin_observation")&&buffer.actor()==source.actor()&&buffer.scope()==source.scope()&&buffer.sourceSite()==call.sourceSite(),"Actual counted buffer capture differs from service occurrence");}
         if(fileOpen){var open=source.open();require(source.handle()==null&&open.mode().ordinal()==call.word("mode")&&call.word("path_encoding")==0&&call.word("path_length")==open.relative().length&&open.handleTypeIndex()>0,"Actual rooted file input differs from admitted source");}
     }
     private void initialiseTicket(long id,long generation,long providerAdmission,long reservationId,long retention){
@@ -152,6 +175,102 @@ final class R8LinuxServiceTerminalPublisher {
     }
     private void verifyOpenPath(R8LinuxLinkMeter.CallbackAccess m)throws IOException{
         var open=source.open();require(open.pathAddress()>0&&open.pathExtent()>=open.relative().length&&Arrays.equals(read(m,open.pathAddress(),open.relative().length),open.relative()),"Actual rooted pathname changed from independently captured bytes");
+    }
+    private Ref startCounted(Invocation call,R8LinuxLinkMeter.CallbackAccess m,Map<String,Long> out)throws IOException{
+        require(counted,"Actual counted start is unavailable for this service");sameOccurrence(call,"RESERVED");
+        var buffer=source.counted();require(buffer.requested()>0&&call.word("dispatch_ordinal")==0&&call.word("confirmed")==0,"Actual nonempty counted dispatch reservation differs");
+        backend.preflightCountedCounters(countedAdmission,m.countedOtherCounters(),deadline);
+        if(!receiving){
+            countedOutbound=read(m,buffer.address(),Math.toIntExact(buffer.requested()));
+            countedInputProof=authority.verifyCountedPrefix(source,m,countedOutbound,buffer.requested());supervisor.verifyControllerNativeProof(countedInputProof);
+        }else{countedInputProof=authority.verifyCountedPrefix(source,m,new byte[0],0);supervisor.verifyControllerNativeProof(countedInputProof);}
+        event=identity(m);transition(m,"START_INTENT",Map.of());Ref tokenStart=authority.begin(source,m);supervisor.verifyControllerNativeProof(tokenStart);
+        startIntent=supervisor.retainMetadata("linux-native-counted-start-intent",with("ACTUAL_LINUX_NATIVE_SERVICE_START_INTENT","actual_effect_event_id",s(event),"actual_ticket_reservation_ref",reservation.wire(),"actual_token_start_ref",tokenStart.wire(),"actual_counted_admission_ref",countedAdmission.evidence().wire(),"actual_counted_buffer_ref",buffer.evidence().wire(),"actual_counted_input_ref",countedInputProof==null?null:countedInputProof.wire()));
+        out.put("start_status",0L);return startIntent;
+    }
+    private Ref dispatchCounted(Invocation call,R8LinuxLinkMeter.CallbackAccess m,Map<String,Long> out)throws IOException{
+        require(counted&&countedResult==null,"Actual counted dispatch cannot be repeated");sameOccurrence(call,"START_INTENT");
+        var buffer=source.counted();require(call.word("chunk_offset")==0&&call.word("chunk_bytes")==buffer.requested()&&call.word("dispatch_ordinal")==1&&call.word("confirmed")==0,"Actual counted endpoint extent or occurrence differs");
+        var other=m.countedOtherCounters();backend.preflightCountedCounters(countedAdmission,other,deadline);
+        if(receiving){Ref current=authority.verifyCountedPrefix(source,m,new byte[0],0);supervisor.verifyControllerNativeProof(current);countedResult=backend.read(ticket,source.effect(),source.handle(),buffer.requested(),other,deadline);}
+        else{
+            require(countedOutbound!=null&&Arrays.equals(countedOutbound,read(m,buffer.address(),countedOutbound.length)),"Actual pinned output bytes changed before dispatch");
+            Ref current=authority.verifyCountedPrefix(source,m,countedOutbound,buffer.requested());supervisor.verifyControllerNativeProof(current);
+            countedResult=backend.write(ticket,source.effect(),source.handle(),countedOutbound,other,deadline);
+        }
+        terminalSource=countedResult.evidence();supervisor.verifyControllerNativeProof(terminalSource);
+        require(countedResult.start()==R8EffectRuntime.Start.STARTED&&countedResult.kind()!=R8EffectRuntime.Kind.UNKNOWN&&Boolean.TRUE.equals(countedResult.facts().get("actual_count_known")),"Actual counted endpoint result or accepted prefix is unresolved");
+        countedCount=R8Budget.unsigned(countedResult.facts().get("count"));require(countedCount<=buffer.requested(),"Actual counted endpoint accepted more than admitted extent");
+        var handle=Json.object(countedResult.facts().get("owned_handle"));require(source.handle().id().toString().equals(handle.get("id"))&&source.handle().generation().toString().equals(handle.get("generation")),"Actual counted endpoint handle differs from source generation");
+        countedErrno=countedResult.nativeError();
+        if(receiving){
+            byte[] actual=countedResult.returned();
+            if(countedResult.kind()==R8EffectRuntime.Kind.KNOWN_ERROR){require(countedCount==0&&actual==null,"Actual failed read lacks an empty confirmed prefix");countedPrefix=new byte[0];}
+            else{require(actual!=null&&actual.length==countedCount&&Archive.sha256(actual).equals(countedResult.facts().get("actual_returned_sha256")),"Actual returned read bytes differ from retained endpoint observation");countedPrefix=actual;}
+            if(countedPrefix.length>0){m.writeCountedPrefix(buffer,countedPrefix);require(Arrays.equals(countedPrefix,read(m,buffer.address(),countedPrefix.length)),"Actual received prefix publication readback differs");}
+        }else{
+            countedPrefix=Arrays.copyOf(countedOutbound,Math.toIntExact(countedCount));
+            if(countedResult.kind()!=R8EffectRuntime.Kind.KNOWN_ERROR)require(Archive.sha256(countedPrefix).equals(countedResult.facts().get("actual_input_prefix_sha256")),"Actual written prefix differs from independently retained output bytes");
+        }
+        countedDisposition=countedResult.kind()==R8EffectRuntime.Kind.KNOWN_ERROR?3:receiving&&Boolean.TRUE.equals(countedResult.facts().get("eof"))?1:0;
+        transitionObservation=identity(m);
+        receipt(m,"EVENT_IDENTITY_PUBLICATION",identity(m),event,startIntent,null,true);
+        Registered started=receipt(m,"START",identity(m),event,terminalSource,null,true);control.put("start_observation_id",started.bindingId().longValueExact());transition(m,"START_OBSERVED",Map.of());
+        out.putAll(Map.of("counted_disposition",countedDisposition,"counted_observed_count",1L,"counted_count",countedCount,"native_code",countedErrno,"observation",transitionObservation));
+        return terminalSource;
+    }
+    private void countedResultWords(Invocation call){
+        require(countedResult!=null&&call.word("dispatch_ordinal")==1&&call.word("confirmed")==countedCount&&call.word("disposition")==countedDisposition&&call.word("native_code")==countedErrno,"Actual counted terminal source words differ from retained endpoint result");
+    }
+    private Ref confirmCounted(Invocation call,R8LinuxLinkMeter.CallbackAccess m,Map<String,Long> out)throws IOException{
+        require(counted&&countedConfirmation==null,"Actual counted prefix confirmation cannot be repeated");sameOccurrence(call,"START_OBSERVED");countedResultWords(call);
+        require(call.word("chunk_offset")==0&&call.word("chunk_bytes")==source.counted().requested()&&call.word("observed_count")==1&&call.word("actual_count")==countedCount,"Actual counted prefix confirmation differs from endpoint extent");
+        if(!receiving)require(Arrays.equals(countedOutbound,read(m,source.counted().address(),countedOutbound.length)),"Actual pinned output bytes changed before confirmation");
+        countedConfirmation=authority.verifyCountedPrefix(source,m,countedPrefix,countedCount);supervisor.verifyControllerNativeProof(countedConfirmation);
+        out.put("counted_confirmation",0L);return countedConfirmation;
+    }
+    private Ref finishCounted(Invocation call,R8LinuxLinkMeter.CallbackAccess m,Map<String,Long> out)throws IOException{
+        require(counted&&countedConfirmation!=null&&!countedFinished,"Actual counted terminal preparation differs");sameOccurrence(call,"START_OBSERVED");countedResultWords(call);
+        require(countedResult.kind()==R8EffectRuntime.Kind.COMPLETED||countedResult.kind()==R8EffectRuntime.Kind.PARTIAL,"Actual counted known error has retained kernel evidence but no registered typed diagnostic carrier");
+        countedOutcome=countedResult.kind()==R8EffectRuntime.Kind.PARTIAL?2:0;require(countedErrno==0,"Actual counted result unexpectedly carries an error");
+        countedFinished=true;out.putAll(Map.of("counted_status",0L,"counted_outcome",countedOutcome,"counted_count",countedCount,"terminal_observation",transitionObservation,"counted_payload_kind",0L));
+        return supervisor.retainMetadata("linux-native-counted-terminal-classification",with("ACTUAL_LINUX_NATIVE_COUNTED_TERMINAL_CLASSIFICATION","actual_kernel_terminal_ref",terminalSource.wire(),"actual_confirmed_prefix_ref",countedConfirmation.wire(),"actual_count",s(countedCount),"actual_completion",s(countedOutcome),"actual_terminal_observation",s(transitionObservation)));
+    }
+    private Ref settleCounted(Invocation call,R8LinuxLinkMeter.CallbackAccess m,Map<String,Long> out)throws IOException{
+        require(counted&&countedFinished&&countedRelease==null,"Actual counted settlement cannot precede terminal classification or repeat");sameOccurrence(call,"START_OBSERVED");countedResultWords(call);
+        countedRelease=authority.verifyCountedRelease(source,m);supervisor.verifyControllerNativeProof(countedRelease);
+        successor=Objects.requireNonNull(authority.settle(source,event,countedResult,m));verifySuccessor();
+        Ref terminal=commitCountedTerminal(m);out.put("settlement_verified",0L);return terminal;
+    }
+    private Ref zeroCounted(Invocation call,R8LinuxLinkMeter.CallbackAccess m,Map<String,Long> out)throws IOException{
+        require(counted&&source.counted().requested()==0&&source.counted().pinLease()==0&&call.word("dispatch_ordinal")==0&&call.word("confirmed")==0&&!countedFinished,"Actual zero counted service dispatch state differs");sameOccurrence(call,"RESERVED");
+        countedRelease=authority.verifyCountedRelease(source,m);supervisor.verifyControllerNativeProof(countedRelease);
+        successor=authority.zeroCounted(source,m);supervisor.verifyControllerNativeProof(successor.evidence());
+        require(successor.token()==source.token()&&successor.tokenPayload()==source.tokenPayload()&&successor.canonicalToken().equals(source.canonicalToken())&&successor.originalState()==R8NativeSidecars.enumCode("ENUM_VALUE_STATE","LIVE"),"Actual zero counted continuation does not transfer the original live token");
+        countedZero=true;countedFinished=true;countedCount=0;countedOutcome=0;event=identity(m);transitionObservation=identity(m);
+        terminalSource=supervisor.retainMetadata("linux-native-counted-zero-observation",with("ACTUAL_LINUX_NATIVE_COUNTED_ZERO_OBSERVATION","actual_counted_admission_ref",countedAdmission.evidence().wire(),"actual_counted_buffer_ref",source.counted().evidence().wire(),"actual_counted_release_ref",countedRelease.wire(),"actual_effect_event_id",s(event),"actual_requested","0","actual_count","0","actual_dispatch_started",false,"start","NOT_STARTED","outcome","COMPLETED"));
+        receipt(m,"EVENT_IDENTITY_PUBLICATION",identity(m),event,terminalSource,null,true);
+        Ref terminal=commitCountedTerminal(m);out.putAll(Map.of("counted_status",0L,"counted_outcome",0L,"counted_count",0L,"terminal_observation",transitionObservation,"counted_payload_kind",0L));return terminal;
+    }
+    private void verifySuccessor(){
+        supervisor.verifyControllerNativeProof(successor.evidence());
+        require(successor.token()>0&&successor.token()!=source.token()&&successor.tokenPayload()>0&&successor.tokenPayload()!=source.tokenPayload()&&token(successor.tokenPayload(),Math.addExact(source.sequence(),1)).equals(successor.canonicalToken())&&Set.of(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","MOVED"),R8NativeSidecars.enumCode("ENUM_VALUE_STATE","INVALIDATED"),R8NativeSidecars.enumCode("ENUM_VALUE_STATE","CLOSED")).contains(successor.originalState()),"Actual continuation token is not a committed successor");
+    }
+    private Ref commitCountedTerminal(R8LinuxLinkMeter.CallbackAccess m)throws IOException{
+        require(countedFinished&&countedRelease!=null&&successor!=null,"Actual counted terminal lacks pin or token settlement");
+        carrierLayout=countedOutcome==2?partialCarrierLayout:normalCarrierLayout;
+        actualEffects=terminalSource;
+        resource=supervisor.retainMetadata("linux-native-counted-resource-settlement",with("ACTUAL_LINUX_NATIVE_SERVICE_RESOURCE_SETTLEMENT","actual_kernel_terminal_ref",terminalSource.wire(),"actual_confirmed_prefix_ref",countedConfirmation==null?null:countedConfirmation.wire(),"actual_pin_release_ref",countedRelease.wire(),"actual_token_settlement_ref",successor.evidence().wire(),"actual_observation_reservation_ref",ticket.reservation().wire(),"actual_count",s(countedCount),"actual_dispatch_count",countedZero?"0":"1"));
+        receipt(m,"ACTUAL_EFFECTS",identity(m),event,terminalSource,actualEffects,true);
+        receipt(m,"ACTUAL_RESOURCE",identity(m),event,resource,resource,true);
+        receipt(m,"RESULT_CUSTODY",identity(m),event,successor.evidence(),null,true);
+        initialiseCarrier(m);receipt(m,"TYPED_RESULT",identity(m),event,typedResult,typedResult,true);
+        receipt(m,"TERMINAL",identity(m),event,terminalSource,null,true);
+        receipt(m,"TERMINAL_SOURCE_OBSERVATION",identity(m),event,terminalSource,terminalSource,true,transitionObservation);
+        transition(m,"TERMINAL_PREPARED",Map.of("transition_observation_id",transitionObservation,"terminal_receipt_id",rid("TERMINAL")));
+        long commit=identity(m);writeFrame(m,evidenceLayout,Role.EVIDENCE_FRAME,Role.EVIDENCE_BITMAP,evidence(commit));
+        Ref coherent=supervisor.retainMetadata("linux-native-counted-terminal-commit",with("ACTUAL_LINUX_NATIVE_SERVICE_TERMINAL_COMMIT","actual_kernel_terminal_ref",terminalSource.wire(),"actual_typed_result_ref",typedResult.wire(),"actual_pin_release_ref",countedRelease.wire(),"actual_evidence_frame_sha256",Archive.sha256(readBacking(m,Role.EVIDENCE_FRAME)),"actual_evidence_bitmap_sha256",Archive.sha256(readBacking(m,Role.EVIDENCE_BITMAP)),"actual_control_frame_sha256",Archive.sha256(readBacking(m,Role.CONTROL_FRAME))));
+        receipt(m,"TERMINAL_COMMIT",commit,event,coherent,null,true);transition(m,"TERMINAL_COMMITTED",Map.of("terminal_commit_receipt_id",commit));return coherent;
     }
     private Ref startOpen(Invocation call,R8LinuxLinkMeter.CallbackAccess m,Map<String,Long> out)throws IOException{
         require(fileOpen,"Actual rooted file start is unavailable for this service");sameOccurrence(call,"RESERVED");verifyOpenPath(m);
@@ -192,8 +311,7 @@ final class R8LinuxServiceTerminalPublisher {
             position=Long.parseLong(Json.text(result.facts().get("actual_position")));originBase=Long.parseLong(Json.text(result.facts().get("actual_origin_base")));
             require(position>=0&&originBase>=0&&position==Math.addExact(originBase,call.word("offset")),"Actual completed seek position differs");
         }
-        successor=Objects.requireNonNull(authority.settle(source,event,result,m));supervisor.verifyControllerNativeProof(successor.evidence());
-        require(successor.token()>0&&successor.token()!=source.token()&&successor.tokenPayload()>0&&successor.tokenPayload()!=source.tokenPayload()&&token(successor.tokenPayload(),Math.addExact(source.sequence(),1)).equals(successor.canonicalToken())&&Set.of(R8NativeSidecars.enumCode("ENUM_VALUE_STATE","MOVED"),R8NativeSidecars.enumCode("ENUM_VALUE_STATE","INVALIDATED"),R8NativeSidecars.enumCode("ENUM_VALUE_STATE","CLOSED")).contains(successor.originalState()),"Actual continuation token is not a committed successor");
+        successor=Objects.requireNonNull(authority.settle(source,event,result,m));verifySuccessor();
         if(fileOpen){
             opened=Objects.requireNonNull(authority.publishOpenHandle(source,result,m));supervisor.verifyControllerNativeProof(opened.evidence());require(opened.descriptor()>0&&opened.handleScope()>0&&opened.lifetime()>0&&opened.registrationEvidence()>0,"Actual issued file capability unavailable");
             openWords.putAll(Map.ofEntries(Map.entry("file_identity",source.open().admission().target()==null?identity(m):openWords.get("target_identity")),Map.entry("file_generation",source.open().admission().target()==null?identity(m):openWords.get("target_generation")),Map.entry("created",Boolean.TRUE.equals(result.facts().get("created"))?1L:0L),Map.entry("truncated",Boolean.TRUE.equals(result.facts().get("truncated"))?1L:0L),Map.entry("handle_issued",1L),Map.entry("handle_descriptor",opened.descriptor()),Map.entry("opened_handle",key.ticket().longValueExact()),Map.entry("opened_generation",key.generation().longValueExact()),Map.entry("opened_scope",opened.handleScope()),Map.entry("opened_lifetime",opened.lifetime()),Map.entry("registration_evidence",opened.registrationEvidence())));
@@ -221,17 +339,18 @@ final class R8LinuxServiceTerminalPublisher {
     }
     private Map<String,Long> evidence(long commit){
         Map<String,Long> values=new LinkedHashMap<>(ticketWords);
-        values.putAll(Map.ofEntries(Map.entry("format_version",1L),Map.entry("terminal_observation_id",transitionObservation),Map.entry("effect_event_id",event),Map.entry("event_sequence",source.ordinal()),Map.entry("start_code",R8NativeSidecars.enumCode("ENUM_EVENT_OBSERVATION","STARTED")),Map.entry("outcome_tag",0L),Map.entry("observed_state",1L),Map.entry("progress",2L),Map.entry("original_token_id",source.token()),Map.entry("original_sequence",source.sequence()),Map.entry("original_predecessor",source.predecessor()),Map.entry("original_state",successor.originalState()),Map.entry("effect_domain",source.domain()),Map.entry("continuation_code",2L),Map.entry("continuation_token_id",successor.token()),Map.entry("error_word_count",(long)Json.array(Json.object(terminalLayout.get("error_projection")).get("piece_map")).size()),Map.entry("detail_kind",fileOpen?1L:close?4L:2L),Map.entry("detail_word_count",close?1L:0L),Map.entry("count_unit_code",site.countUnit()),Map.entry("authority_receipt_id",rid("AUTHORITY")),Map.entry("start_observation_receipt_id",rid("START")),Map.entry("actual_effects_receipt_id",rid("ACTUAL_EFFECTS")),Map.entry("actual_resource_receipt_id",rid("ACTUAL_RESOURCE")),Map.entry("typed_result_receipt_id",rid("TYPED_RESULT")),Map.entry("result_custody_receipt_id",rid("RESULT_CUSTODY")),Map.entry("result_carrier_kind",2L),Map.entry("result_carrier_identity",backing(Role.CARRIER_FRAME).region().allocation().allocation()),Map.entry("result_carrier_generation",backing(Role.CARRIER_FRAME).region().allocation().generation()),Map.entry("service_observation_retention_ticket_id",key.retentionTicket().longValueExact()),Map.entry("provider_terminal_commit_receipt_id",commit),Map.entry("error_projection_identity",site.errorProjection()),Map.entry("result_carrier_layout_identity",site.normalLayout()),Map.entry("result_type_registry_index",carrierType()),Map.entry("result_projection_identity",site.normalProjection()),Map.entry("carrier_observation_receipt_id",rid("TYPED_RESULT")),Map.entry("input_values_receipt_id",rid("INPUT_VALUES")),Map.entry("terminal_observation_source_receipt_id",rid("TERMINAL_SOURCE_OBSERVATION"))));
+        values.putAll(Map.ofEntries(Map.entry("format_version",1L),Map.entry("terminal_observation_id",transitionObservation),Map.entry("effect_event_id",event),Map.entry("event_sequence",source.ordinal()),Map.entry("start_code",R8NativeSidecars.enumCode("ENUM_EVENT_OBSERVATION",countedZero?"NOT_STARTED":"STARTED")),Map.entry("outcome_tag",counted?countedOutcome:0L),Map.entry("observed_state",countedZero?0L:1L),Map.entry("progress",countedOutcome==2?1L:2L),Map.entry("original_token_id",source.token()),Map.entry("original_sequence",source.sequence()),Map.entry("original_predecessor",source.predecessor()),Map.entry("original_state",successor.originalState()),Map.entry("effect_domain",source.domain()),Map.entry("continuation_code",countedZero?1L:2L),Map.entry("continuation_token_id",successor.token()),Map.entry("error_word_count",(long)Json.array(Json.object(terminalLayout.get("error_projection")).get("piece_map")).size()),Map.entry("detail_kind",R8Budget.unsigned(terminalLayout.get("detail_code"))),Map.entry("detail_word_count",R8Budget.unsigned(terminalLayout.get("detail_words"))),Map.entry("count_unit_code",site.countUnit()),Map.entry("authority_receipt_id",rid("AUTHORITY")),Map.entry("start_observation_receipt_id",countedZero?0L:rid("START")),Map.entry("actual_effects_receipt_id",rid("ACTUAL_EFFECTS")),Map.entry("actual_resource_receipt_id",rid("ACTUAL_RESOURCE")),Map.entry("typed_result_receipt_id",rid("TYPED_RESULT")),Map.entry("result_custody_receipt_id",rid("RESULT_CUSTODY")),Map.entry("result_carrier_kind",2L),Map.entry("result_carrier_identity",carrierBacking(Role.CARRIER_FRAME).region().allocation().allocation()),Map.entry("result_carrier_generation",carrierBacking(Role.CARRIER_FRAME).region().allocation().generation()),Map.entry("service_observation_retention_ticket_id",key.retentionTicket().longValueExact()),Map.entry("provider_terminal_commit_receipt_id",commit),Map.entry("error_projection_identity",site.errorProjection()),Map.entry("result_carrier_layout_identity",countedOutcome==2?site.partialLayout():site.normalLayout()),Map.entry("result_type_registry_index",carrierType()),Map.entry("result_projection_identity",countedOutcome==2?site.partialProjection():site.normalProjection()),Map.entry("carrier_observation_receipt_id",rid("TYPED_RESULT")),Map.entry("input_values_receipt_id",rid("INPUT_VALUES")),Map.entry("terminal_observation_source_receipt_id",rid("TERMINAL_SOURCE_OBSERVATION"))));
         if(close)values.putAll(Map.of("count_present",1L,"actual_count",0L,"close_flush_present",1L));
+        if(counted){long errorWords=Json.array(Json.object(terminalLayout.get("error_projection")).get("piece_map")).size();int innerBase=Json.array(terminalLayout.get("evidence_word_ids")).indexOf("inner-error-word-0");require(innerBase>=0&&errorWords>0,"Actual counted typed diagnostic geometry unavailable");values.putAll(Map.of("count_present",1L,"actual_count",countedCount,"inner_error_present",0L,"inner_error_word_count",errorWords,"inner_error_base",(long)innerBase));if(receiving)values.putAll(Map.of("read_eof",!countedZero&&Boolean.TRUE.equals(countedResult.facts().get("eof"))?1L:0L,"read_temporary",!countedZero&&Boolean.TRUE.equals(countedResult.facts().get("temporary"))?1L:0L));}
         return values;
     }
     private long carrierType(){return R8Budget.unsigned(Json.object(Json.array(read(carrierLayout).get("slots")).get(0)).get("type_registry_index"));}
     private void initialiseCarrier(R8LinuxLinkMeter.CallbackAccess m)throws IOException{
         Map<String,Object> shape=read(carrierLayout);List<Object> slots=Json.array(shape.get("slots"));require(slots.size()==1,"Actual typed carrier slot population differs");
         var slot=Json.object(slots.get(0));
-        if(fileOpen||close){
-            Backing frame=backing(Role.CARRIER_FRAME),bitmap=backing(Role.CARRIER_BITMAP);
-            byte[] old=readBacking(m,Role.CARRIER_FRAME),oldBitmap=readBacking(m,Role.CARRIER_BITMAP),bytes=new byte[old.length],bits=new byte[oldBitmap.length];
+        if(fileOpen||close||counted){
+            Backing frame=carrierBacking(Role.CARRIER_FRAME),bitmap=carrierBacking(Role.CARRIER_BITMAP);
+            byte[] old=readBacking(m,carrierRole(Role.CARRIER_FRAME)),oldBitmap=readBacking(m,carrierRole(Role.CARRIER_BITMAP)),bytes=new byte[old.length],bits=new byte[oldBitmap.length];
             require(old.length==R8Budget.unsigned(shape.get("total_bytes"))&&oldBitmap.length==R8Budget.unsigned(shape.get("init_bitmap_bytes"))&&R8Budget.unsigned(shape.get("payload_start"))==64,"Actual opened-file typed carrier extent differs");
             ByteBuffer b=buffer(bytes);b.putLong(0,64L<<32|1);System.arraycopy(HexFormat.of().parseHex(carrierLayout.sha256()),0,bytes,8,32);b.putLong(40,old.length-64L).putLong(48,address(bitmap)).putLong(56,target.local().binding().runtime().runtimeInstance());
             int active=0;
@@ -242,18 +361,27 @@ final class R8LinuxServiceTerminalPublisher {
                 require(width>0&&width<=64&&offset>=64&&offset<=bytes.length-count,"Actual service carrier piece extent differs");
                 for(int i=0;i<count;i++){bytes[offset+i]=(byte)(value>>>(8*i));int bit=offset-64+i;bits[bit/8]|=(byte)(1<<(bit&7));}
             }
-            require(active==(fileOpen?2:5),"Actual service carrier active pieces unavailable");write(m,address(frame),old,bytes);write(m,address(bitmap),oldBitmap,bits);
+            require(active==(fileOpen?2:counted?(receiving?5:3):5),"Actual service carrier active pieces unavailable");write(m,address(frame),old,bytes);write(m,address(bitmap),oldBitmap,bits);
         }else{
             require("u64".equals(slot.get("type_id"))&&Json.array(slot.get("pieces")).size()==1,"Actual seek typed carrier is not an exact u64");
             writeFrame(m,carrierLayout,Role.CARRIER_FRAME,Role.CARRIER_BITMAP,Map.of(Json.text(slot.get("logical_id")),position));
         }
-        Ref frame=supervisor.retainNativeWitnessBytes("linux-native-service-normal-carrier","application/octet-stream",readBacking(m,Role.CARRIER_FRAME));
-        Ref bitmap=supervisor.retainNativeWitnessBytes("linux-native-service-normal-carrier-bitmap","application/octet-stream",readBacking(m,Role.CARRIER_BITMAP));
-        Map<String,Object> actual=with(fileOpen?"ACTUAL_LINUX_NATIVE_OPENED_FILE_TYPED_RESULT":close?"ACTUAL_LINUX_NATIVE_CLOSED_FILE_TYPED_RESULT":"ACTUAL_LINUX_NATIVE_SEEK_TYPED_RESULT","type_id",slot.get("type_id"),"actual_layout_ref",carrierLayout.wire(),"actual_frame_ref",frame.wire(),"actual_bitmap_ref",bitmap.wire(),"actual_kernel_terminal_ref",terminalSource.wire());
-        if(fileOpen)actual.putAll(Json.obj("actual_open_mode",source.open().mode().name(),"actual_handle_descriptor",s(opened.descriptor()),"actual_issued_handle_ref",opened.evidence().wire()));else if(close)actual.putAll(Json.obj("actual_close_completed",true,"actual_delivered_count","0","actual_closed_handle_ref",closedHandle.wire()));else actual.put("actual_position",s(position));
+        Ref frame=supervisor.retainNativeWitnessBytes("linux-native-service-normal-carrier","application/octet-stream",readBacking(m,carrierRole(Role.CARRIER_FRAME)));
+        Ref bitmap=supervisor.retainNativeWitnessBytes("linux-native-service-normal-carrier-bitmap","application/octet-stream",readBacking(m,carrierRole(Role.CARRIER_BITMAP)));
+        Map<String,Object> actual=with(fileOpen?"ACTUAL_LINUX_NATIVE_OPENED_FILE_TYPED_RESULT":close?"ACTUAL_LINUX_NATIVE_CLOSED_FILE_TYPED_RESULT":counted?"ACTUAL_LINUX_NATIVE_COUNTED_TYPED_RESULT":"ACTUAL_LINUX_NATIVE_SEEK_TYPED_RESULT","type_id",slot.get("type_id"),"actual_layout_ref",carrierLayout.wire(),"actual_frame_ref",frame.wire(),"actual_bitmap_ref",bitmap.wire(),"actual_kernel_terminal_ref",terminalSource.wire());
+        if(fileOpen)actual.putAll(Json.obj("actual_open_mode",source.open().mode().name(),"actual_handle_descriptor",s(opened.descriptor()),"actual_issued_handle_ref",opened.evidence().wire()));else if(close)actual.putAll(Json.obj("actual_close_completed",true,"actual_delivered_count","0","actual_closed_handle_ref",closedHandle.wire()));else if(counted)actual.putAll(Json.obj("actual_count",s(countedCount),"actual_outcome",s(countedOutcome),"actual_prefix_ref",countedConfirmation==null?null:countedConfirmation.wire(),"actual_pin_release_ref",countedRelease.wire()));else actual.put("actual_position",s(position));
         typedResult=supervisor.retainMetadata("linux-native-service-typed-result",actual);
     }
     private Long normalPiece(List<Map<String,Object>> path){
+        if(counted){
+            require(!path.isEmpty(),"Actual counted result payload requires a member path");String field=Json.text(path.get(0).get("id"));
+            if(path.size()==1&&field.equals("actual"))return countedCount;
+            if(path.size()==1&&field.equals("eof")&&receiving)return !countedZero&&Boolean.TRUE.equals(countedResult.facts().get("eof"))?1L:0L;
+            if(path.size()==1&&field.equals("temporary")&&receiving)return !countedZero&&Boolean.TRUE.equals(countedResult.facts().get("temporary"))?1L:0L;
+            if(path.size()==2&&field.equals("progress")&&"VARIANT_TAG".equals(path.get(1).get("kind")))return countedOutcome==2?1L:2L;
+            if(field.equals("error")&&path.size()>=2)return "VARIANT_TAG".equals(path.get(1).get("kind"))&&path.size()==2?0L:null;
+            throw blocked("Actual counted normal carrier contains unexpected piece");
+        }
         if(fileOpen){require(path.size()==1,"Actual OpenedFile variant piece path differs");if("VARIANT_TAG".equals(path.get(0).get("kind")))return (long)source.open().mode().ordinal();if("VARIANT_PAYLOAD".equals(path.get(0).get("kind"))&&source.open().mode().name().equals(path.get(0).get("id")))return opened.descriptor();return null;}
         if(close){
             List<Object> ids=path.stream().map(p->p.get("id")).toList();String last=Json.text(path.get(path.size()-1).get("kind"));
@@ -264,7 +392,7 @@ final class R8LinuxServiceTerminalPublisher {
         require(path.isEmpty(),"Actual seek payload piece geometry differs");return position;
     }
     private Ref claim(Invocation call,R8LinuxLinkMeter.CallbackAccess m,Map<String,Long> out)throws IOException{
-        sameOccurrence(call,"TERMINAL_COMMITTED");require(call.word("event")==event&&call.word("tag")==0,"Actual typed claim event or result arm differs");
+        sameOccurrence(call,"TERMINAL_COMMITTED");require(call.word("event")==event&&call.word("tag")==countedOutcome,"Actual typed claim event or result arm differs");
         capture=call.captureProjection(supervisor,installed,m::read,reservation);
         verifyClaimBytes(capture);
         Registered claim=receipt(m,"CONSUMER_CLAIM",identity(m),event,capture,null,true);consumerClaim=claim.bindingId().longValueExact();
@@ -294,7 +422,7 @@ final class R8LinuxServiceTerminalPublisher {
         transition(m,"DURABLY_RETAINED",Map.of("durable_ack_id",durable.ackId()));out.put("publication",publication.bindingId().longValueExact());return durable.acknowledgement();
     }
     private Ref canonicalObservation(){
-        Ref binding=serviceBinding();Map<String,Object> body=Json.obj("kind","ServiceObservation","run",target.local().binding().plan().identity(),"actor_id",s(source.actor()),"actor_generation",s(source.actorGeneration()),"site",source.siteIdentity(),"effect_id",source.effect().effectId(),"service_binding",Json.obj("id",binding.artifactId(),"version","1","sha256",binding.sha256()),"input_token",source.canonicalToken(),"input_values",content(source.inputValues()),"authority_evidence",content(source.authority()),"reservation_evidence",content(ticket.reservation()),"start","STARTED","outcome","COMPLETED","actual_result",content(typedResult),"native_diagnostic",Json.obj("kind","NONE","reason","Actual service succeeded"),"actual_effects",content(actualEffects),"actual_resource",content(resource),"continuation","SUCCESSOR","token_out",Json.obj("kind","KNOWN","value",successor.canonicalToken()),"predecessor_event",source.predecessorRef()==null?Json.obj("kind","NONE","reason","Authorized chain entry"):Json.obj("kind","KNOWN","value",source.predecessorRef().artifactId()),"observation_evidence",content(terminalSource));
+        Ref binding=serviceBinding();Map<String,Object> body=Json.obj("kind","ServiceObservation","run",target.local().binding().plan().identity(),"actor_id",s(source.actor()),"actor_generation",s(source.actorGeneration()),"site",source.siteIdentity(),"effect_id",source.effect().effectId(),"service_binding",Json.obj("id",binding.artifactId(),"version","1","sha256",binding.sha256()),"input_token",source.canonicalToken(),"input_values",content(source.inputValues()),"authority_evidence",content(source.authority()),"reservation_evidence",content(ticket.reservation()),"start",countedZero?"NOT_STARTED":"STARTED","outcome",countedOutcome==2?"PARTIAL":"COMPLETED","actual_result",content(typedResult),"native_diagnostic",Json.obj("kind","NONE","reason",countedZero?"Zero-length service performed no endpoint dispatch":"Actual service result has no native diagnostic"),"actual_effects",content(actualEffects),"actual_resource",content(resource),"continuation",countedZero?"ORIGINAL":"SUCCESSOR","token_out",Json.obj("kind","KNOWN","value",successor.canonicalToken()),"predecessor_event",source.predecessorRef()==null?Json.obj("kind","NONE","reason","Authorized chain entry"):Json.obj("kind","KNOWN","value",source.predecessorRef().artifactId()),"observation_evidence",content(terminalSource));
         R8Schema.ofAsset("DP10_FinalServiceArtifacts.schema.json").validate("ServiceObservation",body);
         return supervisor.retainNativeWitnessBytes("linux-native-service-canonical-observation","application/octet-stream",Json.canonicalBytes(body,target.local().binding().grant().profile().cap("per_file_bytes")));
     }
@@ -319,7 +447,7 @@ final class R8LinuxServiceTerminalPublisher {
         control.put("retention_ack_id",ticketWords.getOrDefault("durable_ack_id",0L));control.put("projection_capture_receipt_id",ticketWords.getOrDefault("typed_projection_capture_receipt_id",0L));control.put("retirement_receipt_id",ticketWords.getOrDefault("ticket_retirement_receipt_id",0L));
         byte[] header=encode(TICKET,ticketWords),record=new byte[Math.toIntExact(layout(TICKET).stride())];System.arraycopy(header,0,record,0,header.length);
         for(int i=0;i<10;i++){Map<String,Long> role=new LinkedHashMap<>();role.put("role_code",(long)i+1);
-            if(i<OWNED.size()){Backing backing=backing(OWNED.get(i));var region=backing.region();var a=region.allocation();role.putAll(Map.ofEntries(Map.entry("present",1L),Map.entry("allocation_id",a.allocation()),Map.entry("allocation_generation",a.generation()),Map.entry("subrange_offset",region.address().subtract(backing.registeredBase()).longValueExact()),Map.entry("extent_bytes",region.bytes()),Map.entry("charge_id",region.charge()),Map.entry("owner_actor",backing.owner()),Map.entry("owner_scope",backing.scope()),Map.entry("scope_identity",backing.scopeIdentity()),Map.entry("lifetime_id",backing.lifetime()),Map.entry("space_code",1L),Map.entry("required_rights",3L),Map.entry("alignment_bytes",i%2==0?8L:1L),Map.entry("backing_receipt_id",backing.receipt()),Map.entry("retirement_kind",1L)));
+            if(i<OWNED.size()){Backing backing=carrierBacking(OWNED.get(i));var region=backing.region();var a=region.allocation();role.putAll(Map.ofEntries(Map.entry("present",1L),Map.entry("allocation_id",a.allocation()),Map.entry("allocation_generation",a.generation()),Map.entry("subrange_offset",region.address().subtract(backing.registeredBase()).longValueExact()),Map.entry("extent_bytes",region.bytes()),Map.entry("charge_id",region.charge()),Map.entry("owner_actor",backing.owner()),Map.entry("owner_scope",backing.scope()),Map.entry("scope_identity",backing.scopeIdentity()),Map.entry("lifetime_id",backing.lifetime()),Map.entry("space_code",1L),Map.entry("required_rights",3L),Map.entry("alignment_bytes",i%2==0?8L:1L),Map.entry("backing_receipt_id",backing.receipt()),Map.entry("retirement_kind",1L)));
             }else role.put("release_state",4L);
             byte[] bytes=encode(ROLE,role);System.arraycopy(bytes,0,record,header.length+i*bytes.length,bytes.length);
         }
@@ -343,15 +471,27 @@ final class R8LinuxServiceTerminalPublisher {
         byte[] expectedBitmap=new byte[bitmap.length];require(R8Budget.unsigned(shape.get("payload_start"))==64,"Actual seek result payload geometry differs");
         Set<String> observed=new HashSet<>();int count=0;
         for(Object item:Json.array(shape.get("slots"))){var slot=Json.object(item);for(Object raw:Json.array(slot.get("pieces"))){var piece=Json.object(raw);var path=Json.array(piece.get("path")).stream().map(Json::object).toList();Long expected=null;
-            if(path.size()==2&&"outcome".equals(path.get(0).get("id"))&&"VARIANT_TAG".equals(path.get(1).get("kind")))expected=0L;
-            else if(path.size()>=2&&"outcome".equals(path.get(0).get("id"))&&"COMPLETED".equals(path.get(1).get("id")))expected=normalPiece(path.subList(2,path.size()));
+            if(path.size()==2&&"outcome".equals(path.get(0).get("id"))&&"VARIANT_TAG".equals(path.get(1).get("kind")))expected=countedOutcome;
+            else if(countedOutcome==2&&path.size()>=3&&"outcome".equals(path.get(0).get("id"))&&"PARTIAL".equals(path.get(1).get("id"))){String field=Json.text(path.get(2).get("id"));
+                if(field.equals("observed"))expected=normalPiece(path.subList(3,path.size()));
+                else if(field.equals("error")&&path.size()==4&&"VARIANT_TAG".equals(path.get(3).get("kind")))expected=0L;
+                else if(field.equals("observation"))expected=observationPiece(path.subList(3,path.size()));
+            }
+            else if(countedOutcome==0&&path.size()>=2&&"outcome".equals(path.get(0).get("id"))&&"COMPLETED".equals(path.get(1).get("id")))expected=normalPiece(path.subList(2,path.size()));
             else if(path.size()==2&&"continuation".equals(path.get(0).get("id"))&&"VARIANT_TAG".equals(path.get(1).get("kind")))expected=0L;
             else if(path.size()==2&&"continuation".equals(path.get(0).get("id"))&&"AVAILABLE".equals(path.get(1).get("id")))expected=successor.token();
             if(expected!=null){
                 require(observed.add(Archive.sha256(Json.canonicalBytes(path,8192)))&&pieceWord(frame,bitmap,piece)==expected,"Actual canonical service capture value differs");count++;
                 int offset=Math.toIntExact(R8Budget.unsigned(piece.get("offset_bytes")))-64,size=(Math.toIntExact(R8Budget.unsigned(piece.get("bit_width")))+7)/8;for(int i=offset;i<offset+size;i++)expectedBitmap[i/8]|=(byte)(1<<(i&7));
             }
-        }}require(count==(fileOpen?5:close?8:4)&&Arrays.equals(expectedBitmap,bitmap),"Actual canonical service capture initialized piece population differs");
+        }}require(count==(counted?(receiving?5:3)+(countedOutcome==2?9:3):fileOpen?5:close?8:4)&&Arrays.equals(expectedBitmap,bitmap),"Actual canonical service capture initialized piece population differs");
+    }
+    private Long observationPiece(List<Map<String,Object>> path){
+        require(!path.isEmpty(),"Actual partial observation member path unavailable");String field=Json.text(path.get(0).get("id"));
+        if(path.size()==1&&field.equals("event_sequence"))return source.ordinal();
+        if(path.size()==2&&Set.of("observed_state","progress","actual_count").contains(field)&&"VARIANT_TAG".equals(path.get(1).get("kind")))return 1L;
+        if(path.size()==2&&field.equals("actual_count")&&"SOME".equals(path.get(1).get("id")))return countedCount;
+        throw blocked("Actual partial observation contains unexpected piece");
     }
     private static long pieceWord(byte[] frame,byte[] bitmap,Map<String,Object> piece){int at=Math.toIntExact(R8Budget.unsigned(piece.get("offset_bytes"))),width=Math.toIntExact(R8Budget.unsigned(piece.get("bit_width"))),size=(width+7)/8;require(width>0&&width<=64&&at>=64&&at<=frame.length-size,"Actual typed capture piece outside frame");long value=0;for(int i=0;i<size;i++){int bit=at-64+i;require((bitmap[bit/8]&(1<<(bit&7)))!=0,"Actual typed capture active piece uninitialized");value|=(long)(frame[at+i]&255)<<(8*i);}return value;}
     private void verifyPublicationBytes(Invocation call,R8LinuxLinkMeter.CallbackAccess m,Ref actual)throws IOException{
@@ -375,6 +515,8 @@ final class R8LinuxServiceTerminalPublisher {
     private static byte[] read(R8LinuxLinkMeter.CallbackAccess m,long address,int bytes)throws IOException{byte[] result=m.read(address,bytes);require(result!=null&&result.length==bytes,"Actual protected stopped read extent differs");return result;}
     private byte[] readBacking(R8LinuxLinkMeter.CallbackAccess m,Role role)throws IOException{var backing=backing(role);return read(m,address(backing),Math.toIntExact(backing.region().bytes()));}
     private static long address(Backing backing){return backing.region().address().longValueExact();}
+    private Role carrierRole(Role role){return countedOutcome==2?switch(role){case CARRIER_FRAME->Role.PARTIAL_CARRIER_FRAME;case CARRIER_BITMAP->Role.PARTIAL_CARRIER_BITMAP;default->role;}:role;}
+    private Backing carrierBacking(Role role){return backing(carrierRole(role));}
     private Backing backing(Role role){Backing result=site.regions().get(role);require(result!=null,"Actual service role backing unavailable: "+role);return result;}
     private static void regionWords(Map<String,Long> out,String prefix,Backing b){var r=b.region();out.put(prefix+"_allocation_id",r.allocation().allocation());out.put(prefix+"_allocation_generation",r.allocation().generation());out.put(prefix+"_extent",r.bytes());out.put(prefix+"_charge_id",r.charge());out.put(prefix+"_backing_receipt",b.receipt());}
     private static R8NativeServiceTerminalGeometry.Layout layout(String name){return R8NativeServiceTerminalGeometry.layout(name);}

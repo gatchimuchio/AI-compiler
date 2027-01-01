@@ -24,14 +24,25 @@ final class R8LinuxServiceCallback {
         @Override public byte[] relative(){return relative.clone();}
     }
     record OpenHandle(long descriptor,long handleScope,long lifetime,long registrationEvidence,Ref evidence){}
+    record CountedBuffer(long descriptor,long typeIndex,long allocation,long generation,long offset,long address,long extent,long requested,
+                         long pinLease,long pinObservation,long backingCharge,long scope,long actor,long sourceSite,boolean receiving,Ref evidence){
+        CountedBuffer{Objects.requireNonNull(evidence);require(requested>=0&&extent>=requested&&actor>0&&scope>0&&typeIndex>0&&sourceSite>0,"Actual counted buffer admission differs");
+            require(requested==0?pinLease==0&&pinObservation==0&&address==0:descriptor>0&&allocation>0&&generation>0&&address>0&&pinLease>0&&pinObservation>0&&backingCharge>0,"Actual bounded pin or zero-count buffer differs");}
+    }
+
     record Source(Ref evidence,Ref typedIr,String siteIdentity,R8EffectBroker.EffectKey effect,R8LinuxServiceEffects.HandleKey handle,
                   long handleDescriptor,long actor,long actorGeneration,long scope,long worker,long workerGeneration,long semanticSequence,long ordinal,long outcomeReservation,long outcomeSequence,
-                  long token,long tokenPayload,long domain,long sequence,long predecessor,Map<String,Object> canonicalToken,Ref inputValues,Ref authority,Ref predecessorRef,FileOpen open){
+                  long token,long tokenPayload,long domain,long sequence,long predecessor,Map<String,Object> canonicalToken,Ref inputValues,Ref authority,Ref predecessorRef,FileOpen open,CountedBuffer counted){
         Source{for(Object v:List.of(evidence,typedIr,siteIdentity,effect,inputValues,authority))Objects.requireNonNull(v);if(open==null)Objects.requireNonNull(handle);canonicalToken=Map.copyOf(canonicalToken);}
         Source(Ref evidence,Ref typedIr,String siteIdentity,R8EffectBroker.EffectKey effect,R8LinuxServiceEffects.HandleKey handle,
             long handleDescriptor,long actor,long actorGeneration,long scope,long worker,long workerGeneration,long semanticSequence,long ordinal,long outcomeReservation,long outcomeSequence,
             long token,long tokenPayload,long domain,long sequence,long predecessor,Map<String,Object> canonicalToken,Ref inputValues,Ref authority,Ref predecessorRef){
-            this(evidence,typedIr,siteIdentity,effect,handle,handleDescriptor,actor,actorGeneration,scope,worker,workerGeneration,semanticSequence,ordinal,outcomeReservation,outcomeSequence,token,tokenPayload,domain,sequence,predecessor,canonicalToken,inputValues,authority,predecessorRef,null);
+            this(evidence,typedIr,siteIdentity,effect,handle,handleDescriptor,actor,actorGeneration,scope,worker,workerGeneration,semanticSequence,ordinal,outcomeReservation,outcomeSequence,token,tokenPayload,domain,sequence,predecessor,canonicalToken,inputValues,authority,predecessorRef,null,null);
+        }
+        Source(Ref evidence,Ref typedIr,String siteIdentity,R8EffectBroker.EffectKey effect,R8LinuxServiceEffects.HandleKey handle,
+            long handleDescriptor,long actor,long actorGeneration,long scope,long worker,long workerGeneration,long semanticSequence,long ordinal,long outcomeReservation,long outcomeSequence,
+            long token,long tokenPayload,long domain,long sequence,long predecessor,Map<String,Object> canonicalToken,Ref inputValues,Ref authority,Ref predecessorRef,FileOpen open){
+            this(evidence,typedIr,siteIdentity,effect,handle,handleDescriptor,actor,actorGeneration,scope,worker,workerGeneration,semanticSequence,ordinal,outcomeReservation,outcomeSequence,token,tokenPayload,domain,sequence,predecessor,canonicalToken,inputValues,authority,predecessorRef,open,null);
         }
     }
     record Successor(long token,long tokenPayload,long originalState,Ref evidence,Map<String,Object> canonicalToken){
@@ -46,6 +57,10 @@ final class R8LinuxServiceCallback {
         default OpenHandle publishOpenHandle(Source actual,R8LinuxServiceEffects.Result terminal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual file capability issuance unavailable");}
         default Ref retireClosedHandle(Source actual,R8LinuxServiceEffects.Result terminal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual file capability retirement unavailable");}
         Successor settle(Source actual,long event,R8LinuxServiceEffects.Result terminal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
+        default Ref verifyCountedPrefix(Source actual,R8LinuxLinkMeter.CallbackAccess memory,byte[] expected,long count)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual counted prefix verification unavailable");}
+        default Ref verifyCountedRelease(Source actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual counted pin settlement unavailable");}
+        default Successor zeroCounted(Source actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual zero-count token transfer unavailable");}
+
         Ref verifyPublication(Source actual,Invocation publication,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
     }
     static final class Controller implements R8LinuxLinkMeter.CallbackHandler {

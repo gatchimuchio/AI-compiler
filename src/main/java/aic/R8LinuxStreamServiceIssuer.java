@@ -24,10 +24,12 @@ import static aic.R8NativeGuardLowering.*;
 final class R8LinuxStreamServiceIssuer implements R8NativeServiceConstruction.Authority,R8NativeServiceAdapterCall.Authority,R8NativeServiceTerminalTransport.Physical {
     static final List<String> INPUT=List.of("handle","offset","origin","effect","phase","ticket","event","tag","frame","bitmap");
     static final List<String> OPEN_INPUT=List.of("root","path_encoding","path_descriptor","path_length","mode","effect","phase","ticket","event","tag","frame","bitmap");
-    static final long RESERVE=1,DISPATCH=2,CLAIM=3,PUBLISH=4,START=5;
+    static final long RESERVE=1,DISPATCH=2,CLAIM=3,PUBLISH=4,START=5,CONFIRM=6,FINISH=7,SETTLE=8,ZERO=9,REJECT=10,UNKNOWN=11;
     static final List<String> CLOSE_INPUT=List.of("handle","effect","phase","ticket","event","tag","frame","bitmap");
-    static List<String> inputWords(String service){return switch(service){case "io.file.open"->OPEN_INPUT;case "io.handle.close"->CLOSE_INPUT;default->INPUT;};}
-    static final List<String> OUTPUT=List.of("ticket_id","ticket_generation","provider_admission","reservation_receipt","retention_ticket","handle_generation","serialized","seekable","cursor","pending_address","pending_extent","pending_count","pending_charge","max_chunk","max_dispatches","disposition","position_known","position","origin_base_known","origin_base","native_code","observation","start_status","cursor_committed","terminal_completion","terminal_observation","error_code","flush_state","delivered_known","delivered","close_state","settlement_verified","consumer_claim","projection_capture","publication_intent","publication","root_identity","namespace_guard","root_policy","rights_evidence","root_handle","root_generation","root_scope","root_lifetime","file_type_index","token_domain","token_sequence","token_predecessor","path_limit","component_limit","path_address","path_length","path_extent","parent_identity","path_evidence","exists","regular_file","target_identity","target_generation","target_guard","start_evidence","resolve_observation","file_identity","file_generation","created","truncated","handle_issued","handle_descriptor","opened_handle","opened_generation","opened_scope","opened_lifetime","registration_evidence");
+    static final List<String> COUNTED_INPUT=List.of("handle","buffer","length","effect","pin","pin_observation","phase","ticket","event","tag","frame","bitmap","chunk_offset","chunk_bytes","dispatch_ordinal","confirmed","disposition","native_code","observed_count","actual_count");
+    static List<String> inputWords(String service){return switch(service){case "io.file.open"->OPEN_INPUT;case "io.handle.close"->CLOSE_INPUT;case "io.stream.read","io.stream.write"->COUNTED_INPUT;default->INPUT;};}
+    static final List<String> OUTPUT=List.of("ticket_id","ticket_generation","provider_admission","reservation_receipt","retention_ticket","handle_generation","serialized","seekable","cursor","pending_address","pending_extent","pending_count","pending_charge","max_chunk","max_dispatches","disposition","position_known","position","origin_base_known","origin_base","native_code","observation","start_status","cursor_committed","terminal_completion","terminal_observation","error_code","flush_state","delivered_known","delivered","close_state","settlement_verified","consumer_claim","projection_capture","publication_intent","publication","root_identity","namespace_guard","root_policy","rights_evidence","root_handle","root_generation","root_scope","root_lifetime","file_type_index","token_domain","token_sequence","token_predecessor","path_limit","component_limit","path_address","path_length","path_extent","parent_identity","path_evidence","exists","regular_file","target_identity","target_generation","target_guard","start_evidence","resolve_observation","file_identity","file_generation","created","truncated","handle_issued","handle_descriptor","opened_handle","opened_generation","opened_scope","opened_lifetime","registration_evidence",
+            "counted_address","counted_extent","counted_requested","counted_pin_observation","counted_allocation","counted_generation","counted_offset","counted_pin","counted_charge","counted_scratch_address","counted_scratch_capacity","counted_scratch_extent","counted_scratch_charge","counted_status","counted_outcome","counted_disposition","counted_observed_count","counted_count","counted_confirmation","counted_payload_kind");
     private final Context c;
     private final R8NativeCompilerMaterial.Installation installation;
     private final long sourceSite;
@@ -37,18 +39,19 @@ final class R8LinuxStreamServiceIssuer implements R8NativeServiceConstruction.Au
     private final R8NativeSelector.FunctionBody body;
     private final List<EndpointRegistration> endpoints;
     private final RuntimeBinding<?,?> runtime;
-    private final boolean fileOpen,close;
+    private final boolean fileOpen,close,counted,reading;
     private final Map<R8WordBuilder,Emission> emissions=new IdentityHashMap<>();
     private R8NativeServiceAdapterCall.Registered registered;
     private Provider pinned;
     private Prepared prepared;
     private ContentRef observer;
 
-    private record Emission(NativeContext caller,Root root,R8NativeSelector.Admission original,Snapshot source,List<Reg> input,Map<String,Reg> admission,Ticket ticket){}
-    static boolean supports(Context source){return Set.of("io.stream.seek","io.file.open","io.handle.close").contains(source.binding().serviceId())&&source.grant().host()==R8Product.Host.LINUX&&Set.of(R8Product.Target.T_LX,R8Product.Target.T_LA).contains(source.grant().target());}
+    private record Emission(NativeContext caller,Root root,R8NativeSelector.Admission original,Snapshot source,List<Reg> input,Map<String,Reg> admission,Ticket ticket,R8NativeCountedPin.Held pin){}
+    static boolean supports(Context source){return Set.of("io.stream.seek","io.file.open","io.handle.close","io.stream.read","io.stream.write").contains(source.binding().serviceId())&&source.grant().host()==R8Product.Host.LINUX&&Set.of(R8Product.Target.T_LX,R8Product.Target.T_LA).contains(source.grant().target());}
     R8LinuxStreamServiceIssuer(Context c,R8NativeCompilerMaterial.Installation installation,long sourceSite,Supplier<String> ids){
-        this.c=c;this.installation=installation;this.sourceSite=sourceSite;this.ids=ids;fileOpen=c.binding().serviceId().equals("io.file.open");close=c.binding().serviceId().equals("io.handle.close");require(supports(c)&&sourceSite>0&&installation.grant().equals(c.grant()),"Actual Linux controller-owned stream route unavailable");
-        var selected=R8StandardServiceRoute.verify(c.store(),c.grant().profile(),c.binding(),c.grant().target());recipe=selected.reference();var actualEndpoints=Json.array(selected.document().get("selected_endpoints")).stream().map(Json::object).toList();require(fileOpen?!actualEndpoints.isEmpty()&&actualEndpoints.stream().allMatch(row->"APPROVED_GUARD_PROTOCOL".equals(row.get("kind"))):actualEndpoints.stream().map(row->row.get("native_symbol_or_protocol_id")).collect(java.util.stream.Collectors.toSet()).equals(close?Set.of("close","write","__errno_location"):Set.of("lseek","__errno_location")),"Actual Linux service endpoint route differs");
+        this.c=c;this.installation=installation;this.sourceSite=sourceSite;this.ids=ids;fileOpen=c.binding().serviceId().equals("io.file.open");close=c.binding().serviceId().equals("io.handle.close");counted=Set.of("io.stream.read","io.stream.write").contains(c.binding().serviceId());reading=c.binding().serviceId().equals("io.stream.read");require(supports(c)&&sourceSite>0&&installation.grant().equals(c.grant()),"Actual Linux controller-owned stream route unavailable");
+        String endpoint=fileOpen?"openat2":close?"close":counted?reading?"read":"write":"lseek";
+        var selected=R8StandardServiceRoute.verify(c.store(),c.grant().profile(),c.binding(),c.grant().target());recipe=selected.reference();var actualEndpoints=Json.array(selected.document().get("selected_endpoints")).stream().map(Json::object).toList();require(fileOpen?!actualEndpoints.isEmpty()&&actualEndpoints.stream().allMatch(row->"APPROVED_GUARD_PROTOCOL".equals(row.get("kind"))):actualEndpoints.stream().map(row->row.get("native_symbol_or_protocol_id")).collect(java.util.stream.Collectors.toSet()).equals(close?Set.of("close","write","__errno_location"):Set.of(endpoint,"__errno_location")),"Actual Linux service endpoint route differs");
         for(ContentRef source:List.of(installation.root().installedProvider(),installation.root().loaderContract(),installation.stack().providerProfile(),installation.stack().installedTargetRuntime(),c.helper().ref(),recipe,c.resourceLedger(),c.authorization(),c.guard(),c.runtimeProfile()))c.store().verifyPresent(source);
         var input=inputWords(c.binding().serviceId());var argumentFrame=c.helper().terminalWordFrame("linux-service-callback-arguments",input);var resultFrame=c.helper().terminalWordFrame("linux-service-callback-result",OUTPUT);
         String digest=Archive.sha256((c.accepted().graph().moduleId()+"/"+c.operation().id()+"/"+c.helper().ref().sha256()+"/"+c.grant().target().id).getBytes(StandardCharsets.UTF_8));String symbol=R8LinuxServiceCallback.SYMBOL_ID_PREFIX+digest,nativeName=R8LinuxServiceCallback.SYMBOL_PREFIX+digest,machine="linux-service-callback-body-"+digest;
@@ -65,24 +68,30 @@ final class R8LinuxStreamServiceIssuer implements R8NativeServiceConstruction.Au
         String section=c.sections().sectionId("CODE","ORDINARY");Label ret=new Label(machine+"-return",section,null);Reg status=R8NativePrivateCalls.status(c.grant().target());var b=new R8WordBuilder(c.grant().target(),machine,section,List.of(c.operation().id()),null,status,ret,null,null,c.checkpoint());b.status(2);b.mark(ret);b.terminate();var emitted=b.finish();body=new R8NativeSelector.FunctionBody(new MachineFunction(machine,signature,installation.abiProfile(),definition,emitted.blocks()),0,0,emitted.fixups(),Map.of(),machine+"-entry",ret.labelId());c.sections().registerBody(null,machine,spec,frame);
         endpointRegistry=retain("NATIVE_LINUX_STREAM_ENDPOINT_REGISTRY",Json.obj("selected_endpoints",actualEndpoints,"callbacks",List.of(Json.obj("callback_symbol_id",symbol,"callback_symbol_name",nativeName,"actual_callback_registration_ref",callable.wire(),"actual_transport_ref",transport.wire(),"immutable_plan_ref",immutable.wire(),"argument_layout_ref",argumentFrame.ref().wire(),"result_layout_ref",resultFrame.ref().wire()))));
         reservation=retain("NATIVE_LINUX_STREAM_RESERVATION_PLAN",Json.obj("actual_resource_profile_ref",c.resourceProfile().wire(),"actual_resource_ledger_ref",c.resourceLedger().wire(),"actual_guard_ref",c.guard().wire(),"terminal_contract_sha256",Archive.sha256(R8Product.current().asset(R8NativeServiceTerminalGeometry.ASSET)),"no_external_action_before_actual_ticket",true));
-        observation=retain("NATIVE_LINUX_STREAM_OBSERVATION_PLAN",Json.obj("actual_endpoint_registry_ref",endpointRegistry.wire(),"immutable_transport_ref",transport.wire(),"actual_os_endpoint",fileOpen?"openat2":close?"close":"lseek","actual_errno_endpoint","__errno_location","controller_produces_actual_observations",true));
+        observation=retain("NATIVE_LINUX_STREAM_OBSERVATION_PLAN",Json.obj("actual_endpoint_registry_ref",endpointRegistry.wire(),"immutable_transport_ref",transport.wire(),"actual_os_endpoint",endpoint,"actual_errno_endpoint","__errno_location","controller_produces_actual_observations",true));
         continuation=retain("NATIVE_LINUX_STREAM_CONTINUATION_PLAN",Json.obj("actual_effect_order_ref",c.operation().effectOrder().wire(),"actual_effect_token_type",c.binding().tokenType().id(),"actual_guard_ref",c.guard().wire(),"observed_terminal_required",true));
         result=retain("NATIVE_LINUX_STREAM_RESULT_PLAN",Json.obj("actual_result_frame_ref",c.helper().result().ref().wire(),"result_type",c.binding().resultType().id(),"normal_type",c.binding().t(),"error_type",c.binding().e(),"partial_type",c.binding().p(),"actual_observer_plan_ref",observation.wire()));
         if(fileOpen){
             ContentRef openPolicy=retain("NATIVE_LINUX_ROOTED_FILE_POLICY_PLAN",Json.obj("actual_authorization_ref",c.authorization().wire(),"actual_guard_ref",c.guard().wire(),"actual_resource_profile_ref",c.resourceProfile().wire(),"actual_binding_ref",c.binding().ref().wire(),"rooted_namespace","CONTROLLER_OWNED_EXCLUSIVE_ROOT","path_resolution","OPENAT2_BENEATH_NO_LINKS_NO_XDEV","mode_alternatives",List.of("OPEN_EXISTING_R","OPEN_EXISTING_W","OPEN_EXISTING_RW","CREATE_NEW_RW","APPEND_EXISTING","TRUNCATE_EXISTING_W"),"result_type",c.binding().t(),"runtime_observation","NOT_RUN"));
             ContentRef issuedHandle=retain("NATIVE_LINUX_FILE_HANDLE_ISSUANCE_PLAN",Json.obj("actual_runtime_profile_ref",c.runtimeProfile().wire(),"actual_result_plan_ref",result.wire(),"actual_open_policy_ref",openPolicy.wire(),"native_custody","ACTUAL_CONTROLLER_FD","registration","CAPABILITY_PAYLOAD_AND_DESCRIPTOR","before_start_reservation",true,"runtime_observation","NOT_RUN"));
             provider=retain("NativeFileBrokerProvider/1",Json.obj("binding_sha256",c.binding().ref().sha256(),"broker_endpoints",actualEndpoints,"actual_guard_ref",c.guard().wire(),"broker_artifact_ref",callback.definition().wire(),"broker_abi_ref",signature.wire(),"root_policy_ref",openPolicy.wire(),"path_confinement_ref",openPolicy.wire(),"namespace_exclusion_ref",openPolicy.wire(),"exact_rights_policy_ref",openPolicy.wire(),"reservation_plan_ref",reservation.wire(),"token_plan_ref",continuation.wire(),"actual_identity_observer_ref",observation.wire(),"terminal_observer_ref",result.wire(),"broker_transition_observer_ref",transport.wire(),"open_mode_plan_ref",openPolicy.wire(),"issued_handle_registry_ref",issuedHandle.wire()));
+        }else if(counted){
+            ContentRef pin=retain("NATIVE_LINUX_COUNTED_PIN_PLAN",Json.obj("actual_guard_ref",c.guard().wire(),"actual_reservation_plan_ref",reservation.wire(),"actual_buffer_type",c.binding().argumentTypes().get(1).id(),"actual_direction",reading?"RECEIVE":"SEND","actual_pin_precedes_callback",true,"actual_pin_release_requires_terminal",true));
+            ContentRef chunk=retain("NATIVE_LINUX_COUNTED_CHUNK_PLAN",Json.obj("actual_resource_profile_ref",c.resourceProfile().wire(),"actual_endpoint_registry_ref",endpointRegistry.wire(),"actual_dispatch_limit","1","bounded_by_actual_requested_length",true,"no_repeat_unknown",true));
+            provider=retain("NativeCountedServiceProvider/1",Json.obj("native_endpoints",actualEndpoints,"actual_guard_ref",c.guard().wire(),"handle_affinity_ref",observation.wire(),"buffer_preflight_ref",pin.wire(),"count_status_observer_ref",observation.wire(),"prefix_observer_ref",pin.wire(),"finite_chunk_plan_ref",chunk.wire(),"reservation_plan_ref",reservation.wire(),"token_plan_ref",continuation.wire(),"terminal_observer_ref",result.wire(),"actual_provider_installation_ref",installation.root().installedProvider().wire()));
         }else provider=retain("NativeStreamControlProvider/1",Json.obj("native_endpoints",actualEndpoints,"actual_guard_ref",c.guard().wire(),"owning_generation_ref",observation.wire(),"serialized_cursor_ref",observation.wire(),"pending_buffer_ref",reservation.wire(),"reservation_plan_ref",reservation.wire(),"token_plan_ref",continuation.wire(),"endpoint_observer_ref",endpointRegistry.wire(),"retirement_observer_ref",continuation.wire(),"terminal_observer_ref",result.wire(),"actual_provider_installation_ref",installation.root().installedProvider().wire()));
-        List<EndpointRegistration> rows=new ArrayList<>();for(var endpoint:actualEndpoints){boolean adapter=fileOpen?rows.isEmpty():(close?"close":"lseek").equals(endpoint.get("native_symbol_or_protocol_id"));ContentRef registration=retain("NATIVE_LINUX_SERVICE_ENDPOINT_REGISTRATION",Json.obj("schema","AIC.NativeServiceEndpointRegistration/1","state","REGISTERED","actual_provider_ref",provider.wire(),"actual_endpoint",endpoint,"actual_adapter_registration_ref",adapter?callable.wire():null,"actual_controller_owned",true));rows.add(new EndpointRegistration(endpoint,registration,adapter?callback:null));}endpoints=List.copyOf(rows);
+        List<EndpointRegistration> rows=new ArrayList<>();for(var actualEndpoint:actualEndpoints){boolean adapter=fileOpen?rows.isEmpty():endpoint.equals(actualEndpoint.get("native_symbol_or_protocol_id"));ContentRef registration=retain("NATIVE_LINUX_SERVICE_ENDPOINT_REGISTRATION",Json.obj("schema","AIC.NativeServiceEndpointRegistration/1","state","REGISTERED","actual_provider_ref",provider.wire(),"actual_endpoint",actualEndpoint,"actual_adapter_registration_ref",adapter?callable.wire():null,"actual_controller_owned",true));rows.add(new EndpointRegistration(actualEndpoint,registration,adapter?callback:null));}endpoints=List.copyOf(rows);
         runtimeRegistration=retain("NATIVE_LINUX_SERVICE_RUNTIME_REGISTRATION",Json.obj("schema","AIC.NativeServiceRuntimeRegistration/1","state","REGISTERED","provider_ref",provider.wire(),"runtime_profile_ref",c.runtimeProfile().wire(),"guard_binding_ref",c.guard().wire(),"authorization_ref",c.authorization().wire()));
         if(fileOpen)runtime=new RuntimeBinding<>(R8NativeFileBroker.BoundProvider.class,R8NativeFileBroker.Runtime.class,runtimeRegistration,(bound,direct)->{require(direct.isEmpty(),"Linux rooted file open uses the controller callback");return new FileRuntime(bound);});
+        else if(counted)runtime=new RuntimeBinding<>(R8NativeCountedService.BoundProvider.class,R8NativeCountedService.Runtime.class,runtimeRegistration,(bound,direct)->{require(direct.isEmpty(),"Linux counted stream uses the controller callback");return new CountedRuntime(bound);});
         else runtime=new RuntimeBinding<>(R8NativeStreamControl.BoundProvider.class,R8NativeStreamControl.Runtime.class,runtimeRegistration,(bound,direct)->{require(direct.isEmpty(),"Linux owned seek uses the controller callback");return new SeekRuntime(bound);});
     }
     R8NativeCompilation.ServiceInputs inputs(){var registration=new InstalledRegistration(provider,reservation,observation,continuation,result,null,null,endpoints,runtime,new InstalledTerminalObserver(null,this::terminal));return new R8NativeCompilation.ServiceInputs(c.grant(),c.authorization(),c.guard(),c.runtimeProfile(),registration,this);}
     R8NativeSelector.FunctionBody body(){return body;}
     private R8NativeServiceResultAssembler.Source terminal(Prepared actual){require(prepared==null&&actual.context()==c&&actual.recipe().recipeRef().equals(recipe),"Actual terminal observer selection differs");prepared=actual;
-        pinned=new Provider(installation.root().installedProvider(),Map.of("service_binding_ref",c.binding().ref(),"selected_recipe_ref",recipe,"helper_signature_ref",c.helper().signature(),"guard_binding_ref",c.guard(),"target_profile_ref",installation.target(),"runtime_profile_ref",c.runtimeProfile(),"provider_artifact_ref",callback.definition(),"adopted_count_unit_ref",ContentRef.notCreated("Adopted fixed seek count unit"),"typed_projection_registry_ref",prepared.reference(),"endpoint_registry_ref",endpointRegistry));
-        observer=retain("NATIVE_LINUX_STREAM_TERMINAL_OBSERVER",Json.obj("schema","AIC.NativeServiceTerminalObserverRegistration/1","state","REGISTERED","source_helper_ref",c.helper().ref().wire(),"guard_binding_ref",c.guard().wire(),"runtime_profile_ref",c.runtimeProfile().wire(),"completion_encoding","EFFECT_VALUE_TAG","payload_layout",fileOpen?"DIRECT":close?"STREAM_CLOSE":"STREAM_SEEK","actual_provider_ref",provider.wire(),"actual_observation_plan_ref",observation.wire(),"actual_continuation_plan_ref",continuation.wire(),"actual_result_plan_ref",result.wire(),"terminal_layout_ref",prepared.reference().wire(),"adopted_transport_sha256",Archive.sha256(R8Product.current().asset(R8NativeServiceTerminalGeometry.ASSET)),"terminal_provider_identity",pinned.wire()));return R8NativeServiceTerminalTransport.bind(prepared,observer,pinned,this);
+        ContentRef countUnit=counted&&prepared.countSpecialization()!=null?prepared.countSpecialization():ContentRef.notCreated("No additional adopted count specialization");
+        pinned=new Provider(installation.root().installedProvider(),Map.of("service_binding_ref",c.binding().ref(),"selected_recipe_ref",recipe,"helper_signature_ref",c.helper().signature(),"guard_binding_ref",c.guard(),"target_profile_ref",installation.target(),"runtime_profile_ref",c.runtimeProfile(),"provider_artifact_ref",callback.definition(),"adopted_count_unit_ref",countUnit,"typed_projection_registry_ref",prepared.reference(),"endpoint_registry_ref",endpointRegistry));
+        observer=retain("NATIVE_LINUX_STREAM_TERMINAL_OBSERVER",Json.obj("schema","AIC.NativeServiceTerminalObserverRegistration/1","state","REGISTERED","source_helper_ref",c.helper().ref().wire(),"guard_binding_ref",c.guard().wire(),"runtime_profile_ref",c.runtimeProfile().wire(),"completion_encoding",counted?"STATUS_AND_EFFECT_TAG":"EFFECT_VALUE_TAG","payload_layout",fileOpen?"DIRECT":close?"STREAM_CLOSE":counted?reading?"COUNTED_READ":"COUNTED_WRITE":"STREAM_SEEK","actual_provider_ref",provider.wire(),"actual_observation_plan_ref",observation.wire(),"actual_continuation_plan_ref",continuation.wire(),"actual_result_plan_ref",result.wire(),"terminal_layout_ref",prepared.reference().wire(),"adopted_transport_sha256",Archive.sha256(R8Product.current().asset(R8NativeServiceTerminalGeometry.ASSET)),"terminal_provider_identity",pinned.wire()));return R8NativeServiceTerminalTransport.bind(prepared,observer,pinned,this);
     }
     private ContentRef retain(String kind,Map<String,Object> fields){Map<String,Object> row=new LinkedHashMap<>(fields);row.put("kind",kind);row.putIfAbsent("state","COMPILE_PLAN");row.put("service_id",c.binding().serviceId());row.put("target",c.grant().target().id);row.put("selected_route_ref",recipe.wire());row.put("service_binding_ref",c.binding().ref().wire());row.put("source_helper_ref",c.helper().ref().wire());row.put("helper_ref",c.helper().ref().wire());return c.store().putBytes(ids.get(),"application/json",Json.canonicalBytes(row,c.grant().profile().cap("per_file_bytes"),Math.toIntExact(c.grant().profile().cap("parse_depth")),c.checkpoint()::check));}
     private static byte[] hash(ContentRef ref){return HexFormat.of().parseHex(ref.sha256());}
@@ -90,15 +99,31 @@ final class R8LinuxStreamServiceIssuer implements R8NativeServiceConstruction.Au
     @Override public void verifyProvider(Context context,SelectedRecipe selected,Registration actual){require(context==c&&selected.recipeRef().equals(recipe)&&actual.provider().equals(provider)&&actual.reservation().equals(reservation)&&actual.actualObservationPlan().equals(observation)&&actual.actualContinuationPlan().equals(continuation)&&actual.actualResultPlan().equals(result)&&actual.endpoints().equals(endpoints)&&actual.runtime()==runtime,"Actual installed seek provider selection differs");}
     @Override public void verifySymbol(Context context,SelectedRecipe recipe,RegisteredSymbol symbol){require(context==c&&recipe.recipeRef().equals(this.recipe)&&symbol==callback,"Actual installed Linux callback symbol differs");}
     @Override public void verifyEndpoint(Context context,SelectedRecipe recipe,EndpointRegistration selected){require(context==c&&recipe.recipeRef().equals(this.recipe)&&endpoints.contains(selected),"Actual Linux seek endpoint is not installed");}
-    @Override public void verifyRuntime(Context context,SelectedRecipe recipe,RuntimeBinding<?,?> registration,Object bound,Object actualRuntime){require(context==c&&recipe.recipeRef().equals(this.recipe)&&registration==runtime&&(fileOpen?actualRuntime instanceof FileRuntime file&&file.provider()==bound:actualRuntime instanceof SeekRuntime seek&&seek.provider()==bound),"Actual Linux seek runtime differs");}
+    @Override public void verifyRuntime(Context context,SelectedRecipe recipe,RuntimeBinding<?,?> registration,Object bound,Object actualRuntime){require(context==c&&recipe.recipeRef().equals(this.recipe)&&registration==runtime&&(fileOpen?actualRuntime instanceof FileRuntime file&&file.provider()==bound:counted?actualRuntime instanceof CountedRuntime count&&count.provider()==bound:actualRuntime instanceof SeekRuntime seek&&seek.provider()==bound),"Actual Linux service runtime differs");}
     @Override public void registeredAdapter(Context context,RegisteredSymbol symbol,R8NativeServiceAdapterCall.Registered actual){require(context==c&&symbol==callback&&registered==null,"Actual Linux callback was already registered or foreign");registered=actual;}
     @Override public void verifyInstallation(Context context,RegisteredSymbol actual,R8NativeServiceAdapterCall.Source source){require(context==c&&actual==callback&&source==callback.transport(),"Actual Linux callback transport differs");}
     @Override public void verifyInstallation(Prepared source,ContentRef registration,Provider provider){require(source==prepared&&registration.equals(observer)&&provider==pinned,"Actual compiled Linux terminal observer differs");c.store().verifyPresent(callback.registration());c.store().verifyPresent(callback.transport().actualTransportContract());}
 
     @Override public void beforeTerminalReservation(R8WordBuilder b,Context context,NativeContext caller,Root root,R8NativeSelector.Admission original,Snapshot snapshot,List<Reg> operands,Label unavailable){
         require(context==c&&original.operation()==c.operation()&&registered!=null&&operands.size()==(fileOpen?6:close?2:4)&&!emissions.containsKey(b),"Actual accepted seek callback occurrence differs");List<Reg> input=List.copyOf(operands);
-        Map<String,Reg> actual=invoke(b,caller,root,original,snapshot.sourceSite(),request(b,input,RESERVE,null,null,null,null,null),unavailable);Ticket ticket=new Ticket(word(actual,"ticket_id"),word(actual,"ticket_generation"),word(actual,"provider_admission"),word(actual,"reservation_receipt"),word(actual,"retention_ticket"));
-        for(Reg id:List.of(ticket.id(),ticket.generation(),ticket.providerAdmission(),ticket.reservationReceipt(),ticket.retentionTicket()))nonzero(b,id,unavailable);emissions.put(b,new Emission(caller,root,original,snapshot,input,actual,ticket));
+        if(counted){
+            var type=c.binding().argumentTypes().get(1);require(type.kind()==R8TypedCore.TypeKind.REFERENCE,"Actual counted stream requires exact byte range reference");
+            var environment=new R8NativeManagedLowering.Environment(c.accepted().graph(),c.layouts(),c.registry().typeIndices(),caller,snapshot.ownerActor(),snapshot.ownerScope());
+            var buffer=new R8NativeManagedLowering.ValueShape(type,List.of(new R8NativeManagedLowering.Piece(input.get(1),0,64)));
+            Label refused=b.label("counted-pin-refused"),unknown=b.label("counted-pin-or-ticket-unknown"),ready=b.label("counted-pin-ticket-known");
+            var held=R8NativeCountedPin.acquire(b,environment,buffer,input.get(2),snapshot.sourceSite(),reading,refused,unknown);
+            List<Reg> withPin=new ArrayList<>(input);withPin.add(held.lease());withPin.add(held.observation());input=List.copyOf(withPin);
+            Map<String,Reg> actual=invoke(b,caller,root,original,snapshot.sourceSite(),request(b,input,RESERVE,null,null,null,null,null),unknown);
+            Ticket ticket=ticket(b,actual,unknown);emissions.put(b,new Emission(caller,root,original,snapshot,input,actual,ticket,held));b.jump(ready);
+            b.mark(refused);b.jump(unavailable);b.mark(unknown);R8NativeCountedPin.holdUnknown(b,held,unavailable);b.jump(unavailable);b.mark(ready);
+        }else{
+            Map<String,Reg> actual=invoke(b,caller,root,original,snapshot.sourceSite(),request(b,input,RESERVE,null,null,null,null,null),unavailable);
+            Ticket ticket=ticket(b,actual,unavailable);emissions.put(b,new Emission(caller,root,original,snapshot,input,actual,ticket,null));
+        }
+    }
+    private static Ticket ticket(R8WordBuilder b,Map<String,Reg> actual,Label unavailable){
+        Ticket ticket=new Ticket(word(actual,"ticket_id"),word(actual,"ticket_generation"),word(actual,"provider_admission"),word(actual,"reservation_receipt"),word(actual,"retention_ticket"));
+        for(Reg id:List.of(ticket.id(),ticket.generation(),ticket.providerAdmission(),ticket.reservationReceipt(),ticket.retentionTicket()))nonzero(b,id,unavailable);return ticket;
     }
     private Map<String,Reg> invoke(R8WordBuilder b,NativeContext caller,Root root,R8NativeSelector.Admission original,Reg site,List<Reg> input,Label unknown){
         Reg gate=directoryLock(b,root.directory());Label bad=b.label("linux-seek-callback-backing-unavailable"),ready=b.label("linux-seek-callback-backing-observed");acquire(b,gate);var view=R8LinuxServiceRuntimeRoot.lookup(b,root,pinned,site,c.grant().profile().cap("record_count"),bad);var frames=view.adapterFrames(registered.source().arguments().initBitmapBytes(),registered.source().result().initBitmapBytes());R8NativeGuardLowering.release(b,gate);b.jump(ready);b.mark(bad);R8NativeGuardLowering.release(b,gate);b.jump(unknown);b.mark(ready);
@@ -108,6 +133,7 @@ final class R8LinuxStreamServiceIssuer implements R8NativeServiceConstruction.Au
     private List<Reg> request(R8WordBuilder b,List<Reg> original,long phase,Reg ticket,Reg event,Reg tag,Reg frame,Reg bitmap){
         List<Reg> input=new ArrayList<>(original);input.add(b.literal(phase));
         for(Reg value:new Reg[]{ticket,event,tag,frame,bitmap})input.add(value==null?b.literal(0):value);
+        if(counted)for(int i=0;i<8;i++)input.add(b.literal(0));
         return List.copyOf(input);
     }
     private Map<String,Reg> invoke(R8WordBuilder b,long phase,Reg event,Reg tag,Reg frame,Reg bitmap,Label unknown){var e=emission(b);return invoke(b,e.caller(),e.root(),e.original(),e.source().sourceSite(),request(b,e.input(),phase,e.ticket().id(),event,tag,frame,bitmap),unknown);}
@@ -123,11 +149,25 @@ final class R8LinuxStreamServiceIssuer implements R8NativeServiceConstruction.Au
     private Reg ticketRow(R8WordBuilder b,Root root,Label unknown){var v=view(b,root,unknown);Reg provider=providerRow(b,root,v,unknown);Reg used=field(b,provider,"provider_row","ticket_used");atMost(b,used,v.ticketCapacity(),unknown);return unique(b,v.region(R8LinuxServiceRuntimeRoot.Role.TICKET_TABLE).address(),used,R8NativeServiceTerminalGeometry.layout("ticket_row").stride(),emission(b).ticket().id(),unknown);}
     private static Reg unique(R8WordBuilder b,Reg base,Reg used,long stride,Reg identity,Label unknown){Reg cursor=b.literal(0),selected=b.literal(0);Label loop=b.label("controller-service-row-scan"),next=b.label("controller-service-row-next"),done=b.label("controller-service-row-selected");b.mark(loop);b.branchZero(ult(b,cursor,used),done);Reg row=checkedAdd(b,base,checkedMultiply(b,cursor,stride,unknown),unknown);b.pointer(row,"HEAP");b.branchZero(eq(b,loadWord(b,row,0),identity),next);constant(b,selected,0,unknown);b.move(selected,row);b.mark(next);b.move(cursor,checkedAdd(b,cursor,b.literal(1),unknown));b.jump(loop);b.mark(done);pointer(b,selected,8,unknown);b.pointer(selected,"HEAP");return selected;}
     @Override public Region backingLocked(R8WordBuilder b,Root root,String role,Reg receipt,Label unknown){
-        var v=view(b,root,unknown);if(Set.of("PROVIDER_ROOT","PROVIDER_TABLE","TICKET_TABLE","RECEIPT_TABLE","CONTROL_FRAME","CONTROL_BITMAP","EVIDENCE_FRAME","EVIDENCE_BITMAP","CARRIER_FRAME","CARRIER_BITMAP").contains(role)){Region actual=v.region(R8LinuxServiceRuntimeRoot.Role.valueOf(role));equal(b,receipt,actual.receipt(),unknown);return actual;}
+        var v=view(b,root,unknown);
+        if(counted&&prepared.partial().frame()!=null&&Set.of("CARRIER_FRAME","CARRIER_BITMAP").contains(role)){
+            Region normal=v.region(R8LinuxServiceRuntimeRoot.Role.valueOf(role)),partial=v.region(R8LinuxServiceRuntimeRoot.Role.valueOf("PARTIAL_"+role));
+            return selectCarrierBacking(b,receipt,normal,partial,unknown);
+        }
+        if(Set.of("PROVIDER_ROOT","PROVIDER_TABLE","TICKET_TABLE","RECEIPT_TABLE","CONTROL_FRAME","CONTROL_BITMAP","EVIDENCE_FRAME","EVIDENCE_BITMAP","CARRIER_FRAME","CARRIER_BITMAP").contains(role)){Region actual=v.region(R8LinuxServiceRuntimeRoot.Role.valueOf(role));equal(b,receipt,actual.receipt(),unknown);return actual;}
         int ordinal=switch(role){case "CONTROL_FRAME"->1;case "CONTROL_BITMAP"->2;case "EVIDENCE_FRAME"->3;case "EVIDENCE_BITMAP"->4;case "CARRIER_FRAME"->5;case "CARRIER_BITMAP"->6;case "OBSERVER_ARGS"->7;case "OBSERVER_ARGS_BITMAP"->8;case "OBSERVER_RESULT"->9;case "OBSERVER_RESULT_BITMAP"->10;default->throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual stream terminal role unavailable: "+role);};
         var layout=R8NativeServiceTerminalGeometry.layout("ticket_row");var roleLayout=R8NativeServiceTerminalGeometry.layout("role_backing");Reg tuple=checkedAdd(b,ticketRow(b,root,unknown),b.literal(Math.addExact(layout.bytes(),Math.multiplyExact(ordinal-1L,roleLayout.stride()))),unknown);b.pointer(tuple,"HEAP");constant(b,field(b,tuple,"role_backing","role_code"),ordinal,unknown);constant(b,field(b,tuple,"role_backing","present"),1,unknown);equal(b,field(b,tuple,"role_backing","backing_receipt_id"),receipt,unknown);constant(b,field(b,tuple,"role_backing","space_code"),1,unknown);
         Reg allocationId=field(b,tuple,"role_backing","allocation_id"),offset=field(b,tuple,"role_backing","subrange_offset"),allocation=lookup(b,table(b,root.directory(),"AllocationHeader",unknown),allocationId,unknown);Reg address=checkedAdd(b,R8NativeGuardLowering.field(b,allocation,"AllocationHeader","physical_base"),offset,unknown);
         return new Region(receipt,allocationId,field(b,tuple,"role_backing","allocation_generation"),address,offset,field(b,tuple,"role_backing","extent_bytes"),field(b,tuple,"role_backing","charge_id"),field(b,tuple,"role_backing","owner_actor"),field(b,tuple,"role_backing","owner_scope"),field(b,tuple,"role_backing","scope_identity"),field(b,tuple,"role_backing","lifetime_id"),field(b,tuple,"role_backing","required_rights"),R8NativeGuardLowering.field(b,allocation,"AllocationHeader","region_contract_id"),"HEAP","THREAD");
+    }
+    private static List<Reg> carrierWords(Region p){return List.of(p.receipt(),p.allocation(),p.generation(),p.address(),p.offset(),p.extent(),p.charge(),p.owner(),p.scope(),p.scopeIdentity(),p.lifetime(),p.rights(),p.regionContract());}
+    private static Region selectCarrierBacking(R8WordBuilder b,Reg receipt,Region normal,Region partial,Label unknown){
+        List<Reg> selected=new ArrayList<>();for(int i=0;i<13;i++)selected.add(b.fresh("actual-carrier-backing"));
+        Label usePartial=b.label("counted-partial-carrier-backing"),done=b.label("counted-carrier-backing-resolved");
+        nonzero(b,receipt,unknown);
+        b.branchZero(eq(b,receipt,normal.receipt()),usePartial);var normalWords=carrierWords(normal);for(int i=0;i<selected.size();i++)b.move(selected.get(i),normalWords.get(i));b.jump(done);
+        b.mark(usePartial);nonzero(b,receipt,unknown);equal(b,receipt,partial.receipt(),unknown);var partialWords=carrierWords(partial);for(int i=0;i<selected.size();i++)b.move(selected.get(i),partialWords.get(i));b.mark(done);
+        return new Region(selected.get(0),selected.get(1),selected.get(2),selected.get(3),selected.get(4),selected.get(5),selected.get(6),selected.get(7),selected.get(8),selected.get(9),selected.get(10),selected.get(11),selected.get(12),"HEAP","THREAD");
     }
     private Reg receiptFor(R8WordBuilder b,Root root,Ticket ticket,String role,Label unknown){var v=view(b,root,unknown);Reg provider=providerRow(b,root,v,unknown),used=field(b,provider,"provider_row","receipt_used");atMost(b,used,v.receiptCapacity(),unknown);Reg cursor=b.literal(0),selected=b.literal(0),base=v.region(R8LinuxServiceRuntimeRoot.Role.RECEIPT_TABLE).address();long stride=R8NativeServiceTerminalGeometry.layout("receipt_binding_row").stride(),code=R8NativeServiceTerminalGeometry.receiptRole(role);Label loop=b.label("controller-service-receipt-scan"),next=b.label("controller-service-receipt-next"),done=b.label("controller-service-receipt-observed");b.mark(loop);b.branchZero(ult(b,cursor,used),done);Reg row=checkedAdd(b,base,checkedMultiply(b,cursor,stride,unknown),unknown);b.pointer(row,"HEAP");b.branchZero(and(b,eq(b,field(b,row,"receipt_binding_row","ticket_id"),ticket.id()),eq(b,field(b,row,"receipt_binding_row","role_code"),b.literal(code))),next);equal(b,field(b,row,"receipt_binding_row","record_generation"),ticket.generation(),unknown);constant(b,selected,0,unknown);b.move(selected,loadWord(b,row,0));nonzero(b,field(b,row,"receipt_binding_row","controller_registry_entry_id"),unknown);b.mark(next);b.move(cursor,checkedAdd(b,cursor,b.literal(1),unknown));b.jump(loop);b.mark(done);nonzero(b,selected,unknown);return selected;}
     @Override public Reg providerAdmissionReceiptLocked(R8WordBuilder b,Root root,Ticket ticket,Label unknown){return receiptFor(b,root,ticket,"PROVIDER_ADMISSION",unknown);}
@@ -203,6 +243,98 @@ final class R8LinuxStreamServiceIssuer implements R8NativeServiceConstruction.Au
         @Override public R8NativeFileBroker.HeldIdentity hold(R8WordBuilder b,R8NativeFileBroker.Request request,R8NativeFileBroker.Admission a,R8NativeFileBroker.Path path,R8NativeFileBroker.Resolved actual,Label denied,Label unknown){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Selected open service has no file identity lease");}
         @Override public R8NativeFileBroker.Deleted deleteOnce(R8WordBuilder b,R8NativeFileBroker.Request request,R8NativeFileBroker.Admission a,R8NativeFileBroker.Path path,R8NativeFileBroker.Resolved actual,R8NativeFileBroker.HeldIdentity identity){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Selected open service has no delete endpoint");}
         @Override public R8NativeFileBroker.Observed observeOnce(R8WordBuilder b,R8NativeFileBroker.Request request,R8NativeFileBroker.Admission a,R8NativeFileBroker.Path path,R8NativeFileBroker.Resolved actual){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Selected open service has no identity observation endpoint");}
+    }
+
+    private final class CountedRuntime implements R8NativeCountedService.Runtime {
+        private final R8NativeCountedService.BoundProvider provider;
+        private record Dispatch(Reg offset,Reg bytes,Reg ordinal){}
+        private record Finished(Reg confirmed,Reg disposition,Reg nativeCode,Reg dispatches){}
+        private final Map<R8WordBuilder,Dispatch> dispatched=new IdentityHashMap<>();
+        private final Map<R8WordBuilder,Finished> finished=new IdentityHashMap<>();
+        private final List<String> results=List.of("start_status","observation","native_code","terminal_observation","settlement_verified",
+                "counted_status","counted_outcome","counted_disposition","counted_observed_count","counted_count","counted_confirmation","counted_payload_kind");
+        CountedRuntime(R8NativeCountedService.BoundProvider provider){this.provider=provider;}
+        @Override public R8NativeCountedService.BoundProvider provider(){return provider;}
+        @Override public R8NativeCountedService.Admission admit(R8WordBuilder b,R8NativeCountedService.Request request,Label denied,Label unknown){
+            var e=emission(b);var words=e.admission();var pin=Objects.requireNonNull(e.pin());Reg requested=word(words,"counted_requested");
+            equal(b,request.capability().single(),e.input().get(0),unknown);equal(b,request.buffer().single(),e.input().get(1),unknown);
+            equal(b,request.length().single(),requested,unknown);equal(b,requested,e.input().get(2),unknown);equal(b,request.token().single(),e.input().get(3),unknown);
+            List<Reg> nativePin=List.of(pin.address(),pin.extent(),pin.observation(),pin.allocationId(),pin.generation(),pin.offset(),pin.lease(),pin.charge());
+            List<String> actualFields=List.of("counted_address","counted_extent","counted_pin_observation","counted_allocation","counted_generation","counted_offset","counted_pin","counted_charge");
+            for(int i=0;i<actualFields.size();i++)equal(b,nativePin.get(i),word(words,actualFields.get(i)),unknown);
+            equal(b,word(words,"max_chunk"),requested,unknown);constant(b,word(words,"max_dispatches"),1,unknown);
+            Reg scratchBase=word(words,"counted_scratch_address"),scratchExtent=word(words,"counted_scratch_extent"),scratchCharge=word(words,"counted_scratch_charge"),scratchCapacity=word(words,"counted_scratch_capacity");
+            if(reading){
+                Reg gate=directoryLock(b,e.root().directory());Label bad=b.label("counted-cell-scratch-unknown"),ready=b.label("counted-cell-scratch-observed");
+                acquire(b,gate);var actual=view(b,e.root(),bad).region(R8LinuxServiceRuntimeRoot.Role.COUNTED_CELL_SCRATCH);
+                equal(b,scratchBase,actual.address(),bad);equal(b,scratchExtent,actual.extent(),bad);equal(b,scratchCharge,actual.charge(),bad);
+                equal(b,checkedMultiply(b,scratchCapacity,8,bad),scratchExtent,bad);R8NativeServiceTerminalRegistry.verifyAdmittedRegionLocked(b,e.root(),actual,scratchExtent,8,bad);
+                R8NativeGuardLowering.release(b,gate);b.jump(ready);b.mark(bad);R8NativeGuardLowering.release(b,gate);b.jump(unknown);b.mark(ready);
+            }
+            var scratch=new R8NativeRaceLowering.Region(scratchBase,scratchCapacity,scratchExtent,scratchCharge);
+            return new R8NativeCountedService.Admission(pin.address(),pin.extent(),requested,word(words,"max_chunk"),word(words,"max_dispatches"),e.root().actor(),request.environment().scope(),
+                    request.capability().single(),request.token().single(),e.ticket().id(),pin.observation(),pin.allocationId(),pin.generation(),pin.offset(),pin.lease(),pin.charge(),scratch);
+        }
+        private Map<String,Reg> call(R8WordBuilder b,long phase,Reg offset,Reg extent,Reg ordinal,Reg confirmed,Reg disposition,Reg nativeCode,Reg observedCount,Reg actualCount){
+            var e=emission(b);List<Reg> input=new ArrayList<>(e.input());input.add(b.literal(phase));input.add(e.ticket().id());for(int i=0;i<4;i++)input.add(b.literal(0));
+            for(Reg value:new Reg[]{offset,extent,ordinal,confirmed,disposition,nativeCode,observedCount,actualCount})input.add(value==null?b.literal(0):value);
+            require(input.size()==COUNTED_INPUT.size(),"Actual counted Linux callback request geometry differs");
+            Label failed=b.label("counted-controller-observation-unavailable"),done=b.label("counted-controller-observation-joined");
+            Map<String,Reg> selected=new LinkedHashMap<>();for(String name:results)selected.put(name,b.fresh("controller-counted-"+name));
+            var actual=invoke(b,e.caller(),e.root(),e.original(),e.source().sourceSite(),input,failed);
+            for(String name:results)b.move(selected.get(name),word(actual,name));b.jump(done);b.mark(failed);
+            for(String name:results)b.literal(selected.get(name),switch(name){case "start_status","counted_status","counted_confirmation","settlement_verified"->2;case "counted_disposition"->4;default->0;});
+            b.mark(done);return selected;
+        }
+        private R8NativeCountedService.Terminal terminal(R8WordBuilder b,Map<String,Reg> actual){
+            return new R8NativeCountedService.Terminal(word(actual,"counted_status"),word(actual,"counted_outcome"),word(actual,"terminal_observation"),word(actual,"counted_count"),b.literal(0),b.literal(0),word(actual,"counted_payload_kind"));
+        }
+        @Override public R8NativeCountedService.Terminal zero(R8WordBuilder b,R8NativeCountedService.Request request,R8NativeCountedService.Admission admission){
+            return terminal(b,call(b,ZERO,null,null,null,null,null,null,null,null));
+        }
+        @Override public Reg start(R8WordBuilder b,R8NativeCountedService.Request request,R8NativeCountedService.Admission admission){
+            return word(call(b,START,null,null,null,null,null,null,null,null),"start_status");
+        }
+        @Override public R8NativeCountedService.Chunk chunk(R8WordBuilder b,R8NativeCountedService.Request request,R8NativeCountedService.Admission admission,Reg offset,Reg bytes,Reg dispatchOrdinal){
+            dispatched.put(b,new Dispatch(offset,bytes,dispatchOrdinal));
+            var actual=call(b,DISPATCH,offset,bytes,dispatchOrdinal,offset,null,null,null,null);
+            return new R8NativeCountedService.Chunk(word(actual,"counted_disposition"),word(actual,"counted_observed_count"),word(actual,"counted_count"),word(actual,"native_code"),word(actual,"observation"));
+        }
+        @Override public Reg confirm(R8WordBuilder b,R8NativeCountedService.Request request,R8NativeCountedService.Admission admission,R8NativeCountedService.Chunk chunk,Reg prior,Reg total){
+            var dispatch=Objects.requireNonNull(dispatched.get(b));var actual=call(b,CONFIRM,prior,dispatch.bytes(),dispatch.ordinal(),total,chunk.disposition(),chunk.nativeCode(),chunk.observedCount(),chunk.actualCount());
+            return word(actual,"counted_confirmation");
+        }
+        @Override public R8NativeCountedService.Terminal finish(R8WordBuilder b,R8NativeCountedService.Request request,R8NativeCountedService.Admission admission,Reg confirmed,Reg disposition,Reg nativeCode,Reg dispatches){
+            finished.put(b,new Finished(confirmed,disposition,nativeCode,dispatches));
+            return terminal(b,call(b,FINISH,null,null,dispatches,confirmed,disposition,nativeCode,null,null));
+        }
+        @Override public Reg settleVerified(R8WordBuilder b,R8NativeCountedService.Request request,R8NativeCountedService.Admission admission,R8NativeCountedService.Terminal actual){
+            var state=Objects.requireNonNull(finished.get(b));return settle(b,actual,state);
+        }
+        private Reg settle(R8WordBuilder b,R8NativeCountedService.Terminal actual,Finished state){
+            Reg status=b.fresh("counted-pin-release-settlement");Label unknown=b.label("counted-pin-terminal-unknown"),done=b.label("counted-pin-settlement-joined");
+            constant(b,actual.status(),0,unknown);nonzero(b,actual.observation(),unknown);var pin=Objects.requireNonNull(emission(b).pin());
+            R8NativeCountedPin.releaseKnown(b,pin,actual.observation(),unknown);
+            var committed=call(b,SETTLE,null,null,state.dispatches(),state.confirmed(),state.disposition(),state.nativeCode(),null,null);
+            b.move(status,word(committed,"settlement_verified"));b.jump(done);
+            b.mark(unknown);b.literal(status,2);R8NativeCountedPin.holdUnknown(b,pin,done);b.mark(done);return status;
+        }
+        @Override public R8NativeCountedService.Terminal reject(R8WordBuilder b,R8NativeCountedService.Request request,boolean unknown){
+            if(unknown)return unresolved(b,b.literal(0),b.literal(0));
+            Reg zero=b.literal(0);var actual=terminal(b,call(b,REJECT,null,null,null,null,null,null,null,null));
+            Reg settled=settle(b,actual,new Finished(zero,zero,zero,zero));
+            Label done=b.label("counted-refusal-result");
+            Reg status=b.fresh();b.move(status,actual.status());b.branchZero(settled,done);b.literal(status,2);b.mark(done);
+            return new R8NativeCountedService.Terminal(status,actual.outcome(),actual.observation(),actual.resultCount(),actual.resultDescriptor(),actual.resultLength(),actual.payloadKind());
+        }
+        @Override public R8NativeCountedService.Terminal unknown(R8WordBuilder b,R8NativeCountedService.Request request,R8NativeCountedService.Admission admission,Reg confirmed,Reg dispatches){
+            return unresolved(b,confirmed,dispatches);
+        }
+        private R8NativeCountedService.Terminal unresolved(R8WordBuilder b,Reg confirmed,Reg dispatches){
+            var actual=terminal(b,call(b,UNKNOWN,null,null,dispatches,confirmed,null,null,null,null));
+            Label held=b.label("counted-unknown-pin-custody");R8NativeCountedPin.holdUnknown(b,Objects.requireNonNull(emission(b).pin()),held);b.mark(held);
+            return new R8NativeCountedService.Terminal(b.literal(2),actual.outcome(),actual.observation(),confirmed,b.literal(0),b.literal(0),b.literal(0));
+        }
     }
 
     private final class SeekRuntime implements R8NativeStreamControl.Runtime {

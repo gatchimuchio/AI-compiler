@@ -10,6 +10,7 @@ import aic.R8LinuxServiceCallback.Source;
 import aic.R8LinuxServiceCallback.Successor;
 import aic.R8LinuxServiceCallback.FileOpen;
 import aic.R8LinuxServiceCallback.OpenHandle;
+import aic.R8LinuxServiceCallback.CountedBuffer;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
@@ -86,9 +87,11 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
 
     @Override public synchronized Source observe(Invocation call,CallbackAccess access)throws IOException{
         require(System.nanoTime()-deadline<0,"Actual service authority deadline reached");
-        var site=target.local().startupSources().services().get(call.sourceSite());require(site!=null&&Set.of("io.stream.seek","io.file.open","io.handle.close").contains(site.service()),"Actual retained service site is unavailable");
+        var site=target.local().startupSources().services().get(call.sourceSite());require(site!=null&&Set.of("io.stream.seek","io.file.open","io.handle.close","io.stream.read","io.stream.write").contains(site.service()),"Actual retained service site is unavailable");
         boolean fileOpen=site.service().equals("io.file.open");
         boolean close=site.service().equals("io.handle.close");
+        boolean countedRead=site.service().equals("io.stream.read"),countedWrite=site.service().equals("io.stream.write");
+        boolean counted=countedRead||countedWrite;
         var module=target.local().startupSources().modules().stream().filter(m->m.module().equals(site.module())).findFirst().orElseThrow();
         Ref typed=module.inputs().get("typed_ir_ref"),service=site.plan().pinned().get("service_binding_ref");
         var attributes=supervisor.readNativeAdmissionContent(site.attributes());var source=Json.object(attributes.get("source"));
@@ -123,7 +126,7 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         }
         Map<String,Object> attrs=Json.object(Json.object(attributes.get("source_syntax")).get("attrs"));Map<String,Object> budget=Json.object(attrs.getOrDefault("declared_limit",attrs.get("budget_ref")));
         String effectId=Json.text(budget.get("effect_permission_ref"));
-        R8EffectBroker.EffectKey effect;FileOpen open=null;Ref handleAdmission,handleOrigin,pathProof=null;
+        R8EffectBroker.EffectKey effect;FileOpen open=null;CountedBuffer countedBuffer=null;Ref handleAdmission,handleOrigin,pathProof=null;
         Map<String,Object> operands;
         if(fileOpen){
             require(rights.kind().equals("ROOT")&&call.word("path_encoding")==0&&call.word("mode")>=0&&call.word("mode")<R8LinuxServiceEffects.OpenMode.values().length,"Actual POSIX rooted file open operands differ");
@@ -148,18 +151,30 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
             pathProof=evidence("linux-service-path-readback","ACTUAL_LINUX_SERVICE_PATH_READBACK","actual_descriptor_ref",retainBytes("linux-service-path-descriptor",path.descriptor().bytes()).wire(),"actual_view_ref",retainBytes("linux-service-path-view",path.view().bytes()).wire(),"actual_allocation_ref",retainBytes("linux-service-path-allocation",path.allocation().bytes()).wire(),"actual_path_ref",retainBytes("linux-service-path-bytes",path.bytes()).wire(),"actual_address",Long.toString(path.address()),"actual_extent",Long.toString(path.extent()),"actual_open_admission_ref",handleAdmission.wire());
             operands=Json.obj("root_descriptor",Long.toString(handleId),"mode",mode.name(),"path_sha256",Archive.sha256(path.bytes()),"file_type",issuedType,"actual_path_ref",pathProof.wire());
         }else{
-            require(rights.rights().contains(close?"CLOSE":"SEEK"),"Actual file capability lacks selected service right");
+            String right=close?"CLOSE":countedRead?"READ":countedWrite?"WRITE":"SEEK";
+            require(rights.rights().contains(right),"Actual file capability lacks selected service right");
             IssuedFile actual=issuedFiles.get(handle.word("payload_ref"));require(actual!=null&&actual.actor()==occurrence.actor()&&actual.type()==handleType&&actual.handle().equals(handleKey)&&actual.scope()==capability.word("scope")&&actual.lifetime()==capability.word("lifetime"),"Actual held seek capability has no retained file issuance");
             supervisor.verifyControllerNativeProof(actual.evidence());handleOrigin=actual.evidence();require(!retiredHandles.containsKey(actual.payload()),"Actual file handle already retired");
             if(close){effect=backend.closeEffect(handleKey,effectId);handleAdmission=backend.inspectClose(handleKey,effect,deadline).evidence();operands=Json.obj("handle_descriptor",Long.toString(handleId),"handle",capability.word("handle"),"handle_generation",capability.word("generation"));}
-            else{effect=backend.seekEffect(handleKey,effectId);var origin=R8LinuxServiceEffects.Origin.values()[Math.toIntExact(call.word("origin"))];var admitted=backend.inspectSeek(handleKey,effect,origin,deadline);
+            else if(counted){
+                String bufferType=argumentType(argumentLayout,declarations,"reference");long bufferTypeIndex=R8Budget.unsigned(indices.get(bufferType));
+                var bufferDeclaration=Json.object(declarations.get(bufferType).get("definition"));
+                require("ORDINARY".equals(bufferDeclaration.get("access_mode")),"Actual counted stream reference requires ordinary access");
+                countedBuffer=countedBuffer(access,call,bufferTypeIndex,occurrence,countedRead);
+                effect=backend.countedEffect(handleKey,effectId,site.service());
+                var admitted=backend.inspectCounted(handleKey,effect,countedRead,countedBuffer.requested(),deadline);
+                handleAdmission=admitted.evidence();
+                operands=Json.obj("handle_descriptor",Long.toString(handleId),"handle",capability.word("handle"),"handle_generation",capability.word("generation"),
+                        "buffer_descriptor",Long.toString(countedBuffer.descriptor()),"buffer_type",bufferType,"requested",Long.toString(countedBuffer.requested()),
+                        "actual_buffer_ref",countedBuffer.evidence().wire());
+            }else{effect=backend.seekEffect(handleKey,effectId);var origin=R8LinuxServiceEffects.Origin.values()[Math.toIntExact(call.word("origin"))];var admitted=backend.inspectSeek(handleKey,effect,origin,deadline);
             handleAdmission=admitted.evidence();operands=Json.obj("handle_descriptor",Long.toString(handleId),"handle",capability.word("handle"),"handle_generation",capability.word("generation"),"offset",Long.toString(call.word("offset")),"origin",origin.name());}
         }
         target.local().binding().grant().requireEffect(effect.effectId(),effect.serviceId(),lease.plan.operationId(),effect.resourceId());
-        Ref physical=evidence("linux-service-source-readback","ACTUAL_LINUX_SERVICE_SOURCE_READBACK","actual_occurrence_ref",occurrence.proof().wire(),"actual_handle_descriptor_ref",retainBytes("linux-service-handle-descriptor",handle.bytes()).wire(),"actual_capability_payload_ref",retainBytes("linux-service-handle-payload",capability.bytes()).wire(),"actual_token_descriptor_ref",retainBytes("linux-service-token-descriptor",token.bytes()).wire(),"actual_token_payload_ref",retainBytes("linux-service-token-payload",effectToken.bytes()).wire(),"actual_predecessor_ref",predecessorRef==null?null:predecessorRef.wire(),"actual_entry_token_ref",entryTokenRef==null?null:entryTokenRef.wire(),"actual_handle_issuance_ref",handleOrigin.wire(),"actual_path_ref",pathProof==null?null:pathProof.wire(),"actual_handle_admission_ref",handleAdmission.wire());
+        Ref physical=evidence("linux-service-source-readback","ACTUAL_LINUX_SERVICE_SOURCE_READBACK","actual_occurrence_ref",occurrence.proof().wire(),"actual_handle_descriptor_ref",retainBytes("linux-service-handle-descriptor",handle.bytes()).wire(),"actual_capability_payload_ref",retainBytes("linux-service-handle-payload",capability.bytes()).wire(),"actual_token_descriptor_ref",retainBytes("linux-service-token-descriptor",token.bytes()).wire(),"actual_token_payload_ref",retainBytes("linux-service-token-payload",effectToken.bytes()).wire(),"actual_predecessor_ref",predecessorRef==null?null:predecessorRef.wire(),"actual_entry_token_ref",entryTokenRef==null?null:entryTokenRef.wire(),"actual_handle_issuance_ref",handleOrigin.wire(), "actual_path_ref",pathProof==null?null:pathProof.wire(),"actual_counted_buffer_ref",countedBuffer==null?null:countedBuffer.evidence().wire(),"actual_handle_admission_ref",handleAdmission.wire());
         Ref values=evidence("linux-service-input-values","ACTUAL_LINUX_SERVICE_INPUT_VALUES","actual_source_ref",physical.wire(),"actual_operands",operands,"effect_token",canonical);
         Ref authority=evidence("linux-service-input-authority","ACTUAL_LINUX_SERVICE_INPUT_AUTHORITY","actual_source_ref",physical.wire(),"actual_service_binding_ref",service.wire(),"actual_effect_id",effect.effectId(),"actual_effect_resource_id",effect.resourceId(),"actual_handle_admission_ref",handleAdmission.wire(),"actual_authorization_ref",lease.plan.authorization().wire());
-        return new Source(physical,typed,identity,effect,fileOpen?null:handleKey,handleId,occurrence.actor(),occurrence.generation(),occurrence.scope(),occurrence.worker(),occurrence.workerGeneration(),occurrence.sequence(),occurrence.ordinal(),occurrence.reservation(),occurrence.outcomeSequence(),call.word("effect"),tokenPayload,domainId,sequence,predecessor,canonical,values,authority,predecessorRef,open);
+        return new Source(physical,typed,identity,effect,fileOpen?null:handleKey,handleId,occurrence.actor(),occurrence.generation(),occurrence.scope(),occurrence.worker(),occurrence.workerGeneration(),occurrence.sequence(),occurrence.ordinal(),occurrence.reservation(),occurrence.outcomeSequence(),call.word("effect"),tokenPayload,domainId,sequence,predecessor,canonical,values,authority,predecessorRef,open,countedBuffer);
     }
 
     private static Ref reference(Map<String,Object> source,String key){var ref=R8EvidenceStore.ContentRef.read(source.get(key));require(ref.present(),"Actual native source reference unavailable: "+key);return new Ref(ref.artifactId(),ref.sha256(),ref.sizeBytes(),ref.mediaType(),ref.location());}
@@ -195,6 +210,176 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
     private byte[] pathBits(CallbackAccess access,long id,long size,long first,long last)throws IOException{
         Row slice=find(access,table(access,SLICE),id);long byteSize=Math.addExact(size,7)/8;
         require(slice.word("element_kind")==code("ENUM_SLICE_KIND","INIT_BITMAP")&&slice.word("element_stride")==1&&slice.word("used_count")==byteSize&&slice.word("state")==code("ENUM_ALLOC_STATE","LIVE")&&last<byteSize,"Actual path bitmap extent differs");protectedExtent(slice,byteSize);byte[] bits=access.read(Math.addExact(slice.word("base"),first),Math.toIntExact(last-first+1));require(bits.length==last-first+1,"Actual path bitmap readback differs");return bits;
+    }
+
+    private record CountedPin(Row descriptor,Row reference,Row allocation,Row lease,long address,long offset,long extent){}
+    private void inBacking(long charge,long address,long extent){
+        require(charge>0&&address>0&&extent>0&&target.local().runtimeBackings().regions().stream()
+                .anyMatch(r->r.charge()==charge&&address>=r.address().longValueExact()&&extent<=r.bytes()&&address-r.address().longValueExact()<=r.bytes()-extent),
+                "Actual counted storage is outside protected admitted backing");
+    }
+    private CountedPin countedPin(CallbackAccess access,long descriptorId,long type,long leaseId,long requested,Occurrence occurrence,boolean receiving,boolean released)throws IOException{
+        Row descriptor=descriptor(access,descriptorId,"reference",type,occurrence);
+        Row reference=payload(access,descriptor,"REFERENCE_PAYLOAD","ReferencePayload");
+        Row allocation=find(access,table(access,"AllocationHeader"),reference.word("allocation_id"));
+        long offset=reference.word("offset"),size=allocation.word("size_bytes"),end=Math.addExact(offset,requested);
+        long rights=receiving?3:1,charge=allocation.word("charge_id");
+        require(requested>0&&reference.word("generation")==allocation.word("generation")
+                &&allocation.word("state")==code("ENUM_ALLOC_STATE","LIVE")
+                &&allocation.word("shared_mode")==code("ENUM_SHARED_MODE","EXCLUSIVE")
+                &&allocation.word("owner_actor_id")==occurrence.actor()&&reference.word("owner_actor_id")==occurrence.actor()
+                &&reference.word("lifetime_id")==allocation.word("lifetime_id")&&(reference.word("rights_mask")&rights)==rights
+                &&(allocation.word("rights_mask")&rights)==rights&&reference.word("lower_bound")<=offset&&offset>=0
+                &&end<=reference.word("upper_bound")&&reference.word("upper_bound")<=size,"Actual counted reference identity, range or authority differs");
+        long base=allocation.word("physical_base"),charged=allocation.word("charged_extent_bytes");
+        require(charged>=size,"Actual counted allocation charge extent differs");inBacking(charge,base,charged);
+        Row pin=find(access,table(access,"LeaseRecord"),leaseId);
+        long expectedState=code("ENUM_LEASE_STATE",released?"RELEASED":"ACTIVE"),expectedPins=released?0:1;
+        require(pin.word("state")==expectedState&&pin.word("pin_count")==expectedPins&&allocation.word("pin_count")==expectedPins
+                &&pin.word("allocation_id")==reference.word("allocation_id")&&pin.word("generation")==reference.word("generation")
+                &&pin.word("holder_scope")==occurrence.scope()&&pin.word("lower")==offset&&pin.word("upper")==end
+                &&pin.word("access")==code("ENUM_LEASE_ACCESS",receiving?"WRITE":"READ")&&pin.word("parent_lease")==reference.word("lease_id")
+                &&pin.word("shared_scope")==0,"Actual counted ordinary pin custody differs");
+        require(containsId(access,allocation.word("lease_table_ref"),leaseId),"Actual counted pin is absent from the allocation lease index");
+        return new CountedPin(descriptor,reference,allocation,pin,Math.addExact(base,offset),offset,requested);
+    }
+    private List<Long> ids(CallbackAccess access,long sliceId)throws IOException{
+        Row slice=find(access,table(access,SLICE),sliceId);
+        long used=slice.word("used_count");
+        require(slice.word("element_kind")==code("ENUM_SLICE_KIND","ID_WORD")&&slice.word("element_stride")==8
+                &&used>=0&&used<=slice.word("capacity_count")&&used<=target.local().binding().grant().profile().cap("record_count")
+                &&slice.word("state")==code("ENUM_ALLOC_STATE","LIVE"),"Actual protected ID index geometry differs");
+        if(used==0)return List.of();
+        long bytes=Math.multiplyExact(used,8);protectedExtent(slice,bytes);
+        List<Long> values=new ArrayList<>();long prior=0;
+        for(long i=0;i<used;i++){
+            long id=ByteBuffer.wrap(access.read(Math.addExact(slice.word("base"),Math.multiplyExact(i,8)),8)).order(ByteOrder.LITTLE_ENDIAN).getLong();
+            require(id>prior,"Actual protected ID index is not strictly ordered");values.add(id);prior=id;
+        }
+        return List.copyOf(values);
+    }
+    private boolean containsId(CallbackAccess access,long sliceId,long wanted)throws IOException{return ids(access,sliceId).contains(wanted);}
+    private void verifyCountedInit(CallbackAccess access,CountedPin actual,long count)throws IOException{
+        if(count==0)return;
+        long size=actual.allocation().word("size_bytes"),offset=actual.offset(),first=offset/8,last=(Math.addExact(offset,count)-1)/8;
+        Row init=find(access,table(access,"InitMapRecord"),actual.allocation().word("init_bitmap_ref"));
+        require(init.word("byte_size")==size,"Actual counted initialization map extent differs");
+        byte[] known=null;
+        if(init.word("evidence")==code("ENUM_INIT_EVIDENCE","PARTIAL"))known=pathBits(access,init.word("known_bits"),size,first,last);
+        else require(init.word("evidence")==code("ENUM_INIT_EVIDENCE","KNOWN"),"Actual counted initialization is unresolved");
+        byte[] initialized=pathBits(access,init.word("initialized_bits"),size,first,last);
+        for(long at=offset;at<offset+count;at++){int index=Math.toIntExact(at/8-first),mask=1<<(at%8);
+            require((initialized[index]&mask)!=0&&(known==null||(known[index]&mask)!=0),"Actual counted prefix is not fully initialized and known");}
+    }
+    private void verifyCountedCells(CallbackAccess access,CountedPin actual,long count,boolean afterReceive)throws IOException{
+        if(count==0)return;
+        long id=actual.reference().word("allocation_id"),generation=actual.reference().word("generation"),end=Math.addExact(actual.offset(),count);
+        Table cells=table(access,"TypedCellRecord"),types=table(access,"TypeLayoutRecord");
+        for(long cellId:ids(access,actual.allocation().word("cell_table_ref"))){
+            Row cell=find(access,cells,cellId);long lo=cell.word("lower"),hi=cell.word("upper");
+            require(cell.word("allocation_id")==id&&cell.word("generation")==generation&&lo>=0&&lo<=hi&&hi<=actual.allocation().word("size_bytes"),"Actual counted typed cell index differs");
+            if(lo>=hi||hi<=actual.offset()||lo>=end)continue;
+            long state=cell.word("value_state");
+            require(state!=code("ENUM_VALUE_STATE","UNKNOWN"),"Actual counted typed cell custody unresolved");
+            if(state==code("ENUM_VALUE_STATE","VALID")){
+                require(!afterReceive&&cell.word("owner_scope")==0&&(find(access,types,cell.word("type_index")).word("lifecycle_flags")&128)==0,"Actual counted receive overlaps an undisposed typed owner or retains a stale cell");
+            }
+        }
+    }
+    private static long eventWord(byte[] bytes,int offset){return ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getLong(offset);}
+    private byte[] countedPinEvent(CallbackAccess access,Occurrence current,long site,CountedPin actual,long observation,boolean released)throws IOException{
+        long guard=root.guard().longValueExact();byte[] prefix=access.read(guard,176);
+        require(eventWord(prefix,0)==ByteBuffer.wrap("AICGOP1\0".getBytes(StandardCharsets.US_ASCII)).order(ByteOrder.LITTLE_ENDIAN).getLong()
+                &&eventWord(prefix,8)==4&&eventWord(prefix,24)==target.local().binding().runtime().runtimeInstance()
+                &&eventWord(prefix,32)==target.local().binding().runtime().ledgerId()
+                &&eventWord(prefix,40)==target.local().binding().runtime().generation()
+                &&eventWord(prefix,48)==target.local().binding().runtime().authorityId(),"Actual counted memory event root differs");
+        inBacking(eventWord(prefix,72),guard,176);
+        long base=eventWord(prefix,104),capacity=eventWord(prefix,112),charge=eventWord(prefix,120),used=eventWord(prefix,160);
+        int stride=R8NativeOperationGuardRoot.MEMORY_EVENT_BYTES;
+        require(used>0&&used<=capacity&&capacity<=target.local().binding().grant().profile().cap("record_count"),"Actual counted memory event capacity differs");
+        inBacking(charge,base,Math.multiplyExact(capacity,stride));byte[] selected=null;
+        long accessCode=actual.lease().word("access");
+        for(long i=0;i<used;i++){
+            require(System.nanoTime()-deadline<0,"Actual counted pin observation deadline reached");
+            byte[] row=access.read(Math.addExact(base,Math.multiplyExact(i,stride)),stride);
+            if(observation>0&&eventWord(row,0)!=observation)continue;
+            if(eventWord(row,72)!=R8NativeOperationEvents.LEASE||eventWord(row,152)!=actual.lease().word("lease_id")||eventWord(row,208)!=(released?1:0))continue;
+            require(selected==null&&eventWord(row,80)==R8NativeOperationEvents.KNOWN&&eventWord(row,16)==eventWord(prefix,24)
+                    &&eventWord(row,24)==eventWord(prefix,40)&&eventWord(row,32)==site&&eventWord(row,40)==current.actor()
+                    &&eventWord(row,48)==current.generation()&&eventWord(row,56)==current.sequence()&&eventWord(row,64)==current.ordinal()
+                    &&eventWord(row,88)==charge&&eventWord(row,104)==current.scope()&&eventWord(row,128)==current.worker()
+                    &&eventWord(row,136)==current.workerGeneration()&&eventWord(row,144)==actual.descriptor().word("descriptor_id")
+                    &&eventWord(row,160)==actual.reference().word("allocation_id")&&eventWord(row,168)==actual.reference().word("generation")
+                    &&eventWord(row,176)==current.scope()&&eventWord(row,184)==actual.offset()
+                    &&eventWord(row,192)==Math.addExact(actual.offset(),actual.extent())&&eventWord(row,200)==accessCode
+                    &&(released?eventWord(row,216)>0:eventWord(row,216)==0),"Actual counted pin event does not bind exact occurrence and range");
+            selected=row;
+        }
+        require(selected!=null,"Actual counted pin event is not durably recorded in protected memory");return selected;
+    }
+    private CountedBuffer countedBuffer(CallbackAccess access,Invocation call,long type,Occurrence current,boolean receiving)throws IOException{
+        long requested=call.word("length"),descriptorId=call.word("buffer"),leaseId=call.word("pin"),observation=call.word("pin_observation");
+        require(requested>=0&&requested<=target.local().binding().grant().profile().cap("per_file_bytes")&&requested<=Integer.MAX_VALUE-8L,"Actual counted request exceeds admitted byte extent");
+        if(requested==0){
+            require(leaseId==0&&observation==0,"Zero counted request must not pin or touch bytes");
+            Ref proof=evidence("linux-counted-zero-buffer","ACTUAL_LINUX_COUNTED_BUFFER_ADMISSION","actual_occurrence_ref",current.proof().wire(),"source_site",Long.toString(call.sourceSite()),
+                    "actor",Long.toString(current.actor()),"scope",Long.toString(current.scope()),"descriptor",Long.toString(descriptorId),"requested","0","pin","0","receiving",receiving);
+            return new CountedBuffer(descriptorId,type,0,0,0,0,0,0,0,0,0,current.scope(),current.actor(),call.sourceSite(),receiving,proof);
+        }
+        require(observation>0,"Actual counted pin observation unavailable");
+        var actual=countedPin(access,descriptorId,type,leaseId,requested,current,receiving,false);
+        byte[] pinEvent=countedPinEvent(access,current,call.sourceSite(),actual,observation,false);
+        if(receiving)verifyCountedCells(access,actual,requested,false);else verifyCountedInit(access,actual,requested);
+        Ref proof=evidence("linux-counted-buffer-admission","ACTUAL_LINUX_COUNTED_BUFFER_ADMISSION","actual_occurrence_ref",current.proof().wire(),
+                "source_site",Long.toString(call.sourceSite()),"actor",Long.toString(current.actor()),"scope",Long.toString(current.scope()),"descriptor",Long.toString(descriptorId),
+                "type_index",Long.toString(type),"allocation",Long.toString(actual.reference().word("allocation_id")),"generation",Long.toString(actual.reference().word("generation")),
+                "offset",Long.toString(actual.offset()),"address",Long.toString(actual.address()),"extent",Long.toString(requested),"requested",Long.toString(requested),
+                "pin",Long.toString(leaseId),"pin_observation",Long.toString(observation),"backing_charge",Long.toString(actual.allocation().word("charge_id")),"receiving",receiving,
+                "actual_descriptor_ref",retainBytes("linux-counted-reference-descriptor",actual.descriptor().bytes()).wire(),
+                "actual_reference_ref",retainBytes("linux-counted-reference-payload",actual.reference().bytes()).wire(),
+                "actual_allocation_ref",retainBytes("linux-counted-allocation",actual.allocation().bytes()).wire(),
+                "actual_pin_ref",retainBytes("linux-counted-pin",actual.lease().bytes()).wire(),"actual_pin_event_ref",retainBytes("linux-counted-pin-event",pinEvent).wire());
+        return new CountedBuffer(descriptorId,type,actual.reference().word("allocation_id"),actual.reference().word("generation"),actual.offset(),actual.address(),requested,requested,
+                leaseId,observation,actual.allocation().word("charge_id"),current.scope(),current.actor(),call.sourceSite(),receiving,proof);
+    }
+    private Occurrence countedOccurrence(Source source,CallbackAccess access)throws IOException{
+        CountedBuffer buffer=Objects.requireNonNull(source.counted());supervisor.verifyControllerNativeProof(buffer.evidence());
+        Occurrence current=occurrence(buffer.sourceSite(),access);
+        require(current.actor()==source.actor()&&current.generation()==source.actorGeneration()&&current.scope()==source.scope()
+                &&current.sequence()==source.semanticSequence()&&current.ordinal()==source.ordinal()&&current.reservation()==source.outcomeReservation(),"Actual counted source occurrence changed");return current;
+    }
+    private CountedPin reobserveCounted(Source source,CallbackAccess access,Occurrence current,boolean released)throws IOException{
+        CountedBuffer buffer=source.counted();var actual=countedPin(access,buffer.descriptor(),buffer.typeIndex(),buffer.pinLease(),buffer.requested(),current,buffer.receiving(),released);
+        require(actual.reference().word("allocation_id")==buffer.allocation()&&actual.reference().word("generation")==buffer.generation()
+                &&actual.address()==buffer.address()&&actual.offset()==buffer.offset()&&actual.allocation().word("charge_id")==buffer.backingCharge(),"Actual counted buffer admission changed");return actual;
+    }
+    @Override public synchronized Ref verifyCountedPrefix(Source source,CallbackAccess access,byte[] expected,long count)throws IOException{
+        CountedBuffer buffer=Objects.requireNonNull(source.counted());Occurrence current=countedOccurrence(source,access);
+        require(buffer.requested()>0&&count>=0&&count<=buffer.requested()&&expected.length==count,"Actual counted prefix differs from admitted bound");
+        var actual=reobserveCounted(source,access,current,false);countedPinEvent(access,current,buffer.sourceSite(),actual,buffer.pinObservation(),false);
+        verifyCountedInit(access,actual,count);if(buffer.receiving())verifyCountedCells(access,actual,count,true);
+        if(count>0)require(Arrays.equals(access.read(actual.address(),expected.length),expected),"Actual counted buffer prefix differs from confirmed OS bytes");
+        return evidence("linux-counted-prefix-verification","ACTUAL_LINUX_COUNTED_PREFIX_VERIFICATION","actual_buffer_ref",buffer.evidence().wire(),
+                "actual_occurrence_ref",current.proof().wire(),"confirmed_count",Long.toString(count),"actual_prefix_sha256",Archive.sha256(expected),"actual_init_prefix_confirmed",true,"actual_cells_invalidated",buffer.receiving());
+    }
+    @Override public synchronized Ref verifyCountedRelease(Source source,CallbackAccess access)throws IOException{
+        CountedBuffer buffer=Objects.requireNonNull(source.counted());Occurrence current=countedOccurrence(source,access);
+        if(buffer.requested()==0)return evidence("linux-counted-zero-pin-settlement","ACTUAL_LINUX_COUNTED_PIN_SETTLEMENT","actual_buffer_ref",buffer.evidence().wire(),"actual_occurrence_ref",current.proof().wire(),"no_pin",true);
+        var actual=reobserveCounted(source,access,current,true);
+        byte[] release=countedPinEvent(access,current,buffer.sourceSite(),actual,0,true);
+        return evidence("linux-counted-pin-settlement","ACTUAL_LINUX_COUNTED_PIN_SETTLEMENT","actual_buffer_ref",buffer.evidence().wire(),
+                "actual_occurrence_ref",current.proof().wire(),"actual_released_lease_ref",retainBytes("linux-counted-released-lease",actual.lease().bytes()).wire(),
+                "actual_release_event_ref",retainBytes("linux-counted-release-event",release).wire(),"release_observation",Long.toString(eventWord(release,0)));
+    }
+    @Override public synchronized Successor zeroCounted(Source source,CallbackAccess access)throws IOException{
+        require(source.counted()!=null&&source.counted().requested()==0&&!pending.containsKey(source.token())&&!settled.containsKey(source.token()),"Actual zero-count token custody differs");
+        countedOccurrence(source,access);Table descriptors=table(access,DESCRIPTOR);Row original=find(access,descriptors,source.token());
+        require(original.word("state")==code("ENUM_VALUE_STATE","LIVE")&&original.word("payload_ref")==source.tokenPayload()&&original.word("owner_actor_id")==source.actor()&&original.word("scope_id")==source.scope(),"Actual zero-count original token differs");
+        Row token=payload(access,original,"EFFECT_TOKEN_PAYLOAD",TOKEN);
+        require(token.word("sequence")==source.sequence()&&token.word("domain")==source.domain()&&token.word("predecessor")==source.predecessor(),"Actual zero-count token chain changed");
+        Ref proof=evidence("linux-counted-zero-token","ACTUAL_LINUX_COUNTED_ZERO_TOKEN_TRANSFER","actual_source_ref",source.evidence().wire(),"actual_original_descriptor_ref",retainBytes("linux-counted-zero-token-descriptor",original.bytes()).wire(),"actual_original_payload_ref",retainBytes("linux-counted-zero-token-payload",token.bytes()).wire(),"actual_external_dispatch",false);
+        var successor=new Successor(source.token(),source.tokenPayload(),code("ENUM_VALUE_STATE","LIVE"),proof,source.canonicalToken());settled.put(source.token(),successor);return successor;
     }
 
     @Override public synchronized long identity(CallbackAccess access)throws IOException{
@@ -278,7 +463,11 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         var successor=Objects.requireNonNull(settled.get(source.token()),"Actual settled successor unavailable");Occurrence actual=occurrence(call.sourceSite(),access);
         require(actual.actor()==source.actor()&&actual.generation()==source.actorGeneration()&&actual.scope()==source.scope()&&actual.sequence()==source.semanticSequence()&&actual.ordinal()==source.ordinal()&&actual.reservation()==source.outcomeReservation(),"Actual publication occurrence differs");
         Table table=table(access,DESCRIPTOR);Row prior=find(access,table,source.token()),next=find(access,table,successor.token());
-        require(prior.word("state")==code("ENUM_VALUE_STATE","MOVED")&&prior.word("payload_ref")==source.tokenPayload()&&next.word("state")==code("ENUM_VALUE_STATE","LIVE")&&next.word("scope_id")==source.scope()&&next.word("owner_actor_id")==source.actor()&&next.word("payload_ref")==successor.tokenPayload(),"Actual publication token custody differs");
+        boolean zeroCounted=source.counted()!=null&&source.counted().requested()==0;
+        require(prior.word("state")==code("ENUM_VALUE_STATE",zeroCounted?"LIVE":"MOVED")&&prior.word("payload_ref")==source.tokenPayload()
+                &&next.word("state")==code("ENUM_VALUE_STATE","LIVE")&&next.word("scope_id")==source.scope()&&next.word("owner_actor_id")==source.actor()
+                &&next.word("payload_ref")==successor.tokenPayload()&&(!zeroCounted||successor.token()==source.token()),"Actual publication token custody differs");
+        if(zeroCounted)settled.remove(source.token());
         Ref handleProof=null;
         if(source.open()!=null){var issued=issuedByToken.get(source.token());require(issued!=null,"Actual file result capability issuance unavailable for publication");Row handle=descriptor(access,issued.descriptor(),"capability_handle",issued.type(),actual),value=payload(access,handle,"CAPABILITY_PAYLOAD",CAPABILITY);require(handle.word("payload_ref")==issued.payload()&&value.word("handle")==issued.handle().id().longValueExact()&&value.word("generation")==issued.handle().generation().longValueExact()&&value.word("owner_actor")==source.actor()&&value.word("scope")==issued.scope()&&value.word("lifetime")==issued.lifetime(),"Actual file result capability changed before publication");handleProof=issued.evidence();}
         else if(source.effect().serviceId().equals("io.handle.close")){Row closed=find(access,table,source.handleDescriptor());handleProof=retiredHandles.get(closed.word("payload_ref"));require(closed.word("state")==code("ENUM_VALUE_STATE","CLOSED")&&handleProof!=null,"Actual closed file capability retirement changed before publication");}

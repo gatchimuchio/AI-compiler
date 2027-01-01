@@ -38,6 +38,7 @@ final class R8LinuxServiceEffects {
     /** Actual serialized cursor and held file identity, observed before dispatch. */
     record SeekAdmission(HandleKey handle,String fileSlot,EffectKey effect,long cursor,long originBase,Ref evidence){}
     record CloseAdmission(HandleKey handle,String fileSlot,EffectKey effect,Ref evidence){}
+    record CountedAdmission(HandleKey handle,String fileSlot,EffectKey effect,long requested,boolean receiving,Ref evidence){}
     /** The exclusive namespace, exact authorized name and identities observed before effect start. */
     record OpenAdmission(String fileSlot,String pathSha256,String rootIdentity,R8Policy.RootAccess rootAccess,FileIdentity rootFileIdentity,FileIdentity parentFileIdentity,FileIdentity target,Ref evidence){}
     private record Handle(HandleKey key,FileAllowance allowance,OpenMode mode,int fd,FileIdentity identity,String pathSha256,String resourceId){}
@@ -150,11 +151,43 @@ final class R8LinuxServiceEffects {
 
     synchronized Result read(Ticket ticket,EffectKey effect,HandleKey handle,long requested,Map<String,Long> otherCounters,long deadline){
         Admission admitted=admit(ticket,effect,"io.stream.read",requested,deadline);Handle actual=handle(handle,true,false);verifyHandleResource(admitted,actual);boundedTransfer(requested);room("io_bytes",requested,otherCounters);Pending started=begin(ticket,admitted,effect,Json.obj("owned_handle",keyWire(handle),"requested",Long.toString(requested)));
-        return execute(started,()->{verifyHandle(actual);byte[] bytes=api.read(actual.fd(),Math.toIntExact(requested));consume("io_bytes",bytes.length);consumeEffect(effect,bytes.length);return new Actual(R8EffectRuntime.Kind.COMPLETED,0,Json.obj("owned_handle",keyWire(handle),"count",Integer.toString(bytes.length),"eof",requested>0&&bytes.length==0),bytes);});
+        return execute(started,()->{verifyHandle(actual);FileIdentity before=identity(actual.fd());long prior=cursor(actual.fd(),before);byte[] bytes;
+            try{bytes=api.read(actual.fd(),Math.toIntExact(requested));}catch(NativeFailure failure){FileIdentity after=identity(actual.fd());require(before.sameFile(after)&&cursor(actual.fd(),after)==prior,"Actual failed read changed held file cursor");return new Actual(R8EffectRuntime.Kind.KNOWN_ERROR,failure.error,Json.obj("owned_handle",keyWire(handle),"count","0","actual_count_known",true,"eof",false,"temporary",failure.error==11,"actual_cursor_before",Long.toString(prior),"actual_cursor_after",Long.toString(prior)),null);}
+            consume("io_bytes",bytes.length);consumeEffect(effect,bytes.length);FileIdentity after=identity(actual.fd());long current=cursor(actual.fd(),after);require(before.sameFile(after)&&current==Math.addExact(prior,bytes.length),"Actual received file prefix differs from observed cursor");
+            return new Actual(R8EffectRuntime.Kind.COMPLETED,0,Json.obj("owned_handle",keyWire(handle),"count",Integer.toString(bytes.length),"actual_count_known",true,"eof",requested>0&&bytes.length==0,"temporary",false,"actual_cursor_before",Long.toString(prior),"actual_cursor_after",Long.toString(current)),bytes);});
     }
     synchronized Result write(Ticket ticket,EffectKey effect,HandleKey handle,byte[] bytes,Map<String,Long> otherCounters,long deadline){
         byte[] exact=bytes.clone();Admission admitted=admit(ticket,effect,"io.stream.write",exact.length,deadline);Handle actual=handle(handle,false,true);verifyHandleResource(admitted,actual);boundedTransfer(exact.length);room("io_bytes",exact.length,otherCounters);room("filesystem_write_bytes",exact.length,otherCounters);Pending started=begin(ticket,admitted,effect,Json.obj("owned_handle",keyWire(handle),"requested",Integer.toString(exact.length),"actual_input_sha256",Archive.sha256(exact)));
-        return execute(started,()->{verifyHandle(actual);long count=api.write(actual.fd(),exact);require(count>=0&&count<=exact.length,"Actual native write count differs from admitted extent");consume("io_bytes",count);consume("filesystem_write_bytes",count);consumeEffect(effect,count);return new Actual(count==exact.length?R8EffectRuntime.Kind.COMPLETED:R8EffectRuntime.Kind.PARTIAL,0,Json.obj("owned_handle",keyWire(handle),"count",Long.toString(count),"actual_input_prefix_sha256",Archive.sha256(Arrays.copyOf(exact,Math.toIntExact(count)))),null);});
+        return execute(started,()->{verifyHandle(actual);FileIdentity before=identity(actual.fd());long prior=cursor(actual.fd(),before),base=actual.mode()==OpenMode.APPEND_EXISTING?before.size():prior,count;
+            try{count=api.write(actual.fd(),exact);}catch(NativeFailure failure){
+                FileIdentity after=identity(actual.fd());long current=cursor(actual.fd(),after);
+                // EINTR/EAGAIN before any accepted byte have a known empty
+                // prefix; other failure types do not justify an empty-write claim.
+                if((failure.error==4||failure.error==11)&&before.sameFile(after)&&after.size()==before.size()&&current==prior)
+                    return new Actual(R8EffectRuntime.Kind.KNOWN_ERROR,failure.error,Json.obj("owned_handle",keyWire(handle),"count","0","actual_count_known",true,"actual_cursor_before",Long.toString(prior),"actual_cursor_after",Long.toString(current)),null);
+                return new Actual(R8EffectRuntime.Kind.UNKNOWN,failure.error,Json.obj("owned_handle",keyWire(handle),"actual_count_known",false,"actual_started_action_outcome_unresolved",true),null);
+            }
+            require(count>=0&&count<=exact.length,"Actual native write count differs from admitted extent");consume("io_bytes",count);consume("filesystem_write_bytes",count);consumeEffect(effect,count);
+            FileIdentity after=identity(actual.fd());long current=cursor(actual.fd(),after),end=Math.addExact(base,count);require(before.sameFile(after)&&current==(count==0?prior:end)&&after.size()==(count==0?before.size():Math.max(before.size(),end)),"Actual accepted write prefix differs from observed file cursor or length");
+            return new Actual(count==exact.length?R8EffectRuntime.Kind.COMPLETED:R8EffectRuntime.Kind.PARTIAL,0,Json.obj("owned_handle",keyWire(handle),"count",Long.toString(count),"actual_count_known",true,"actual_input_prefix_sha256",Archive.sha256(Arrays.copyOf(exact,Math.toIntExact(count))),"actual_cursor_before",Long.toString(prior),"actual_cursor_after",Long.toString(current)),null);});
+    }
+    synchronized EffectKey countedEffect(HandleKey key,String effectId,String service){
+        require(Set.of("io.stream.read","io.stream.write").contains(service),"Actual counted stream service differs");
+        Handle actual=handle(key,service.equals("io.stream.read"),service.equals("io.stream.write"));var effect=new EffectKey(effectId,service,actual.resourceId());require(effectLease.reservation.effects().containsKey(effect),"Actual held file has no exact counted service reservation");return effect;
+    }
+    synchronized CountedAdmission inspectCounted(HandleKey key,EffectKey effect,boolean receiving,long requested,long deadline)throws IOException{
+        require(!unknown&&!retired&&System.nanoTime()-deadline<0&&Instant.now().isBefore(grant.expiry()),"Actual Linux counted stream custody closed or expired");
+        require((receiving?"io.stream.read":"io.stream.write").equals(effect.serviceId()),"Actual counted stream effect differs");
+        grant.requireEffect(effect.effectId(),effect.serviceId(),effectLease.plan.operationId(),effect.resourceId());Usage limit=effectLease.reservation.effects().get(effect),used=effects.getOrDefault(effect,new Usage(0,0));
+        require(limit!=null&&requested>=0&&(requested==0?used.uses()<=limit.uses():used.uses()<limit.uses())&&requested<=limit.bytes()-used.bytes(),"Actual counted stream effect reservation exhausted or absent");boundedTransfer(requested);
+        Handle actual=handle(key,receiving,!receiving);require(Objects.equals(actual.resourceId(),effect.resourceId()),"Actual counted stream resource differs from file issuance");verifyHandle(actual);
+        Ref proof=supervisor.retainMetadata("linux-owned-file-counted-admission",Json.obj("kind","ACTUAL_LINUX_OWNED_FILE_COUNTED_ADMISSION","identity",effectLease.plan.identity(),"lease_id",effectLease.id,"effect_id",effect.effectId(),"resource_id",effect.resourceId(),"owned_handle",keyWire(key),"actual_file_slot",actual.allowance().slotId(),"actual_file_identity",identity(actual.fd()).wire(),"actual_requested",Long.toString(requested),"actual_receiving",receiving,"actual_dispatch_started",false));
+        return new CountedAdmission(key,actual.allowance().slotId(),effect,requested,receiving,proof);
+    }
+    synchronized void preflightCountedCounters(CountedAdmission admitted,Map<String,Long> otherCounters,long deadline)throws IOException{
+        var current=inspectCounted(admitted.handle(),admitted.effect(),admitted.receiving(),admitted.requested(),deadline);
+        require(admitted.fileSlot().equals(current.fileSlot()),"Actual counted stream resource changed before start");
+        room("io_bytes",admitted.requested(),otherCounters);if(!admitted.receiving())room("filesystem_write_bytes",admitted.requested(),otherCounters);
     }
     synchronized SeekAdmission inspectSeek(HandleKey key,EffectKey effect,Origin origin,long deadline)throws IOException{
         Objects.requireNonNull(origin);

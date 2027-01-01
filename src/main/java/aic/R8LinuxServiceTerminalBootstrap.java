@@ -24,7 +24,7 @@ final class R8LinuxServiceTerminalBootstrap {
     }
     record Result(Endpoint endpoint,Ref publication,List<Installation> installations){Result{installations=List.copyOf(installations);}}
     private static final Set<String> SUPPORTED=Set.of("io.file.open","file.identity.observe","io.file.delete","io.stream.read","io.stream.write","io.stream.seek","io.stream.flush","io.handle.close");
-    private static final List<Role> TERMINAL_BACKINGS=List.of(Role.CONTROL_FRAME,Role.CONTROL_BITMAP,Role.EVIDENCE_FRAME,Role.EVIDENCE_BITMAP,Role.CAPTURE_FRAME,Role.CAPTURE_BITMAP,Role.CARRIER_FRAME,Role.CARRIER_BITMAP);
+    private static final List<Role> TERMINAL_BACKINGS=List.of(Role.CONTROL_FRAME,Role.CONTROL_BITMAP,Role.EVIDENCE_FRAME,Role.EVIDENCE_BITMAP,Role.CAPTURE_FRAME,Role.CAPTURE_BITMAP,Role.CARRIER_FRAME,Role.CARRIER_BITMAP,Role.PARTIAL_CARRIER_FRAME,Role.PARTIAL_CARRIER_BITMAP,Role.COUNTED_CELL_SCRATCH);
     private final Binding binding;
     private final R8NativeBootstrapHeap heap;
     private final R8GuardSupervisor supervisor;
@@ -78,7 +78,19 @@ final class R8LinuxServiceTerminalBootstrap {
             frame(regions,source.numericId(),Role.CONTROL_FRAME,Role.CONTROL_BITMAP,reference(terminalLayout,"control_frame_ref"),register,check);
             frame(regions,source.numericId(),Role.EVIDENCE_FRAME,Role.EVIDENCE_BITMAP,reference(terminalLayout,"evidence_frame_ref"),register,check);
             frame(regions,source.numericId(),Role.CAPTURE_FRAME,Role.CAPTURE_BITMAP,reference(helper,"result_layout_ref"),register,check);
-            if(Set.of("io.stream.seek","io.file.open","io.handle.close").contains(source.service())&&plan.normalProjection())frame(regions,source.numericId(),Role.CARRIER_FRAME,Role.CARRIER_BITMAP,reference(Json.object(terminalLayout.get("normal_projection")),"frame_ref"),register,check);
+            boolean counted=Set.of("io.stream.read","io.stream.write").contains(source.service());
+            if((counted||Set.of("io.stream.seek","io.file.open","io.handle.close").contains(source.service()))&&plan.normalProjection())
+                frame(regions,source.numericId(),Role.CARRIER_FRAME,Role.CARRIER_BITMAP,reference(Json.object(terminalLayout.get("normal_projection")),"frame_ref"),register,check);
+            if(counted&&plan.partialProjection())
+                frame(regions,source.numericId(),Role.PARTIAL_CARRIER_FRAME,Role.PARTIAL_CARRIER_BITMAP,reference(Json.object(terminalLayout.get("partial_projection")),"frame_ref"),register,check);
+            if(counted){
+                // The same cap used for initial TypedCellRecord table capacity. The
+                // receive transition reserves one protected word per possible cell.
+                var profile=binding.grant().profile();
+                long cells=Math.max(1,Math.min(profile.cap("record_count"),Math.max(profile.cap("native_stack_depth"),Math.max(1,profile.cap("native_heap")/32768))));
+                Region scratch=physical.allocate("NATIVE_SERVICE_"+source.numericId()+"_COUNTED_CELL_SCRATCH",Math.multiplyExact(cells,8),8,check);
+                long scratchContract=id();register.accept(scratch,scratchContract);regions.put(Role.COUNTED_CELL_SCRATCH,grant(scratch,scratch,scratchContract));
+            }
             Map<String,Long> immutable=new LinkedHashMap<>();for(String field:R8LinuxServiceRuntimeRoot.IMMUTABLE_FIELDS)immutable.put(field,field.equals("adopted_count_unit_identity")&&!plan.pinned().containsKey("adopted_count_unit_ref")?0L:id());
             rows.add(new Site(source,id(),id(),plan.countUnit(),immutable,id(),plan.normalProjection()?id():0,plan.partialProjection()?id():0,plan.normalProjection()?id():0,plan.partialProjection()?id():0,new Table(id(),id(),tickets),new Table(id(),id(),receipts),regions));
         }
