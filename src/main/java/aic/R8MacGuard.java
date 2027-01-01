@@ -445,6 +445,15 @@ final class R8MacGuard implements Provider {
         Map<String,Object> observeImage(R8ActorLedger.ActorRecord root)throws GuardFailure{
             return withGatedRoot(root,(remote,gate)->observeRootImage());
         }
+        R8MacNative.TargetTask.Region observeStoppedRegion(R8ActorLedger.ActorRecord root,long address)throws GuardFailure{
+            return withGatedRoot(root,(remote,gate)->task.nextRegion(address,session.config.nativeSdk()));
+        }
+        String observeStoppedMappedFile(R8ActorLedger.ActorRecord root,long address)throws GuardFailure{
+            return withGatedRoot(root,(remote,gate)->task.mappedFile(address));
+        }
+        byte[] observeStoppedBytes(R8ActorLedger.ActorRecord root,long address,int bytes)throws GuardFailure{
+            return withGatedRoot(root,(remote,gate)->task.remoteBytes(address,bytes));
+        }
         Map<String,Object> observePreInitializerBarrier(R8ActorLedger.ActorRecord root)throws GuardFailure{
             return withGatedRoot(root,(remote,gate)->{
                 Map<String,Object> current=observeLoaderEntry(observeInitialDyld());

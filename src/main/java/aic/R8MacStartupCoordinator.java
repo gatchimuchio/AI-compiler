@@ -44,7 +44,7 @@ final class R8MacStartupCoordinator implements R8NativeManagedLedgerBacking.Darw
         require(!attempted&&binding.equals(requested)&&prior.matches(lease)&&System.nanoTime()-deadline<0,"Actual Darwin local startup occurrence or deadline differs");attempted=true;
         R8SymbolJson.Checkpoint check=()->require(System.nanoTime()-deadline<0&&Instant.now().isBefore(binding.grant().expiry()),"Actual Darwin native startup deadline expired");
         var heap=new R8NativeBootstrapHeap(binding,lease,supervisor);var sources=R8NativeStartupSources.read(binding,supervisor,check);
-        require(sources.services().isEmpty()&&sources.globals().isEmpty(),"Actual Darwin selected service or static/global producer unavailable");
+        require(sources.services().isEmpty(),"Actual Darwin selected service producer unavailable");
         var sourceMaterial=R8MacStartupBank.selected(heap,supervisor);
         LocalPlan plan=Objects.requireNonNull(installed.select(binding,lease,heap,prior,List.copyOf(files),sources,check));
         for(Ref ref:List.of(plan.exclusiveRoot(),plan.pins().approvedPins(),plan.actualStop()))supervisor.verifyControllerNativeProof(ref);

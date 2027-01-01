@@ -46,6 +46,7 @@ final class R8MacInstalledRuntimeTables {
     private R8NativeRuntimeTablesBootstrap.Result runtime;
     private Map<String,List<RecordImage>> initialRows;
     private Ref immutableConstantRegistration;
+    private List<Ref> staticRegistration=List.of();
     private boolean initialized;
 
     R8MacInstalledRuntimeTables(Binding binding,R8GuardSupervisor supervisor){this.binding=Objects.requireNonNull(binding);this.supervisor=Objects.requireNonNull(supervisor);}
@@ -67,7 +68,7 @@ final class R8MacInstalledRuntimeTables {
         heap=actualHeap;physical=backings;sources=retained;check=checkpoint;
         // Missing emitted callback registration is an admission failure before
         // the native process is created or any provider state is published.
-        require(sources.services().isEmpty()&&sources.globals().isEmpty(),"Actual Darwin service provider or linked static/global registration unavailable");
+        require(sources.services().isEmpty(),"Actual Darwin service provider unavailable");
         worker=plan.workers().get(0).worker();workerSeedProof=plan.workers().get(0).actual();
         registry=new R8LinuxRuntimeRegistry(binding,supervisor,heap);
         var profile=binding.grant().profile();registry.readTypes(sources,check);
@@ -89,6 +90,7 @@ final class R8MacInstalledRuntimeTables {
         slots=ids.stream().map(v->new R8NativeRuntimeTablesBootstrap.Slot(v,slotProof)).toList();
         registry.add("OwnerScopeRecord",ownerScope,actorIdentity,code("ENUM_SCOPE_KIND","THREAD"),scopeIdentity,lifetime);
         registry.prepareImmutableConstants(actorIdentity,check);
+        registry.prepareStatic(sources.globals(),actorIdentity,check);
         registerBacking(context,regionContract);
         // An empty actual service registry is valid only when the retained
         // semantic site population itself contains no service operation.
@@ -137,7 +139,8 @@ final class R8MacInstalledRuntimeTables {
         require(!initialized&&preallocation!=null&&target.local().binding().equals(binding)&&target.local().heap()==heap&&target.local().runtimeBackings()==physical&&target.local().startupSources().equals(sources),"Actual Darwin target startup table scope differs");
         initialized=true;actual=target;check=checkpoint;supervisor.nativeActorAuthority().verifyNativeGate(binding.plan().operationId(),target.gate().proof());
         try{
-            require(sources.globals().isEmpty()&&sources.services().isEmpty(),"Actual Darwin unavailable service or static population reached runtime initialization");initialRows=registry.rows();
+            require(sources.services().isEmpty(),"Actual Darwin unavailable service population reached runtime initialization");
+            staticRegistration=registry.registerStatic(R8MacGlobalStorage.observe(target,sources.globals(),check),actorIdentity,check);initialRows=registry.rows();
             Ref registryPublication=publishWholeBacking(registry.backing(),registry.backingBytes(),"darwin-immutable-runtime-registry");
             immutableConstantRegistration=registry.immutableConstantRegistration(registryPublication,check);
             Map<R8NativeReceiptBootstrap.Role,R8NativeReceiptBootstrap.Mapped> mapped=mapReceipts();publishArena(mapped);
