@@ -13,9 +13,18 @@ import java.util.*;
 final class R8MacBootstrapPins {
     private R8MacBootstrapPins(){}
 
-    private record ModulePin(String name,String uuid,String identitySha256,PinnedFile file,String cacheUuid){}
+    record ModulePin(String name,String uuid,String identitySha256,PinnedFile file,String cacheUuid){}
+    record Debugger(Map<String,PinnedFile> headers,Map<String,Long> layout,Map<String,ModulePin> loaderModules){
+        Debugger{headers=Map.copyOf(headers);layout=Map.copyOf(layout);loaderModules=Map.copyOf(loaderModules);}
+    }
+    // Actual macOS SDK 15.5 control ABI. Independently supplied SDK pin and
+    // layout evidence must match before invoking ptrace or debug-thread state.
+    private static final Map<String,Long> DEBUG_LAYOUT=Map.ofEntries(Map.entry("pt_attach",10L),Map.entry("pt_continue",7L),Map.entry("pt_detach",11L),Map.entry("wnohang",1L),
+            Map.entry("sigstop",17L),Map.entry("sigtrap",5L),Map.entry("x86_debug_state64_flavor",11L),Map.entry("x86_debug_state64_count",16L),
+            Map.entry("x86_debug_state64_dr0",0L),Map.entry("x86_debug_state64_dr6",48L),Map.entry("x86_debug_state64_dr7",56L),
+            Map.entry("dyld_shared_cache_uuid_version",13L),Map.entry("dyld_shared_cache_uuid_offset",160L),Map.entry("dyld_shared_cache_uuid_bytes",16L));
     record Selection(PinnedFile source,Path sdkRoot,PinnedFile sdkVersion,String loaderPath,PinnedFile loaderFile,Map<String,PinnedFile> headers,
-                     Map<String,Long> layout,Map<String,String> headerDigests,Map<String,ModulePin> modules){
+                     Map<String,Long> layout,Map<String,String> headerDigests,Map<String,ModulePin> modules,Debugger debugger){
         Selection{headers=Map.copyOf(headers);layout=Map.copyOf(layout);headerDigests=Map.copyOf(headerDigests);modules=Map.copyOf(modules);}
     }
     record Material(R8NativeMappedLedgerFactory.Darwin inputs,Ref approvedPins){
@@ -38,7 +47,7 @@ final class R8MacBootstrapPins {
         // Additional controller ABI evidence belongs to the independently approved SDK identity file.
         // It uses the same layout and image identity fields consumed by R8NativeMappingAuthorities.Mac.
         Map<String,Object> bootstrap=Json.object(sdk.get("darwin_bootstrap"));
-        require(bootstrap.keySet().equals(Set.of("sdk_headers","sdk_abi","modules")),"Approved Darwin bootstrap pin source differs");
+        require(bootstrap.keySet().equals(Set.of("sdk_headers","sdk_abi","modules"))||bootstrap.keySet().equals(Set.of("sdk_headers","sdk_abi","modules","debugger")),"Approved Darwin bootstrap pin source differs");
         Map<String,PinnedFile> headers=new LinkedHashMap<>();Json.object(bootstrap.get("sdk_headers")).forEach((name,value)->headers.put(name,pin(value)));
         Map<String,Object> abi=Json.object(bootstrap.get("sdk_abi"));
         require("ACTUAL_NATIVE_BOOTSTRAP_SDK_ABI".equals(abi.get("kind"))&&"15.5".equals(abi.get("sdk_version"))&&"DARWIN_LP64".equals(abi.get("control_abi"))
@@ -46,8 +55,22 @@ final class R8MacBootstrapPins {
         Map<String,Long> layout=new LinkedHashMap<>();Json.object(abi.get("layout")).forEach((key,value)->layout.put(key,number(value)));
         Map<String,String> headerDigests=new LinkedHashMap<>();Json.object(abi.get("header_digests")).forEach((key,value)->headerDigests.put(key,digest(value)));
         require(headerDigests.equals(headers.entrySet().stream().collect(java.util.stream.Collectors.toMap(Map.Entry::getKey,e->e.getValue().sha256()))),"Approved Darwin SDK header digests differ from selected pins");
+        Map<String,ModulePin> modules=modulePins(bootstrap.get("modules"));
+        Debugger debugger=null;
+        if(bootstrap.containsKey("debugger")){
+            var d=Json.object(bootstrap.get("debugger"));
+            require(d.keySet().equals(Set.of("kind","sdk_version_sha256","actual_sdk_layout_observed","sdk_headers","layout","loader_modules"))
+                    &&"ACTUAL_DARWIN_NATIVE_DEBUGGER_SDK_ABI".equals(d.get("kind"))&&sdkVersion.sha256().equals(d.get("sdk_version_sha256"))&&Boolean.TRUE.equals(d.get("actual_sdk_layout_observed")),"Approved Darwin debugger SDK source differs");
+            Map<String,PinnedFile> debugHeaders=new LinkedHashMap<>();Json.object(d.get("sdk_headers")).forEach((name,value)->debugHeaders.put(name,pin(value)));
+            Map<String,Long> debugLayout=new LinkedHashMap<>();Json.object(d.get("layout")).forEach((key,value)->debugLayout.put(key,number(value)));
+            require(debugHeaders.keySet().equals(Set.of("sys/ptrace.h","sys/wait.h","sys/signal.h"))&&debugLayout.equals(DEBUG_LAYOUT),"Approved Darwin debugger SDK ABI differs");
+            debugger=new Debugger(debugHeaders,debugLayout,modulePins(d.get("loader_modules")));
+        }
+        return new Selection(source,root,sdkVersion,loaderPath,loaderFile,headers,layout,headerDigests,modules,debugger);
+    }
+    private static Map<String,ModulePin> modulePins(Object raw){
         Map<String,ModulePin> modules=new LinkedHashMap<>();
-        for(var entry:Json.object(bootstrap.get("modules")).entrySet()){
+        for(var entry:Json.object(raw).entrySet()){
             String name=entry.getKey();Map<String,Object> selected=Json.object(entry.getValue());
             require(name.startsWith("/usr/lib/")&&name.equals(selected.get("module_path")),"Approved Darwin module name differs");
             String uuid=uuid(selected.get("image_uuid")),imageDigest=digest(selected.get("image_identity_sha256"));
@@ -59,7 +82,21 @@ final class R8MacBootstrapPins {
             modules.put(name,module);
         }
         require(!modules.isEmpty(),"Approved Darwin library population unavailable");
-        return new Selection(source,root,sdkVersion,loaderPath,loaderFile,headers,layout,headerDigests,modules);
+        return Map.copyOf(modules);
+    }
+    static Debugger debugger(R8Policy.Grant grant,Selection selected,R8MacProtectedMapping.InstallationObservation actual,R8SymbolJson.Checkpoint check)throws IOException{
+        require(grant.target()==R8Product.Target.T_MX&&selected.debugger()!=null&&selected.equals(approved(grant,selected.source())),"Actual Darwin x86-64 debugger SDK and target module approval unavailable");
+        Debugger debug=selected.debugger();Set<String> actualCache=new HashSet<>();
+        for(var module:actual.modules())if(module.cacheUuid()!=null)actualCache.add(module.cacheUuid());
+        for(var entry:debug.headers().entrySet()){
+            check.check();var pin=entry.getValue();require(pin.path().equals(selected.sdkRoot().resolve("usr/include").resolve(entry.getKey()).toRealPath()),"Actual Darwin debugger SDK header path differs");
+            grant.requireRoot(R8Policy.RootAccess.READ_ONLY,pin.path(),true);observeFile(pin,grant.profile().cap("per_file_bytes"));
+        }
+        for(var pin:debug.loaderModules().values()){
+            check.check();if(pin.file()!=null){require(pin.file().path().equals(Path.of(pin.name()).toRealPath()),"Actual approved system dylib vnode path differs");grant.requireRoot(R8Policy.RootAccess.READ_ONLY,pin.file().path(),true);observeFile(pin.file(),grant.profile().cap("per_file_bytes"));}
+            else require(actualCache.size()==1&&actualCache.contains(pin.cacheUuid()),"Actual approved target dyld shared cache differs from loaded controller cache");
+        }
+        return debug;
     }
 
     static Selection gateSelection(R8Policy.Grant grant,PinnedFile source,R8SymbolJson.Checkpoint check)throws IOException{

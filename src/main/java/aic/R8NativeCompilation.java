@@ -246,6 +246,10 @@ final class R8NativeCompilation implements R8Lowering.NativeAuthority {
         @Override public void symbolicConstant(R8WordBuilder b,NativeContext ctx,R8LegalIR.Operation operation,R8LogicalValue.Value value,Slot result,Label invalid){
             if(R8NativeValueLowering.emitBoundRawAddresses(b,result,value,sectionProducer::supportsDefinedAddress,
                     sectionProducer::definedAddress,()->id("defined-symbol-address-fixup"),invalid))return;
+            if(java.util.Set.of(R8Product.Target.T_LX,R8Product.Target.T_LA,R8Product.Target.T_LR).contains(accepted.graph().target())&&R8NativeImmutableConstantLowering.supports(result,value,sectionProducer::supportsDefinedAddress)){
+                var module=installation.resolved().resolution().modules().stream().filter(candidate->candidate.graph()==accepted.graph()).findFirst().orElseThrow(()->defect("Actual immutable constant module is unavailable"));
+                R8NativeImmutableConstantLowering.emit(b,R8NativeCompilation.this.managed(b,ctx,invalid),module.key(),result,value,sectionProducer::supportsDefinedAddress,sectionProducer::definedAddress,()->id("defined-symbol-address-fixup"),invalid);return;
+            }
             platform.symbolicConstant(b,ctx,operation,value,result,invalid);
         }
         @Override public void runtime(R8WordBuilder b,NativeContext ctx,R8LegalIR.Operation operation,Registers values,Admission admission,Continuation continuation,Label invalid){

@@ -96,7 +96,7 @@ final class R8InstalledSsaCarrierAuthority implements R8NativeSsaCarrier.Authori
     /** Find the exact independently registered namespace/ASCII identity, including
      * an optional fixed-width hexadecimal payload identity. No arbitrary numeric
      * source value is accepted as a registry receipt. */
-    private static Reg identity(R8WordBuilder b,Reg directory,String namespace,String text,Reg payload,Label unavailable,Label unknown){
+    static Reg identity(R8WordBuilder b,Reg directory,String namespace,String text,Reg payload,Label unavailable,Label unknown){
         byte[] prefix=text.getBytes(StandardCharsets.US_ASCII);if(!text.equals(new String(prefix,StandardCharsets.US_ASCII)))throw invalid("Actual protected carrier registry identity is not ASCII");
         int length=prefix.length+(payload==null?0:16);Table identities=table(b,directory,IDENTITY,unknown);Reg cursor=b.fresh(),result=b.fresh("actual-protected-carrier-registry-identity");b.literal(cursor,0);b.literal(result,0);
         Label loop=b.label("scan-exact-carrier-registry"),next=b.label("next-carrier-registry-entry"),done=b.label("actual-carrier-registry-resolved");

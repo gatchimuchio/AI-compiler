@@ -20,12 +20,12 @@ final class R8MacStartupAnchors {
     private final String identity;
     private final long preferred,base,slide,entry;
     private final byte[] file;
-    private final Map<String,Object> structure;
+    private final Map<String,Object> structure,closure;
     private final List<Anchor> anchors;
 
-    private R8MacStartupAnchors(ContentRef executable,ContentRef contribution,Path path,String identity,long preferred,long base,long entry,byte[] file,Map<String,Object> structure,List<Anchor> anchors){
+    private R8MacStartupAnchors(ContentRef executable,ContentRef contribution,Path path,String identity,long preferred,long base,long entry,byte[] file,Map<String,Object> structure,Map<String,Object> closure,List<Anchor> anchors){
         this.executable=executable;this.contribution=contribution;this.path=path;this.identity=identity;this.preferred=preferred;this.base=base;slide=Math.subtractExact(base,preferred);
-        this.entry=entry;this.file=file;this.structure=structure;this.anchors=List.copyOf(anchors);
+        this.entry=entry;this.file=file;this.structure=structure;this.closure=closure;this.anchors=List.copyOf(anchors);
     }
     static R8MacStartupAnchors admit(R8ExecutionGuard.Spec spec,R8Policy.Grant grant,Map<String,Object> rootImage,R8SymbolJson.Checkpoint check){
         require(spec.control().get("actualGuardSupervisor") instanceof R8GuardSupervisor&&spec.control().get("actualNativeEffectLease") instanceof R8EffectBroker.Lease,"Actual protected Darwin startup lease unavailable");
@@ -80,7 +80,93 @@ final class R8MacStartupAnchors {
             anchors.add(new Anchor(row,address,bytes,descriptor,template,offset,List.copyOf(bindings.values()),resolver));
         }
         require(!anchors.isEmpty(),"Actual Mach runtime loader anchor population unavailable");
-        return new R8MacStartupAnchors(executable,linked.contribution(),path,R8FileIdentity.identity(path),preferred,base,entry,file,structure,anchors);
+        return new R8MacStartupAnchors(executable,linked.contribution(),path,R8FileIdentity.identity(path),preferred,base,entry,file,structure,closure,anchors);
+    }
+    record AdvancePlan(List<Long> barriers,Map<String,Object> evidence){
+        AdvancePlan{barriers=List.copyOf(barriers);evidence=Map.copyOf(evidence);}
+    }
+    /** The installed debugger may run only the approved OS loader/system
+     * images before trapping every possible generated loader entry.
+     * A generated resolver or unknown/non-system dylib prevents advancement. */
+    AdvancePlan prepareAdvance(R8ExecutionGuard.Spec spec,R8Policy.Grant grant,R8MacBootstrapPins.Selection sdk,R8MacBootstrapPins.Debugger debugger,
+                               R8MacNative.TargetTask task,R8SymbolJson.Checkpoint check)throws Exception{
+        require(grant.target()==R8Product.Target.T_MX&&spec.environment().keySet().stream().noneMatch(name->name.startsWith("DYLD_")||name.startsWith("LD_"))&&identity.equals(R8FileIdentity.identity(path)),"Actual Darwin loader environment or root image identity differs");
+        require(!debugger.loaderModules().containsKey(sdk.loaderPath()),"Actual dyld loader has a distinct independently pinned source");
+        long flags=number(Json.object(structure.get("policy_facts")).get("header_flags"));
+        require((flags&0x80)!=0&&(flags&0x100)==0,"Actual generated Mach image lacks a two-level non-flat namespace");
+        require(Json.array(structure.get("exports")).stream().map(Json::object).noneMatch(r->r.get("resolver")!=null),"Generated Mach export resolver may execute before product entry");
+        for(Object raw:Json.array(structure.get("imports"))){
+            var imp=Json.object(raw);Object provider=imp.get("provider");
+            require(provider instanceof String name&&(name.startsWith("/usr/lib/")&&debugger.loaderModules().containsKey(name)||Set.of("SELF","MAIN_EXECUTABLE").contains(name)),"Actual Mach loader import has an unapproved dynamic provider");
+        }
+        List<Map<String,Object>> dependencies=new ArrayList<>();Set<String> observed=new HashSet<>();
+        for(Object raw:Json.array(closure.get("actual_dependencies"))){
+            check.check();var selected=Json.object(raw);String name=Json.text(selected.get("loader_name"));var pin=debugger.loaderModules().get(name);
+            require(name.startsWith("/usr/lib/")&&pin!=null&&observed.add(name),"Actual locked Mach dependencies include non-system or unapproved loader image");
+            var actual=Json.object(selected.get("actual_native_observation"));require(name.equals(Json.object(actual.get("loader")).get("install_name")),"Actual locked Mach system install name differs");
+            // Every transitive selected dependency must be the approved native
+            // image. Cache transformations still need the actual cache UUID.
+            ContentRef image=ContentRef.read(selected.get("actual_image_ref"));
+            if(pin.file()!=null)require(image.sha256().equals(pin.file().sha256())&&image.sizeBytes()==pin.file().sizeBytes(),"Actual locked standalone Darwin system image pin differs");
+            for(Object needed:Json.array(actual.get("dependencies")))require(debugger.loaderModules().containsKey(Json.text(needed)),"Actual locked system image has an unapproved transitive loader dependency");
+            long dependencyFlags=number(Json.object(actual.get("policy_facts")).get("header_flags"));
+            require((dependencyFlags&0x80)!=0&&(dependencyFlags&0x100)==0&&Json.array(actual.get("imports")).stream().map(Json::object)
+                    .noneMatch(row->Set.of("MAIN_EXECUTABLE","FLAT_LOOKUP","WEAK_LOOKUP").contains(row.get("provider"))),"Actual locked Mach system image may invoke unobserved generated symbols through dynamic lookup");
+            dependencies.add(Json.obj("loader_name",name,"actual_locked_image_ref",image.wire(),"approved_header_sha256",pin.identitySha256(),"approved_uuid",pin.uuid(),"approved_cache_uuid",pin.cacheUuid()));
+        }
+        require(!dependencies.isEmpty(),"Actual protected Darwin system loader dependency closure unavailable");
+        for(Object needed:Json.array(structure.get("dependencies")))require(observed.contains(Json.text(needed)),"Actual Mach root dependency closure differs");
+        Map<String,Object> loader=Json.object(structure.get("loader"));Set<Long> barriers=new LinkedHashSet<>();barriers.add(entry);
+        // Read exact native section types rather than names alone. All generated
+        // loader-invocable code must be trapped before its first instruction.
+        ByteBuffer header=ByteBuffer.wrap(file).order(ByteOrder.LITTLE_ENDIAN);int commands=header.getInt(16),at=32;
+        for(int i=0;i<commands;i++){
+            check.check();int command=header.getInt(at),size=header.getInt(at+4);
+            require(command!=0x1a&&command!=0x11&&command!=5&&command!=0x27,"Actual generated Mach image includes an additional native entry or loader environment command");
+            if(command==0x19){int count=header.getInt(at+64);for(int j=0;j<count;j++){
+                int q=at+72+80*j,kind=header.getInt(q+64)&255;long extent=header.getLong(q+40);
+                require(extent==0||kind!=13&&!"__interpose".equals(text(file,q)),"Actual generated Mach image has an interposing symbol population");
+                if(!Set.of(9,21,22).contains(kind)||extent==0)continue;
+                var section=Json.object(loader.get(text(file,q+16)+","+text(file,q)));
+                require(number(section.get("bytes"))==extent&&number(section.get("address"))==header.getLong(q+32),"Actual Mach loader callback section identity differs");
+                if(kind==22){var offsets=Json.array(section.get("initializer_offsets_resolved"));require(extent==offsets.size()*4L,"Actual Mach initializer offset population differs");for(Object target:offsets)barriers.add(actual(number(target)));}
+                else{var pointers=Json.array(section.get("pointers"));require(extent==pointers.size()*8L,"Actual Mach initializer pointer population differs");
+                    for(Object pointer:pointers){Map<String,Object> row=Json.object(pointer);Object rawFixup=row.get("fixup");long target;
+                        if(rawFixup instanceof Map<?,?>){var fixup=Json.object(rawFixup);require("CHAINED_REBASE".equals(fixup.get("table"))&&"0".equals(fixup.get("high8"))&&"8".equals(fixup.get("width")),"Generated Mach loader callback may resolve to an unapproved target");target=number(fixup.get("target"));}
+                        else{require(slide==0,"Generated Mach PIE callback lacks exact runtime rebase");target=number(row.get("raw_word"));}
+                        barriers.add(actual(target));
+                    }}
+            }}
+            at+=size;
+        }
+        require(barriers.size()<=4,"Actual x64 execute hardware breakpoint population cannot cover all generated loader callbacks");
+        List<Map<String,Object>> points=new ArrayList<>();
+        for(long address:barriers){
+            byte[] expected=linkedBytes(file,structure,Math.subtractExact(address,slide),1);
+            require(Arrays.equals(expected,read(task,sdk,address,1,5,2,check)),"Actual stopped generated Mach entry bytes differ");
+            points.add(Json.obj("actual_address",Long.toString(address),"actual_first_instruction_byte",HexFormat.of().formatHex(expected)));
+        }
+        return new AdvancePlan(List.copyOf(barriers),Json.obj("kind","ACTUAL_DARWIN_X64_LOADER_ADVANCE_ADMISSION","source_image_ref",executable.wire(),"actual_approved_system_dependencies",dependencies,
+                "actual_all_generated_loader_entries",points,"actual_tls_origin_anchor_count",Integer.toString(anchors.size()),"actual_generated_export_resolvers_absent",true,"actual_loader_environment_no_override",true));
+    }
+    Map<String,Object> observeLoadedPopulation(R8MacNative.TargetTask task,R8MacBootstrapPins.Selection sdk,R8MacBootstrapPins.Debugger debugger,R8Policy.Grant grant,
+                                               Map<String,Object> initialLoader,long stopped,AdvancePlan plan,R8SymbolJson.Checkpoint check)throws Exception{
+        require(plan.barriers().contains(stopped),"Actual Darwin loader stopped outside a selected generated entry");
+        Map<String,Object> dyld=task.observeDyld(sdk,grant.target(),grant.profile().cap("record_count"),grant.profile().cap("per_file_bytes"));
+        require("DYLD_IMAGE_ARRAY_OBSERVED".equals(dyld.get("state"))&&Boolean.TRUE.equals(dyld.get("libsystem_initialized")),"Actual Darwin system loader initialization is unresolved at product gate");
+        String cache=task.observeSharedCacheUuid(sdk,debugger,dyld);Set<String> population=new HashSet<>();boolean main=false,loader=false;List<Map<String,Object>> approved=new ArrayList<>();
+        for(Object raw:Json.array(dyld.get("images"))){
+            check.check();var image=Json.object(raw);String name=Json.text(image.get("path"));long mapped=number(image.get("load_address"));
+            if(Path.of(name).equals(path)){require(!main&&mapped==base,"Actual loaded Mach root image table identity differs");main=true;continue;}
+            if(name.equals(sdk.loaderPath())){require(!loader&&mapped==number(initialLoader.get("actual_loader_image_base"))&&Objects.equals(image.get("actual_mach_header_and_load_commands_sha256"),initialLoader.get("actual_loader_header_sha256")),"Actual dyld image table loader identity differs");loader=true;continue;}
+            var pin=debugger.loaderModules().get(name);require(pin!=null&&population.add(name)&&pin.uuid().equals(image.get("actual_image_uuid"))&&pin.identitySha256().equals(image.get("actual_mach_header_and_load_commands_sha256")),"Actual loaded Darwin system module is outside exact approved population: "+name);
+            if(pin.file()!=null){require(Path.of(task.mappedFile(mapped)).toRealPath().equals(pin.file().path()),"Actual standalone loaded Darwin system dylib vnode differs");}
+            else require(pin.cacheUuid().equals(cache),"Actual loaded Darwin target shared-cache UUID differs from approved system image");
+            approved.add(Json.obj("module_path",name,"actual_image_base",Long.toString(mapped),"actual_image_uuid",pin.uuid(),"actual_image_header_sha256",pin.identitySha256(),"actual_cache_uuid",pin.cacheUuid()));
+        }
+        require(main&&population.equals(debugger.loaderModules().keySet()),"Actual stopped Darwin loader image population incomplete");
+        return Json.obj("kind","ACTUAL_DARWIN_APPROVED_LOADER_POPULATION","actual_stopped_generated_entry",Long.toString(stopped),"actual_dyld_observation",dyld,"actual_target_cache_uuid",cache,"actual_approved_images",approved,
+                "actual_complete_approved_population_observed",true);
     }
     Map<String,Object> observeInitial(R8MacNative.TargetTask task,R8MacBootstrapPins.Selection sdk,R8SymbolJson.Checkpoint check)throws Exception{
         task.verify();require(identity.equals(R8FileIdentity.identity(path)),"Actual guarded Mach executable identity changed");
@@ -108,8 +194,8 @@ final class R8MacStartupAnchors {
     /** Read actual post-fixup TLVP and descriptor coordinates from a stopped
      * primary thread at the linked entry. This observes the loader data; it
      * does not by itself prove how the process reached this stop. */
-    Map<String,Object> observeApplied(R8MacNative.TargetTask task,R8MacBootstrapPins.Selection sdk,R8Policy.Grant grant,long thread,R8SymbolJson.Checkpoint check)throws Exception{
-        var before=task.primaryThreadState(sdk,grant.target());require(before.id()==thread&&before.pc()==entry,"Actual Darwin held post-loader entry PC differs");
+    Map<String,Object> observeApplied(R8MacNative.TargetTask task,R8MacBootstrapPins.Selection sdk,R8Policy.Grant grant,long thread,long stopped,AdvancePlan plan,R8SymbolJson.Checkpoint check)throws Exception{
+        var before=task.primaryThreadState(sdk,grant.target());require(before.id()==thread&&before.pc()==stopped&&plan.barriers().contains(stopped),"Actual Darwin held post-loader entry PC differs");
         var dyld=task.observeDyld(sdk,grant.target(),grant.profile().cap("record_count"),grant.profile().cap("per_file_bytes"));
         require(Boolean.TRUE.equals(dyld.get("libsystem_initialized"))&&"DYLD_IMAGE_ARRAY_OBSERVED".equals(dyld.get("state")),"Actual Darwin loader completion state unavailable");
         List<Map<String,Object>> observed=new ArrayList<>();
@@ -132,7 +218,7 @@ final class R8MacStartupAnchors {
         }
         require(before.equals(task.primaryThreadState(sdk,grant.target())),"Actual held Darwin post-loader thread state changed");
         return Json.obj("kind","ACTUAL_DARWIN_APPLIED_TLVP_OBSERVATION","actual_image_ref",executable.wire(),"actual_contribution_ref",contribution.wire(),"actual_primary_thread",Long.toUnsignedString(thread),
-                "actual_entry_address",Long.toString(entry),"actual_dyld_state",dyld,"actual_anchors",observed,"actual_payload_unexecuted_proved",false,"actual_worker_tls_slot_resolved",false,"actual_runtime_anchor_published",false);
+                "actual_entry_address",Long.toString(entry),"actual_stopped_generated_entry",Long.toString(stopped),"actual_dyld_state",dyld,"actual_anchors",observed,"actual_payload_unexecuted_proved",false,"actual_worker_tls_slot_resolved",false,"actual_runtime_anchor_published",false);
     }
     /** Follow exact locked Mach reexports. Actual resolver functions and weak
      * dynamic alternatives need a distinct live-loader observation. */

@@ -9,6 +9,7 @@ import aic.R8ExecutionGuard.Session;
 import aic.R8ExecutionGuard.Spec;
 import aic.R8ExecutionGuard.Stop;
 import aic.R8ExecutionGuard.WholeRun;
+import aic.R8GuardChannel.Ref;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -53,6 +54,8 @@ final class R8MacGuard implements Provider {
             final Domain domain;
             long generation;
             R8MacNative.Exit exit;
+            boolean debuggerActive;
+            R8MacNative.Exit debuggerStop;
             Actor(R8MacNative.Child child,Domain domain){this.child=child;this.domain=domain;}
         }
         record WholeObservation(long cpu,long rss,Map<String,Object> evidence){}
@@ -91,9 +94,23 @@ final class R8MacGuard implements Provider {
             return actor;
         }
         synchronized R8MacNative.Exit reap(Actor actor)throws Exception{
-            if(actor!=null&&actor.exit==null)actor.exit=R8MacNative.reap(actor.child.pid());
+            if(actor!=null&&actor.exit==null){
+                var observation=R8MacNative.reap(actor.child.pid());
+                if(observation!=null){
+                    if(observation.stopped()){
+                        require(actor.debuggerActive&&actor.debuggerStop==null,"Unexpected or repeated Darwin stopped wait event");
+                        actor.debuggerStop=observation;
+                    }else{actor.exit=observation;actor.debuggerStop=null;}
+                }
+            }
             return actor==null?null:actor.exit;
         }
+        synchronized void beginDebugger(Actor actor)throws Exception{require(actor!=null&&reap(actor)==null&&!actor.debuggerActive&&actor.debuggerStop==null,"Actual direct Darwin child debugger custody unavailable");actor.debuggerActive=true;}
+        synchronized R8MacNative.Exit takeDebuggerStop(Actor actor)throws Exception{
+            require(actor!=null&&actor.debuggerActive&&reap(actor)==null,"Actual traced Darwin child terminated or trace custody unavailable");
+            var stop=actor.debuggerStop;actor.debuggerStop=null;return stop;
+        }
+        synchronized void retireDebugger(Actor actor)throws Exception{require(actor!=null&&actor.debuggerActive&&actor.debuggerStop==null,"Actual Darwin tracer retirement custody differs");actor.debuggerActive=false;}
         synchronized R8MacNative.Observation observe(Actor actor)throws Exception{
             if(reap(actor)!=null)return null;
             try{
@@ -356,6 +373,12 @@ final class R8MacGuard implements Provider {
         private Map<String,Object> loaderEntryBarrier;
         private R8MacStartupAnchors startupAnchors;
         private Map<String,Object> initialAnchors;
+        private R8MacBootstrapPins.Debugger debugger;
+        private R8MacStartupAnchors.AdvancePlan loaderAdvance;
+        private R8MacNative.TargetTask.Breakpoints breakpoints;
+        private Ref loaderStop;
+        private long stoppedEntry;
+        private boolean debuggerAttempted;
         private boolean releaseInvoked,closed;
         private NativeRootGate(MacSession session,String fileIdentity,String imageHash){
             this.session=session;this.fileIdentity=fileIdentity;this.imageHash=imageHash;
@@ -413,7 +436,51 @@ final class R8MacGuard implements Provider {
             });
         }
         Map<String,Object> observeAppliedLinkedAnchors(R8ActorLedger.ActorRecord root)throws GuardFailure{
-            return withGatedRoot(root,(remote,gate)->startupAnchors.observeApplied(task,session.config.nativeSdk(),(R8Policy.Grant)session.spec.control().get("grant"),threadId,anchorDeadline()));
+            return withGatedRoot(root,(remote,gate)->{
+                require(loaderStop!=null&&stoppedEntry>0&&loaderAdvance!=null,"Actual Darwin post-loader debugger barrier unavailable");
+                return startupAnchors.observeApplied(task,session.config.nativeSdk(),(R8Policy.Grant)session.spec.control().get("grant"),threadId,stoppedEntry,loaderAdvance,anchorDeadline());
+            });
+        }
+        Ref actualLoaderStop(){return loaderStop;}
+        /** Advance the owned suspended child under independently pinned x64
+         * execute breakpoints for every generated loader-invocable entry. The
+         * root remains ptrace-stopped throughout subsequent runtime publication. */
+        Ref advanceLoader(R8ActorLedger.ActorRecord root,R8SymbolJson.Checkpoint check)throws GuardFailure{
+            synchronized(session){
+                try{
+                    verifyGate(root);require(!debuggerAttempted&&loaderStop==null,"Actual Darwin loader advance already attempted");
+                    observePreInitializerBarrier(root);observeInitialLinkedAnchors(root);check.check();
+                    var grant=(R8Policy.Grant)session.spec.control().get("grant");
+                    debugger=R8MacBootstrapPins.debugger(grant,session.config.nativeSdk(),session.config.nativeController(),check);
+                    loaderAdvance=startupAnchors.prepareAdvance(session.spec,grant,session.config.nativeSdk(),debugger,task,check);
+                    debuggerAttempted=true;session.run.beginDebugger(session.actorIdentity);check.check();R8MacNative.attachDebugger(session.child.pid(),debugger);
+                    R8MacNative.Exit attached=awaitDebuggerStop(check);require(attached.stopSignal()==debugger.layout().get("sigstop"),"Actual Darwin attach stop is not SIGSTOP");
+                    verifyGate(root);observePreInitializerBarrier(root);observeInitialLinkedAnchors(root);
+                    breakpoints=task.armExecuteBreakpoints(debugger,threadId,loaderAdvance.barriers());check.check();verifyGate(root);
+                    R8MacNative.continueDebugger(session.child.pid(),debugger);
+                    var stopped=awaitDebuggerStop(check);require(stopped.stopSignal()==debugger.layout().get("sigtrap"),"Actual Darwin loader stop is not the expected SIGTRAP");
+                    verifyGate(root);var physical=task.primaryThreadState(session.config.nativeSdk(),grant.target());stoppedEntry=physical.pc();
+                    var hit=task.observeExecuteBreakpoint(debugger,breakpoints,stoppedEntry);
+                    Map<String,Object> population=startupAnchors.observeLoadedPopulation(task,session.config.nativeSdk(),debugger,grant,loaderEntryBarrier,stoppedEntry,loaderAdvance,check);
+                    Map<String,Object> applied=startupAnchors.observeApplied(task,session.config.nativeSdk(),grant,threadId,stoppedEntry,loaderAdvance,check);
+                    require(task.primaryThreadState(session.config.nativeSdk(),grant.target()).equals(physical),"Actual Darwin post-loader stopped thread changed");
+                    var supervisor=(R8GuardSupervisor)session.spec.control().get("actualGuardSupervisor");var lease=(R8EffectBroker.Lease)session.spec.control().get("actualNativeEffectLease");
+                    loaderStop=supervisor.retainMetadata("actual-darwin-post-dyld-stop",Json.obj("kind","ACTUAL_DARWIN_PREPAYLOAD_LOADER_STOP","identity",lease.plan.identity(),"lease_id",lease.id,
+                            "actual_root_gate_ref",proof().evidence().wire(),"actual_root_birth_ref",root.birth().observation().wire(),"actual_debugger_sdk_source_sha256",session.config.nativeSdk().source().sha256(),
+                            "actual_loader_advance_admission",loaderAdvance.evidence(),"actual_attach_wait_status",Integer.toUnsignedString(attached.status()),"actual_breakpoint_wait_status",Integer.toUnsignedString(stopped.status()),
+                            "actual_primary_thread_id",Long.toUnsignedString(threadId),"actual_stopped_pc",Long.toString(stoppedEntry),"actual_stopped_sp",Long.toString(physical.sp()),
+                            "actual_initial_debug_state_sha256",Archive.sha256(breakpoints.original()),"actual_installed_debug_state_sha256",Archive.sha256(breakpoints.installed().raw()),
+                            "actual_breakpoint_debug_state_sha256",Archive.sha256(hit.raw()),"actual_debugger_breakpoints",loaderAdvance.barriers().stream().map(address->Long.toString(address)).toList(),
+                            "actual_approved_loader_population",population,"actual_applied_tlvp_observation",applied,"actual_primary_generated_entry_instruction_unexecuted",true,"actual_primary_thread_remains_debugger_stopped",true,
+                            "actual_runtime_anchor_published",false));
+                    check.check();verifyGate(root);return loaderStop;
+                }catch(GuardFailure failure){throw failure;}catch(Exception|LinkageError failure){var unresolved=new GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Darwin controlled loader advancement unavailable",debuggerAttempted);unresolved.addSuppressed(failure);throw unresolved;}
+            }
+        }
+        private R8MacNative.Exit awaitDebuggerStop(R8SymbolJson.Checkpoint check)throws Exception{
+            var deadline=anchorDeadline();long lastSample=System.nanoTime()-20_000_000L;
+            for(;;){check.check();deadline.check();var observation=session.run.takeDebuggerStop(session.actorIdentity);if(observation!=null)return observation;
+                long now=System.nanoTime();if(now-lastSample>=20_000_000L){require(!Boolean.TRUE.equals(session.sampleOwn().evidence().get("resource_violation"))&&!session.run.violation,"Actual Darwin loader advance exceeded guarded resource bound");lastSample=now;}Thread.sleep(1);}
         }
         private R8SymbolJson.Checkpoint anchorDeadline()throws Exception{
             var grant=(R8Policy.Grant)session.spec.control().get("grant");long remaining=Math.multiplyExact(session.spec.wallMs(),1_000_000L)-(R8MacNative.now(session.config.timebase)-session.startedAt);
@@ -447,9 +514,12 @@ final class R8MacGuard implements Provider {
                 catch(GuardFailure failure){throw failure;}catch(Exception|LinkageError failure){var refused=new GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual stopped Darwin task observation or mapping unavailable",false);refused.addSuppressed(failure);throw refused;}}
         }
         private void release()throws Exception{
-            verifyGate(proof().root());observePreInitializerBarrier(proof().root());session.compilerActor.beginNativeRelease();
-            releaseInvoked=true;session.admitted=true;
-            R8MacNative.continueStopped(session.child.pid());
+            verifyGate(proof().root());require(loaderStop!=null&&debugger!=null&&breakpoints!=null,"Actual Darwin post-loader hardware gate and runtime publication unavailable");
+            var physical=task.primaryThreadState(session.config.nativeSdk(),((R8Policy.Grant)session.spec.control().get("grant")).target());
+            require(physical.pc()==stoppedEntry&&physical.id()==threadId,"Actual Darwin release no longer owns the generated entry stop");
+            task.observeExecuteBreakpoint(debugger,breakpoints,physical.pc());session.compilerActor.beginNativeRelease();
+            task.restoreExecuteBreakpoints(debugger,breakpoints);releaseInvoked=true;session.admitted=true;
+            R8MacNative.detachDebugger(session.child.pid(),debugger);session.run.retireDebugger(session.actorIdentity);
             authority.observeDarwinNativeResume(session.spec.operationId(),proof,session.child.pid());
         }
         private void close()throws Exception{if(!closed){closed=true;if(task!=null)task.close();}}

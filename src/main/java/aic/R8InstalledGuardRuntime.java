@@ -61,7 +61,10 @@ final class R8InstalledGuardRuntime implements R8GuardAssembly.RuntimeIntegratio
                     var authority=R8LinuxInstalledNativeAuthority.install(actual,host,stage,actors,supervisor);
                     nativeAdmission=R8NativeManagedAuthority.linux(supervisor,host,authority);nativeReadback=Map.copyOf(authority.readback());
                 }
-                case WINDOWS->throw blocked("Actual Windows isolation and managed native startup/terminal authority unavailable");
+                case WINDOWS->{
+                    var authority=R8WindowsInstalledNativeAuthority.install(actual,host,actors,supervisor);
+                    nativeAdmission=R8NativeManagedAuthority.windows(supervisor,host,authority);nativeReadback=Map.copyOf(authority.readback());
+                }
                 case MACOS->throw blocked("Actual Darwin pre-payload loader/startup and terminal authority unavailable");
             }
         }

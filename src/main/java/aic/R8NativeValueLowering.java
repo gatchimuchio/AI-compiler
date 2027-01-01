@@ -157,7 +157,7 @@ final class R8NativeValueLowering {
         }
         return true;
     }
-    private static Object constantPart(R8LogicalValue.Value constant,R8LegalIR.Piece piece,List<R8LegalIR.Piece> all){
+    static Object constantPart(R8LogicalValue.Value constant,R8LegalIR.Piece piece,List<R8LegalIR.Piece> all){
         Object value=constant;
         for(var step:piece.path()){
             switch(step.kind()){
@@ -172,6 +172,8 @@ final class R8NativeValueLowering {
             }
         }
         if(value instanceof R8LogicalValue.SymbolicAddress)return value;
+        if(value instanceof R8LogicalValue.Bytes bytes)return bytes.byteLength()==0?BigInteger.ZERO:bytes;
+        if(value instanceof R8LogicalValue.Text string)return string.byteLength()==0?BigInteger.ZERO:string;
         BigInteger bits;
         if(value instanceof BigInteger number)bits=number;
         else if(value instanceof R8NumericValue.Scalar scalar)bits=scalar.bits();

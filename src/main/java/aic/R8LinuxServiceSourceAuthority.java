@@ -11,6 +11,9 @@ import aic.R8LinuxServiceCallback.Successor;
 import aic.R8LinuxServiceCallback.FileOpen;
 import aic.R8LinuxServiceCallback.OpenHandle;
 import aic.R8LinuxServiceCallback.CountedBuffer;
+import aic.R8LinuxServiceCallback.FileIdentityObservation;
+import aic.R8LinuxServiceCallback.IdentityClaim;
+import aic.R8LinuxServiceCallback.ClaimBytes;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
@@ -32,7 +35,7 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
     private record Pending(long replacement,Slot slot,Row original,long type,long scope){}
     private record PendingOpen(long descriptor,Slot payload,long type,long resourceScope,long lifetime,Ref proof){}
     private record IssuedFile(long descriptor,long payload,long actor,long type,long scope,long lifetime,R8LinuxServiceEffects.HandleKey handle,Ref evidence){}
-    private record PathRead(Row descriptor,Row view,Row allocation,long address,long extent,byte[] bytes){}
+    private record PathRead(Row descriptor,Row view,Row allocation,long address,long extent,byte[] bytes,Ref immutableRegistration){}
     private final R8LinuxStartupCoordinator.Target target;
     private final R8GuardSupervisor supervisor;
     private final R8EffectBroker.Lease lease;
@@ -96,9 +99,9 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
 
     @Override public synchronized Source observe(Invocation call,CallbackAccess access)throws IOException{
         require(System.nanoTime()-deadline<0,"Actual service authority deadline reached");
-        var site=target.local().startupSources().services().get(call.sourceSite());require(site!=null&&Set.of("io.stream.seek","io.file.open","io.handle.close","io.stream.read","io.stream.write").contains(site.service()),"Actual retained service site is unavailable");
-        boolean fileOpen=site.service().equals("io.file.open");
-        boolean close=site.service().equals("io.handle.close");
+        var site=target.local().startupSources().services().get(call.sourceSite());require(site!=null&&Set.of("io.stream.seek","io.file.open","file.identity.observe","io.handle.close","io.stream.read","io.stream.write","io.stream.flush").contains(site.service()),"Actual retained service site is unavailable");
+        boolean fileOpen=site.service().equals("io.file.open"),observeIdentity=site.service().equals("file.identity.observe");
+        boolean close=site.service().equals("io.handle.close"),flush=site.service().equals("io.stream.flush");
         boolean countedRead=site.service().equals("io.stream.read"),countedWrite=site.service().equals("io.stream.write");
         boolean counted=countedRead||countedWrite;
         var module=target.local().startupSources().modules().stream().filter(m->m.module().equals(site.module())).findFirst().orElseThrow();
@@ -116,7 +119,7 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         var handleDeclaration=Json.object(declarations.get(rootOrHandleType).get("definition"));var tokenDeclaration=Json.object(declarations.get(tokenType).get("definition"));
         var rights=R8ServiceRegistry.capabilityClass(Json.text(handleDeclaration.get("kind_id")),Json.text(handleDeclaration.get("rights_class")));
         require(rootOrHandleType.equals(rights.typeId())&&rights.kind().equals(binding.get("capability_kind"))&&rights.rightsClass().equals(binding.get("rights_class")),"Actual service authorization type differs from the selected binding");
-        Occurrence occurrence=occurrence(call.sourceSite(),access);long handleId=call.word(fileOpen?"root":"handle");
+        Occurrence occurrence=occurrence(call.sourceSite(),access);long handleId=call.word(fileOpen||observeIdentity?"root":"handle");
         Row handle=descriptor(access,handleId,"capability_handle",handleType,occurrence),token=descriptor(access,call.word("effect"),"effect_token",tokenTypeIndex,occurrence);
         Row capability=payload(access,handle,"CAPABILITY_PAYLOAD",CAPABILITY),effectToken=payload(access,token,"EFFECT_TOKEN_PAYLOAD",TOKEN);
         require(capability.word("owner_actor")==occurrence.actor()&&capability.word("lifetime")>0&&capability.word("scope")>0,"Actual capability payload custody differs");
@@ -135,7 +138,7 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         }
         Map<String,Object> attrs=Json.object(Json.object(attributes.get("source_syntax")).get("attrs"));Map<String,Object> budget=Json.object(attrs.getOrDefault("declared_limit",attrs.get("budget_ref")));
         String effectId=Json.text(budget.get("effect_permission_ref"));
-        R8EffectBroker.EffectKey effect;FileOpen open=null;CountedBuffer countedBuffer=null;Ref handleAdmission,handleOrigin,pathProof=null;
+        R8EffectBroker.EffectKey effect;FileOpen open=null;FileIdentityObservation identityObservation=null;CountedBuffer countedBuffer=null;Ref handleAdmission,handleOrigin,pathProof=null;
         Map<String,Object> operands;
         if(fileOpen){
             require(rights.kind().equals("ROOT")&&call.word("path_encoding")==0&&call.word("mode")>=0&&call.word("mode")<R8LinuxServiceEffects.OpenMode.values().length,"Actual POSIX rooted file open operands differ");
@@ -157,14 +160,26 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
             verifyRootSlot(initial,admission,path.bytes());
             open=new FileOpen(initial.root(),path.bytes(),mode,admission,R8Budget.unsigned(indices.get(issuedType)),initial.handle(),initial.handleGeneration(),initial.resourceScope(),initial.lifetime(),path.address(),path.extent());
             handleAdmission=admission.evidence();handleOrigin=initial.proof();
-            pathProof=evidence("linux-service-path-readback","ACTUAL_LINUX_SERVICE_PATH_READBACK","actual_descriptor_ref",retainBytes("linux-service-path-descriptor",path.descriptor().bytes()).wire(),"actual_view_ref",retainBytes("linux-service-path-view",path.view().bytes()).wire(),"actual_allocation_ref",retainBytes("linux-service-path-allocation",path.allocation().bytes()).wire(),"actual_path_ref",retainBytes("linux-service-path-bytes",path.bytes()).wire(),"actual_address",Long.toString(path.address()),"actual_extent",Long.toString(path.extent()),"actual_open_admission_ref",handleAdmission.wire());
+            pathProof=evidence("linux-service-path-readback","ACTUAL_LINUX_SERVICE_PATH_READBACK","actual_descriptor_ref",retainBytes("linux-service-path-descriptor",path.descriptor().bytes()).wire(),"actual_view_ref",retainBytes("linux-service-path-view",path.view().bytes()).wire(),"actual_allocation_ref",retainBytes("linux-service-path-allocation",path.allocation().bytes()).wire(),"actual_path_ref",retainBytes("linux-service-path-bytes",path.bytes()).wire(),"actual_address",Long.toString(path.address()),"actual_extent",Long.toString(path.extent()),"actual_immutable_constant_registration_ref",path.immutableRegistration()==null?null:path.immutableRegistration().wire(),"actual_open_admission_ref",handleAdmission.wire());
             operands=Json.obj("root_descriptor",Long.toString(handleId),"mode",mode.name(),"path_sha256",Archive.sha256(path.bytes()),"file_type",issuedType,"actual_path_ref",pathProof.wire());
+        }else if(observeIdentity){
+            require(rights.kind().equals("ROOT")&&rights.rights().contains("IDENTIFY")&&call.word("path_encoding")==0,"Actual rooted identity source lacks exact IDENTIFY authority");
+            var initial=entry(handle.word("payload_ref"),"ROOT",occurrence,rootOrHandleType,handleType);
+            require(initial.handle()==capability.word("handle")&&initial.handleGeneration()==capability.word("generation")&&initial.resourceScope()==capability.word("scope")&&initial.lifetime()==capability.word("lifetime")&&initial.root()!=null&&initial.rootIdentity().equals(R8FileIdentity.identity(initial.root())),"Actual authorized identity root custody differs");
+            require(argumentLayoutContains(argumentLayout,R8ResultTypes.helperId("PathBytes",List.of())),"Actual identity path nominal type differs");
+            PathRead path=readPath(access,call,R8Budget.unsigned(indices.get("bytes")),occurrence);
+            effect=new R8EffectBroker.EffectKey(effectId,site.service(),initial.resourceId());var admission=backend.inspectIdentity(effect,initial.root(),path.bytes(),initial.rootAccess(),initial.rootIdentity(),deadline);verifyRootSlot(initial,admission,path.bytes());
+            identityObservation=new FileIdentityObservation(initial.root(),path.bytes(),admission,initial.handle(),initial.handleGeneration(),initial.resourceScope(),initial.lifetime(),path.address(),path.extent());
+            handleAdmission=admission.evidence();handleOrigin=initial.proof();
+            pathProof=evidence("linux-service-identity-path-readback","ACTUAL_LINUX_SERVICE_PATH_READBACK","actual_descriptor_ref",retainBytes("linux-service-path-descriptor",path.descriptor().bytes()).wire(),"actual_view_ref",retainBytes("linux-service-path-view",path.view().bytes()).wire(),"actual_allocation_ref",retainBytes("linux-service-path-allocation",path.allocation().bytes()).wire(),"actual_path_ref",retainBytes("linux-service-path-bytes",path.bytes()).wire(),"actual_address",Long.toString(path.address()),"actual_extent",Long.toString(path.extent()),"actual_immutable_constant_registration_ref",path.immutableRegistration()==null?null:path.immutableRegistration().wire(),"actual_identity_admission_ref",handleAdmission.wire());
+            operands=Json.obj("root_descriptor",Long.toString(handleId),"path_sha256",Archive.sha256(path.bytes()),"actual_path_ref",pathProof.wire());
         }else{
-            String right=close?"CLOSE":countedRead?"READ":countedWrite?"WRITE":"SEEK";
+            String right=close?"CLOSE":flush?"FLUSH":countedRead?"READ":countedWrite?"WRITE":"SEEK";
             require(rights.rights().contains(right),"Actual file capability lacks selected service right");
             IssuedFile actual=issuedFiles.get(handle.word("payload_ref"));require(actual!=null&&actual.actor()==occurrence.actor()&&actual.type()==handleType&&actual.handle().equals(handleKey)&&actual.scope()==capability.word("scope")&&actual.lifetime()==capability.word("lifetime"),"Actual held seek capability has no retained file issuance");
             supervisor.verifyControllerNativeProof(actual.evidence());handleOrigin=actual.evidence();require(!retiredHandles.containsKey(actual.payload()),"Actual file handle already retired");
             if(close){effect=backend.closeEffect(handleKey,effectId);handleAdmission=backend.inspectClose(handleKey,effect,deadline).evidence();operands=Json.obj("handle_descriptor",Long.toString(handleId),"handle",capability.word("handle"),"handle_generation",capability.word("generation"));}
+            else if(flush){effect=backend.flushEffect(handleKey,effectId);handleAdmission=backend.inspectFlush(handleKey,effect,deadline).evidence();operands=Json.obj("handle_descriptor",Long.toString(handleId),"handle",capability.word("handle"),"handle_generation",capability.word("generation"));}
             else if(counted){
                 String bufferType=argumentType(argumentLayout,declarations,"reference");long bufferTypeIndex=R8Budget.unsigned(indices.get(bufferType));
                 var bufferDeclaration=Json.object(declarations.get(bufferType).get("definition"));
@@ -183,7 +198,7 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         Ref physical=evidence("linux-service-source-readback","ACTUAL_LINUX_SERVICE_SOURCE_READBACK","actual_occurrence_ref",occurrence.proof().wire(),"actual_handle_descriptor_ref",retainBytes("linux-service-handle-descriptor",handle.bytes()).wire(),"actual_capability_payload_ref",retainBytes("linux-service-handle-payload",capability.bytes()).wire(),"actual_token_descriptor_ref",retainBytes("linux-service-token-descriptor",token.bytes()).wire(),"actual_token_payload_ref",retainBytes("linux-service-token-payload",effectToken.bytes()).wire(),"actual_predecessor_ref",predecessorRef==null?null:predecessorRef.wire(),"actual_entry_token_ref",entryTokenRef==null?null:entryTokenRef.wire(),"actual_handle_issuance_ref",handleOrigin.wire(), "actual_path_ref",pathProof==null?null:pathProof.wire(),"actual_counted_buffer_ref",countedBuffer==null?null:countedBuffer.evidence().wire(),"actual_handle_admission_ref",handleAdmission.wire());
         Ref values=evidence("linux-service-input-values","ACTUAL_LINUX_SERVICE_INPUT_VALUES","actual_source_ref",physical.wire(),"actual_operands",operands,"effect_token",canonical);
         Ref authority=evidence("linux-service-input-authority","ACTUAL_LINUX_SERVICE_INPUT_AUTHORITY","actual_source_ref",physical.wire(),"actual_service_binding_ref",service.wire(),"actual_effect_id",effect.effectId(),"actual_effect_resource_id",effect.resourceId(),"actual_handle_admission_ref",handleAdmission.wire(),"actual_authorization_ref",lease.plan.authorization().wire());
-        return new Source(physical,typed,identity,effect,fileOpen?null:handleKey,handleId,occurrence.actor(),occurrence.generation(),occurrence.scope(),occurrence.worker(),occurrence.workerGeneration(),occurrence.sequence(),occurrence.ordinal(),occurrence.reservation(),occurrence.outcomeSequence(),call.word("effect"),tokenPayload,domainId,sequence,predecessor,canonical,values,authority,predecessorRef,open,countedBuffer);
+        return new Source(physical,typed,identity,effect,fileOpen||observeIdentity?null:handleKey,handleId,occurrence.actor(),occurrence.generation(),occurrence.scope(),occurrence.worker(),occurrence.workerGeneration(),occurrence.sequence(),occurrence.ordinal(),occurrence.reservation(),occurrence.outcomeSequence(),call.word("effect"),tokenPayload,domainId,sequence,predecessor,canonical,values,authority,predecessorRef,open,countedBuffer,identityObservation);
     }
 
     private static Ref reference(Map<String,Object> source,String key){var ref=R8EvidenceStore.ContentRef.read(source.get(key));require(ref.present(),"Actual native source reference unavailable: "+key);return new Ref(ref.artifactId(),ref.sha256(),ref.sizeBytes(),ref.mediaType(),ref.location());}
@@ -205,7 +220,9 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
     }
     private PathRead readPath(CallbackAccess access,Invocation call,long type,Occurrence occurrence)throws IOException{
         long length=call.word("path_length");require(length>0&&length<=4095,"Actual rooted path extent exceeds Linux admission");
-        Row descriptor=descriptor(access,call.word("path_descriptor"),"bytes",type,occurrence),view=payload(access,descriptor,"IMMUTABLE_VIEW_PAYLOAD","ImmutableViewPayload"),allocation=find(access,table(access,"AllocationHeader"),view.word("allocation_id"));
+        Row descriptor=find(access,table(access,DESCRIPTOR),call.word("path_descriptor"));
+        require(descriptor.word("value_kind")==code("TYPE_KIND_CODE","bytes")&&descriptor.word("type_registry_index")==type&&descriptor.word("state")==code("ENUM_VALUE_STATE","LIVE")&&descriptor.word("owner_actor_id")==occurrence.actor(),"Actual pathname descriptor type/state/actor differs");
+        Row view=payload(access,descriptor,"IMMUTABLE_VIEW_PAYLOAD","ImmutableViewPayload"),allocation=find(access,table(access,"AllocationHeader"),view.word("allocation_id"));
         long offset=view.word("offset"),size=allocation.word("size_bytes");require(view.word("length")==length&&allocation.word("generation")==view.word("generation")&&allocation.word("state")==code("ENUM_ALLOC_STATE","LIVE")&&allocation.word("rights_mask")==1&&offset>=0&&offset<=size&&length<=size-offset&&allocation.word("physical_base")>0,"Actual immutable pathname view backing differs");
         long address=Math.addExact(allocation.word("physical_base"),offset),charge=allocation.word("charge_id");
         require(target.local().runtimeBackings().regions().stream().anyMatch(r->r.charge()==charge&&address>=r.address().longValueExact()&&address-r.address().longValueExact()<=r.bytes()-length),"Actual pathname storage is outside protected admitted backing");
@@ -214,7 +231,29 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         if(init.word("evidence")==code("ENUM_INIT_EVIDENCE","PARTIAL"))known=pathBits(access,init.word("known_bits"),size,first,last);else require(init.word("evidence")==code("ENUM_INIT_EVIDENCE","KNOWN"),"Actual path initialization is unresolved");
         byte[] initialized=pathBits(access,init.word("initialized_bits"),size,first,last);
         for(long bit=offset;bit<offset+length;bit++){int index=Math.toIntExact(bit/8-first),mask=1<<(bit%8);require((initialized[index]&mask)!=0&&(known==null||(known[index]&mask)!=0),"Actual pathname byte uninitialized or unknown");}
-        byte[] bytes=access.read(address,Math.toIntExact(length));require(bytes.length==length&&Arrays.equals(bytes,access.read(address,bytes.length)),"Actual stopped pathname readback differs");return new PathRead(descriptor,view,allocation,address,size-offset,bytes);
+        byte[] bytes=access.read(address,Math.toIntExact(length));require(bytes.length==length&&Arrays.equals(bytes,access.read(address,bytes.length)),"Actual stopped pathname readback differs");
+        Ref immutableRegistration=null;
+        if(descriptor.word("scope_id")!=occurrence.scope())immutableRegistration=verifyImmutablePath(access,call,occurrence,descriptor,view,allocation,type,bytes);
+        return new PathRead(descriptor,view,allocation,address,size-offset,bytes,immutableRegistration);
+    }
+    /** A module's literal is admissible only through the independently retained
+     * startup registration and fresh stopped native backing readback. Ordinary
+     * handles, tokens and scope-owned paths keep their original custody checks. */
+    private Ref verifyImmutablePath(CallbackAccess access,Invocation call,Occurrence occurrence,Row descriptor,Row view,Row allocation,long type,byte[] bytes)throws IOException{
+        var site=target.local().startupSources().services().get(call.sourceSite());require(site!=null,"Actual immutable pathname module is unavailable");
+        long scopeId=descriptor.word("scope_id"),contract=allocation.word("region_contract_id");Row scope=find(access,table(access,OWNER),scopeId);
+        require(scope.word("scope_kind")==code("ENUM_SCOPE_KIND","MODULE")&&scope.word("actor_id")==occurrence.actor()&&scope.word("lifetime_id")>0&&allocation.word("scope_id")==scopeId&&allocation.word("owner_actor_id")==occurrence.actor()&&allocation.word("lifetime_id")==scope.word("lifetime_id")&&allocation.word("kind")==code("ENUM_ALLOCATION_KIND","STATIC")&&view.word("offset")==0&&allocation.word("size_bytes")==bytes.length,"Actual immutable module pathname custody differs");
+        String key=R8NativeImmutableConstantLowering.key(site.module(),"bytes",bytes);byte[] expected=key.getBytes(StandardCharsets.US_ASCII);
+        Row identity=find(access,table(access,"IdentityRecord"),contract);
+        require(identity.word("namespace_kind")==code("ENUM_ID_NAMESPACE","BOUNDARY_CONTRACT")&&identity.word("module_index")==0&&identity.word("function_index")==0&&identity.word("block_index")==0&&identity.word("nominal_parent_scope_index")==0&&identity.word("byte_count")==expected.length,"Actual immutable pathname region identity differs");
+        Row identityBytes=find(access,table(access,SLICE),identity.word("exact_ascii_bytes"));
+        require(identityBytes.word("element_kind")==code("ENUM_SLICE_KIND","BYTE")&&identityBytes.word("used_count")==expected.length&&identityBytes.word("state")==code("ENUM_ALLOC_STATE","LIVE"),"Actual immutable pathname identity bytes unavailable");
+        protectedExtent(identityBytes,expected.length);require(Arrays.equals(expected,access.read(identityBytes.word("base"),expected.length)),"Actual immutable pathname identity readback differs");
+        supervisor.verifyControllerNativeProof(memory.admission().actualAdmission());var admission=supervisor.readNativeAdmissionContent(memory.admission().actualAdmission());
+        Ref retained=reference(admission,"actual_immutable_constant_registration_ref");supervisor.verifyControllerNativeProof(retained);Map<String,Object> registration=supervisor.readNativeAdmissionContent(retained);
+        require("ACTUAL_NATIVE_IMMUTABLE_CONSTANT_REGISTRATION".equals(registration.get("kind"))&&target.local().binding().plan().identity().equals(registration.get("identity")),"Actual immutable pathname startup registration differs");
+        List<Map<String,Object>> matches=Json.array(registration.get("constants")).stream().map(Json::object).filter(row->site.module().wire().equals(row.get("module"))&&"bytes".equals(row.get("type_id"))&&Long.toString(type).equals(row.get("type_index"))&&key.equals(row.get("region_identity"))&&Long.toString(contract).equals(row.get("region_contract"))&&Long.toString(descriptor.word("descriptor_id")).equals(row.get("descriptor_id"))&&Long.toString(descriptor.word("payload_ref")).equals(row.get("payload_id"))&&Long.toString(allocation.word("allocation_id")).equals(row.get("allocation_id"))&&Long.toString(allocation.word("generation")).equals(row.get("allocation_generation"))&&Long.toString(scopeId).equals(row.get("module_scope"))&&Long.toString(scope.word("lifetime_id")).equals(row.get("module_lifetime"))&&Long.toString(allocation.word("physical_base")).equals(row.get("physical_address"))&&Long.toString(allocation.word("charge_id")).equals(row.get("backing_charge"))&&Integer.toString(bytes.length).equals(row.get("content_bytes"))&&Archive.sha256(bytes).equals(row.get("content_sha256"))).toList();
+        require(matches.size()==1,"Actual immutable pathname has no unique retained startup backing registration");return retained;
     }
     private byte[] pathBits(CallbackAccess access,long id,long size,long first,long last)throws IOException{
         Row slice=find(access,table(access,SLICE),id);long byteSize=Math.addExact(size,7)/8;
@@ -416,15 +455,16 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
     }
     @Override public synchronized Ref reserveDiagnostic(Source source,CallbackAccess access)throws IOException{
         require(!diagnosticReservations.containsKey(source.token()),"Actual diagnostic reservation already exists");
-        for(var demand:Map.of(DESCRIPTOR,source.open()==null?3:4,"AllocationHeader",2,"InitMapRecord",2,SLICE,8,"FreeIntervalRecord",2).entrySet()){
+        boolean identity=source.identityObservation()!=null;long reserveBytes=identity?512:192;
+        for(var demand:Map.of(DESCRIPTOR,identity?4:source.open()==null?3:4,"AllocationHeader",identity?3:2,"InitMapRecord",identity?3:2,SLICE,identity?12:8,"FreeIntervalRecord",2).entrySet()){
             var t=table(access,demand.getKey());require(t.grant().capacity()-t.used()>=demand.getValue(),"Actual terminal diagnostic metadata capacity unavailable: "+demand.getKey());
         }
         ServiceArena selected=serviceArena(source,access);long id=selected.id(),base=selected.base(),extent=selected.extent(),charge=selected.charge();byte[] arena=selected.image();
         Table free=table(access,"FreeIntervalRecord");for(long i=0;i<free.used();i++){
             Row row=rowAt(access,free,i);if(row.word("arena_id")!=id||row.word("state")!=code("ENUM_ALLOC_STATE","LIVE"))continue;
             long lower=row.word("lower"),upper=row.word("upper"),start=Math.addExact(lower,(-Math.addExact(base,lower))&7);
-            require(lower>=0&&upper>lower&&upper<=extent,"Actual diagnostic free interval differs");if(upper-start<192)continue;
-            Ref proof=evidence("linux-service-diagnostic-backing","ACTUAL_LINUX_SERVICE_DIAGNOSTIC_BACKING","actual_source_ref",source.evidence().wire(),"actual_arena_ref",retainBytes("linux-service-diagnostic-arena",arena).wire(),"actual_free_interval_ref",retainBytes("linux-service-diagnostic-free",row.bytes()).wire(),"address",Long.toString(Math.addExact(base,start)),"extent","192","arena_charge",Long.toString(charge));
+            require(lower>=0&&upper>lower&&upper<=extent,"Actual diagnostic free interval differs");if(upper-start<reserveBytes)continue;
+            Ref proof=evidence("linux-service-diagnostic-backing","ACTUAL_LINUX_SERVICE_DIAGNOSTIC_BACKING","actual_source_ref",source.evidence().wire(),"actual_arena_ref",retainBytes("linux-service-diagnostic-arena",arena).wire(),"actual_free_interval_ref",retainBytes("linux-service-diagnostic-free",row.bytes()).wire(),"address",Long.toString(Math.addExact(base,start)),"extent",Long.toString(reserveBytes),"arena_charge",Long.toString(charge));
             diagnosticReservations.put(source.token(),new DiagnosticReservation(i,row,id,base,charge,start,upper,proof));return proof;
         }
         throw blocked("Actual terminal diagnostic heap capacity unavailable before dispatch");
@@ -491,7 +531,7 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
     }
     private record DiagnosticText(long descriptor,long allocation,long payload,long bitmap,long cells,long leases,long init,long lower,long upper,byte[] bytes){}
     private DiagnosticText diagnosticText(CallbackAccess a,long lower,byte[] bytes)throws IOException{
-        long total=Math.addExact(Math.addExact((bytes.length+7L)&~7L,32),Math.addExact(bytes.length,7)/8);
+        long total=(Math.addExact(Math.addExact(Math.addExact((bytes.length+7L)&~7L,32),Math.addExact(bytes.length,7)/8),7))&~7L;
         return new DiagnosticText(identity(a),identity(a),identity(a),identity(a),identity(a),identity(a),identity(a),lower,Math.addExact(lower,total),bytes);
     }
     private void appendDiagnosticRow(CallbackAccess a,String kind,byte[] bytes)throws IOException{
@@ -500,7 +540,8 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         long at=Math.addExact(t.grant().backing().address().longValueExact(),Math.multiplyExact(t.used(),bytes.length));a.compareAndWrite(at,a.read(at,bytes.length),bytes);a.compareAndWrite(t.header()+24,word(t.used()),word(t.used()+1));
     }
     private byte[] diagnosticSlice(long id,String element,long stride,long count,long base,long extent,long charge){return words(id,1,code("ENUM_SLICE_KIND",element),stride,count,count,base,extent,charge,code("ENUM_ALLOC_STATE","LIVE"));}
-    private void publishDiagnosticText(CallbackAccess a,Source source,DiagnosticReservation r,DiagnosticText text,long type,long life)throws IOException{
+    private void publishDiagnosticText(CallbackAccess a,Source source,DiagnosticReservation r,DiagnosticText text,long type,long life)throws IOException{publishImmutable(a,source,r,text,type,"string",life);}
+    private void publishImmutable(CallbackAccess a,Source source,DiagnosticReservation r,DiagnosticText text,long type,String kind,long life)throws IOException{
         long base=Math.addExact(r.arenaBase(),text.lower()),payloadOffset=(text.bytes().length+7L)&~7L,payloadAt=base+payloadOffset,bitmapAt=payloadAt+32,bitmapBytes=(text.bytes().length+7L)/8,extent=text.upper()-text.lower();
         ByteBuffer storage=ByteBuffer.allocate(Math.toIntExact(extent)).order(ByteOrder.LITTLE_ENDIAN);storage.put(text.bytes());storage.position(Math.toIntExact(payloadOffset));storage.putLong(text.allocation()).putLong(1).putLong(0).putLong(text.bytes().length);
         byte[] bits=new byte[Math.toIntExact(bitmapBytes)];for(int i=0;i<text.bytes().length;i++)bits[i/8]|=(byte)(1<<(i&7));storage.put(bits);
@@ -510,8 +551,37 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         appendDiagnosticRow(a,SLICE,diagnosticSlice(text.cells(),"ID_WORD",8,0,0,0,r.charge()));appendDiagnosticRow(a,SLICE,diagnosticSlice(text.leases(),"ID_WORD",8,0,0,0,r.charge()));
         appendDiagnosticRow(a,"InitMapRecord",words(text.init(),text.bytes().length,text.bitmap(),0,code("ENUM_INIT_EVIDENCE","KNOWN"),table(a,"InitMapRecord").grant().backing().charge()));
         appendDiagnosticRow(a,"AllocationHeader",words(text.allocation(),1,code("ENUM_ALLOCATION_KIND","HEAP"),code("ENUM_ALLOC_STATE","LIVE"),text.bytes().length,1,base,extent,source.actor(),source.scope(),1,code("ENUM_SHARED_MODE","EXCLUSIVE"),0,text.init(),text.cells(),text.leases(),0,r.charge(),r.arena(),life));
-        appendDiagnosticRow(a,DESCRIPTOR,words(text.descriptor(),code("TYPE_KIND_CODE","string"),type,code("ENUM_VALUE_STATE","LIVE"),source.actor(),source.scope(),text.payload(),table(a,DESCRIPTOR).grant().backing().charge()));
+        appendDiagnosticRow(a,DESCRIPTOR,words(text.descriptor(),code("TYPE_KIND_CODE",kind),type,code("ENUM_VALUE_STATE","LIVE"),source.actor(),source.scope(),text.payload(),table(a,DESCRIPTOR).grant().backing().charge()));
         require(Arrays.equals(a.read(base,text.bytes().length),text.bytes()),"Actual immutable diagnostic bytes differ");
+    }
+    @Override public synchronized IdentityClaim publishFileIdentity(Source source,R8LinuxServiceEffects.Result terminal,CallbackAccess a)throws IOException{
+        require(source.identityObservation()!=null&&settled.containsKey(source.token())&&terminal.kind()==R8EffectRuntime.Kind.COMPLETED&&Boolean.TRUE.equals(terminal.facts().get("actual_identity_descriptor_held")),"Actual file identity typed result unavailable");
+        var held=backend.heldIdentity(terminal);var reservation=Objects.requireNonNull(diagnosticReservations.get(source.token()),"Actual immutable identity result reservation unavailable");
+        byte[] obs=held.observation().artifactId().getBytes(StandardCharsets.UTF_8),rootId=held.rootIdentity().getBytes(StandardCharsets.UTF_8),digest=HexFormat.of().parseHex(held.identitySha256());
+        require(obs.length>0&&obs.length<=128&&rootId.length==64&&digest.length==32,"Actual file identity claim bound differs");
+        long life=find(a,table(a,OWNER),source.scope()).word("lifetime_id");var module=target.local().startupSources().modules().stream().filter(m->source.typedIr().equals(m.inputs().get("typed_ir_ref"))).findFirst().orElseThrow();var indices=Json.object(supervisor.readNativeAdmissionContent(module.inputs().get("native_registry_ref")).get("type_indices"));
+        long stringType=R8Budget.unsigned(indices.get("string")),bytesType=R8Budget.unsigned(indices.get("bytes"));
+        var first=diagnosticText(a,reservation.lower(),obs);var second=diagnosticText(a,(first.upper()+7)&~7L,rootId);var third=diagnosticText(a,(second.upper()+7)&~7L,digest);long upper=(third.upper()+7)&~7L;
+        require(upper<=reservation.upper()&&upper-reservation.lower()<=512,"Actual identity result exceeds reserved storage");
+        Table free=table(a,"FreeIntervalRecord");Row chosen=rowAt(a,free,reservation.rowOrdinal());require(Arrays.equals(chosen.bytes(),reservation.free().bytes()),"Actual identity result free interval changed before allocation");
+        List<byte[]> replacements=new ArrayList<>();long prior=chosen.word("interval_id");
+        if(chosen.word("lower")<reservation.lower())replacements.add(words(prior,reservation.arena(),chosen.word("lower"),reservation.lower(),reservation.charge(),code("ENUM_ALLOC_STATE","LIVE")));
+        if(upper<chosen.word("upper"))replacements.add(words(replacements.isEmpty()?prior:identity(a),reservation.arena(),upper,chosen.word("upper"),reservation.charge(),code("ENUM_ALLOC_STATE","LIVE")));
+        long nextUsed=free.used()-1+replacements.size();require(nextUsed<=free.grant().capacity(),"Actual identity result free interval split exceeds capacity");
+        List<byte[]> tail=new ArrayList<>(replacements);for(long i=reservation.rowOrdinal()+1;i<free.used();i++)tail.add(rowAt(a,free,i).bytes());
+        locked(a,()->{long cursor=reservation.rowOrdinal();for(byte[] row:tail){long at=free.grant().backing().address().longValueExact()+cursor*row.length;a.compareAndWrite(at,a.read(at,row.length),row);cursor++;}a.compareAndWrite(free.header()+24,word(free.used()),word(nextUsed));publishImmutable(a,source,reservation,first,stringType,"string",life);publishImmutable(a,source,reservation,second,stringType,"string",life);publishImmutable(a,source,reservation,third,bytesType,"bytes",life);});
+        // Each claim carries a copyable value. The live identity authority stays in
+        // the controller's actual fd registry, bound to source owner and expiry.
+        long row=identity(a),expiry=identity(a),evidenceId=identity(a);
+        ClaimBytes observation=claimBytes(a,reservation,first),root=claimBytes(a,reservation,second),hash=claimBytes(a,reservation,third);
+        Ref proof=evidence("linux-service-file-identity-claim","ACTUAL_LINUX_FILE_IDENTITY_CLAIM","actual_source_ref",source.evidence().wire(),"actual_terminal_ref",terminal.evidence().wire(),"actual_reservation_ref",reservation.evidence().wire(),"actual_lease",held.lease().id().toString(),"actual_generation",held.lease().generation().toString(),"actual_lease_registry_entry",Long.toString(row),"actual_expiry_evidence",Long.toString(expiry),"actual_grant_expiry",target.local().binding().grant().expiry().toString(),"actual_identity_evidence",Long.toString(evidenceId),"actual_actor",Long.toString(source.actor()),"actual_actor_generation",Long.toString(source.actorGeneration()),"actual_owner_scope",Long.toString(source.scope()),"actual_root_id",held.rootIdentity(),"actual_observation_id",held.observation().artifactId(),"actual_digest",held.identitySha256(),"actual_claim_descriptors",List.of(Long.toString(observation.descriptor()),Long.toString(root.descriptor()),Long.toString(hash.descriptor())));
+        diagnosticReservations.remove(source.token());return new IdentityClaim(observation,root,hash,held.lease().id().longValueExact(),held.lease().generation().longValueExact(),row,expiry,reservation.charge(),evidenceId,proof);
+    }
+    private ClaimBytes claimBytes(CallbackAccess a,DiagnosticReservation r,DiagnosticText text)throws IOException{
+        long at=Math.addExact(r.arenaBase(),text.lower());require(Arrays.equals(a.read(at,text.bytes().length),text.bytes()),"Actual identity claim immutable bytes changed");
+        Row descriptor=find(a,table(a,DESCRIPTOR),text.descriptor()),allocation=find(a,table(a,"AllocationHeader"),text.allocation());
+        require(descriptor.word("payload_ref")==text.payload()&&allocation.word("physical_base")==at&&allocation.word("size_bytes")==text.bytes().length&&allocation.word("charge_id")==r.charge(),"Actual identity claim physical registry differs");
+        return new ClaimBytes(text.descriptor(),at,text.bytes().length,text.bytes().length,r.charge(),identity(a));
     }
     @Override public synchronized R8LinuxServiceCallback.Diagnostic diagnostic(Source source,R8LinuxServiceEffects.Result terminal,CallbackAccess a)throws IOException{
         supervisor.verifyControllerNativeProof(terminal.evidence());boolean unstarted=terminal.start()==R8EffectRuntime.Start.NOT_STARTED&&terminal.kind()==R8EffectRuntime.Kind.NOT_STARTED&&terminal.nativeError()==0&&"RESOURCE.LIMIT".equals(terminal.facts().get("registered_code"))&&Boolean.FALSE.equals(terminal.facts().get("actual_dispatch_started"));require((unstarted||terminal.start()==R8EffectRuntime.Start.STARTED&&terminal.kind()==R8EffectRuntime.Kind.KNOWN_ERROR&&terminal.nativeError()>0)&&settled.containsKey(source.token()),"Actual known diagnostic source or token settlement differs");

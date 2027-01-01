@@ -50,6 +50,7 @@ final class R8LinuxInstalledRuntimeTables {
     private R8NativeRuntimeTablesBootstrap.Result runtime;
     private Map<String,List<RecordImage>> initialRows;
     private List<Ref> staticRegistration=List.of();
+    private Ref immutableConstantRegistration;
     private boolean initialized;
 
     R8LinuxInstalledRuntimeTables(Binding binding,R8GuardSupervisor supervisor){this.binding=Objects.requireNonNull(binding);this.supervisor=Objects.requireNonNull(supervisor);}
@@ -92,6 +93,7 @@ final class R8LinuxInstalledRuntimeTables {
         Ref slotProof=evidence("linux-root-occurrence-reservation","ACTUAL_NATIVE_ROOT_OCCURRENCE_RESERVATION","worker",s(worker.id()),"worker_generation",s(worker.generation()),"actor",s(actorIdentity),"slot_ids",ids.stream().map(R8LinuxInstalledRuntimeTables::s).toList(),"physical_backing",view(occurrences),"actual_worker_seed_ref",workerSeedProof.wire());
         slots=ids.stream().map(v->new R8NativeRuntimeTablesBootstrap.Slot(v,slotProof)).toList();
         registry.add("OwnerScopeRecord",ownerScope,actorIdentity,code("ENUM_SCOPE_KIND","THREAD"),scopeIdentity,lifetime);
+        registry.prepareImmutableConstants(actorIdentity,check);
         registry.prepareStatic(sources.globals(),actorIdentity,check);
         registerBacking(context,regionContract);
         publicCopies=R8LinuxPublicCopyGrants.preallocate(binding,supervisor,registry,stackGrant,stackObservation,actorIdentity,ownerScope,lifetime,check);
@@ -144,7 +146,8 @@ final class R8LinuxInstalledRuntimeTables {
         initialized=true;actual=target;check=checkpoint;supervisor.nativeActorAuthority().verifyNativeGate(binding.plan().operationId(),target.gate().proof());
         try{
             var observedGlobals=R8LinuxGlobalStorage.observe(target,sources.globals(),check);staticRegistration=registry.registerStatic(observedGlobals,actorIdentity,check);initialRows=registry.rows();
-            publishWholeBacking(registry.backing(),registry.backingBytes(),"linux-immutable-runtime-registry");
+            Ref registryPublication=publishWholeBacking(registry.backing(),registry.backingBytes(),"linux-immutable-runtime-registry");
+            immutableConstantRegistration=registry.immutableConstantRegistration(registryPublication,check);
             if(serviceTokens!=null)publishWholeBacking(serviceTokens.backing(),new byte[Math.toIntExact(serviceTokens.backing().bytes())],"linux-service-token-continuation-backing");
             if(serviceTokens!=null&&serviceTokens.capabilityBacking()!=null)publishWholeBacking(serviceTokens.capabilityBacking(),new byte[Math.toIntExact(serviceTokens.capabilityBacking().bytes())],"linux-service-capability-continuation-backing");
             Map<R8NativeReceiptBootstrap.Role,R8NativeReceiptBootstrap.Mapped> mapped=mapReceipts();publishArena(mapped);
@@ -231,7 +234,7 @@ final class R8LinuxInstalledRuntimeTables {
         @Override public R8NativeMemoryBootstrap.Admission prepare(Binding b,R8NativeLedgerBootstrap.Result ledger,List<Geometry> exact){
             live();require(binding.equals(b)&&ledger==actual.local().ledger().result()&&admitted==null&&exact.size()==19,"Actual memory startup lineage differs");
             List<R8NativeMemoryBootstrap.Table> selected=exact.stream().map(g->new R8NativeMemoryBootstrap.Table(g,generations.get(g.id()),capacities.get(g.id()),tables.get(g.id()),initialRows.get(g.id()))).toList();
-            Ref reservation=reservation("linux-memory-initialization-reservation",regions());var accounting=heap.initialAccounting();Ref actualAdmission=R8LinuxInstalledRuntimeTables.this.evidence("linux-native-memory-admission","ACTUAL_LINUX_RUNTIME_MEMORY_ADMISSION","preallocation_ref",preallocation.wire(),"actual_root_gate_ref",actual.gate().proof().evidence().wire(),"actual_static_global_registration_refs",staticRegistration.stream().map(Ref::wire).toList());
+            Ref reservation=reservation("linux-memory-initialization-reservation",regions());var accounting=heap.initialAccounting();Ref actualAdmission=R8LinuxInstalledRuntimeTables.this.evidence("linux-native-memory-admission","ACTUAL_LINUX_RUNTIME_MEMORY_ADMISSION","preallocation_ref",preallocation.wire(),"actual_root_gate_ref",actual.gate().proof().evidence().wire(),"actual_static_global_registration_refs",staticRegistration.stream().map(Ref::wire).toList(),"actual_immutable_constant_registration_ref",immutableConstantRegistration==null?null:immutableConstantRegistration.wire());
             admitted=new R8NativeMemoryBootstrap.Admission(reservation,actualAdmission,accounting.actual(),processScope,domainGeneration,directory,selected,accounting.used());return admitted;
         }
         @Override public void verifyAdmission(Binding b,R8NativeLedgerBootstrap.Result ledger,R8NativeMemoryBootstrap.Admission a){live();require(binding.equals(b)&&ledger==actual.local().ledger().result()&&a==admitted,"Actual Linux memory admission changed");supervisor.verifyControllerNativeProof(a.actualAdmission());supervisor.verifyControllerNativeProof(a.actualHeapAccounting());}

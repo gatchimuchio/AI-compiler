@@ -190,10 +190,18 @@ final class R8WindowsStartupAllocator {
      * other D08 runtime backings. Retain the first view for known startup cancellation. */
     synchronized R8WindowsProtectedMapping.TargetView mapEntryPayload(R8WindowsProtectedMapping mapping,Ref role,R8WindowsGuard.NativeRootGate gate,
             R8ActorLedger.ActorRecord actor,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        return mapAdditionalFresh(mapping,role,gate,actor,"STARTUP_PROTECTED_ENTRY_PAYLOADS",check);
+    }
+    synchronized R8WindowsProtectedMapping.TargetView mapRegistryBacking(R8WindowsProtectedMapping mapping,Ref role,R8WindowsGuard.NativeRootGate gate,
+            R8ActorLedger.ActorRecord actor,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        return mapAdditionalFresh(mapping,role,gate,actor,"IMMUTABLE_TYPE_IDENTITY_DATA",check);
+    }
+    private R8WindowsProtectedMapping.TargetView mapAdditionalFresh(R8WindowsProtectedMapping mapping,Ref role,R8WindowsGuard.NativeRootGate gate,
+            R8ActorLedger.ActorRecord actor,String expectedRole,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         Allocation a=mapping.localAllocation();
         require(state==State.TARGET_MAPPED&&actualGate!=null&&actualGate.equals(gate.proof())&&actualGate.root().equals(actor)
-                &&additional.get(a)==mapping&&!additionalInputTargets.containsKey(a),"Actual entry payload mapping is outside allocated Windows target custody");
-        heap.verifyBootstrapRole(heap.reservationFor(a),role);require("STARTUP_PROTECTED_ENTRY_PAYLOADS".equals(supervisor.readNativeAdmissionContent(role).get("role")),"Actual protected entry payload role differs");
+                &&additional.get(a)==mapping&&!additionalInputTargets.containsKey(a),"Actual startup mapping is outside allocated Windows target custody");
+        heap.verifyBootstrapRole(heap.reservationFor(a),role);require(expectedRole.equals(supervisor.readNativeAdmissionContent(role).get("role")),"Actual protected startup mapping role differs");
         var observed=mapping.mapFreshTarget(gate,actor,role,check);additionalInputTargets.put(a,observed);return observed;
     }
 

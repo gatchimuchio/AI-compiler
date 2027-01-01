@@ -18,8 +18,18 @@ final class R8LinuxServiceCallback {
     private static final long WORD_FRAME_HEADER=64L<<32|1;
     private static final long CONTEXT_MAGIC=ByteBuffer.wrap("AICRT\0\1\0".getBytes(StandardCharsets.US_ASCII)).order(ByteOrder.LITTLE_ENDIAN).getLong();
     @FunctionalInterface interface ReadMemory {byte[] read(long address,int count)throws IOException;}
+    interface RootedPath {
+        Path root();byte[] relative();R8LinuxServiceEffects.OpenAdmission admission();
+        long rootHandle();long rootGeneration();long rootScope();long rootLifetime();long pathAddress();long pathExtent();
+    }
+    record FileIdentityObservation(Path root,byte[] relative,R8LinuxServiceEffects.OpenAdmission admission,long rootHandle,long rootGeneration,long rootScope,long rootLifetime,long pathAddress,long pathExtent) implements RootedPath {
+        FileIdentityObservation{Objects.requireNonNull(root);relative=relative.clone();Objects.requireNonNull(admission);}
+        @Override public byte[] relative(){return relative.clone();}
+    }
+    record ClaimBytes(long descriptor,long address,long length,long extent,long charge,long evidence){}
+    record IdentityClaim(ClaimBytes observation,ClaimBytes root,ClaimBytes digest,long lease,long generation,long row,long expiry,long charge,long evidence,Ref proof){}
     record FileOpen(Path root,byte[] relative,R8LinuxServiceEffects.OpenMode mode,R8LinuxServiceEffects.OpenAdmission admission,long handleTypeIndex,
-                    long rootHandle,long rootGeneration,long rootScope,long rootLifetime,long pathAddress,long pathExtent){
+                    long rootHandle,long rootGeneration,long rootScope,long rootLifetime,long pathAddress,long pathExtent) implements RootedPath {
         FileOpen{Objects.requireNonNull(root);relative=relative.clone();Objects.requireNonNull(mode);Objects.requireNonNull(admission);}
         @Override public byte[] relative(){return relative.clone();}
     }
@@ -32,17 +42,18 @@ final class R8LinuxServiceCallback {
 
     record Source(Ref evidence,Ref typedIr,String siteIdentity,R8EffectBroker.EffectKey effect,R8LinuxServiceEffects.HandleKey handle,
                   long handleDescriptor,long actor,long actorGeneration,long scope,long worker,long workerGeneration,long semanticSequence,long ordinal,long outcomeReservation,long outcomeSequence,
-                  long token,long tokenPayload,long domain,long sequence,long predecessor,Map<String,Object> canonicalToken,Ref inputValues,Ref authority,Ref predecessorRef,FileOpen open,CountedBuffer counted){
-        Source{for(Object v:List.of(evidence,typedIr,siteIdentity,effect,inputValues,authority))Objects.requireNonNull(v);if(open==null)Objects.requireNonNull(handle);canonicalToken=Map.copyOf(canonicalToken);}
+                  long token,long tokenPayload,long domain,long sequence,long predecessor,Map<String,Object> canonicalToken,Ref inputValues,Ref authority,Ref predecessorRef,FileOpen open,CountedBuffer counted,FileIdentityObservation identityObservation){
+        RootedPath rooted(){return open!=null?open:identityObservation;}
+        Source{for(Object v:List.of(evidence,typedIr,siteIdentity,effect,inputValues,authority))Objects.requireNonNull(v);if(open==null&&identityObservation==null)Objects.requireNonNull(handle);canonicalToken=Map.copyOf(canonicalToken);}
         Source(Ref evidence,Ref typedIr,String siteIdentity,R8EffectBroker.EffectKey effect,R8LinuxServiceEffects.HandleKey handle,
             long handleDescriptor,long actor,long actorGeneration,long scope,long worker,long workerGeneration,long semanticSequence,long ordinal,long outcomeReservation,long outcomeSequence,
             long token,long tokenPayload,long domain,long sequence,long predecessor,Map<String,Object> canonicalToken,Ref inputValues,Ref authority,Ref predecessorRef){
-            this(evidence,typedIr,siteIdentity,effect,handle,handleDescriptor,actor,actorGeneration,scope,worker,workerGeneration,semanticSequence,ordinal,outcomeReservation,outcomeSequence,token,tokenPayload,domain,sequence,predecessor,canonicalToken,inputValues,authority,predecessorRef,null,null);
+            this(evidence,typedIr,siteIdentity,effect,handle,handleDescriptor,actor,actorGeneration,scope,worker,workerGeneration,semanticSequence,ordinal,outcomeReservation,outcomeSequence,token,tokenPayload,domain,sequence,predecessor,canonicalToken,inputValues,authority,predecessorRef,null,null,null);
         }
         Source(Ref evidence,Ref typedIr,String siteIdentity,R8EffectBroker.EffectKey effect,R8LinuxServiceEffects.HandleKey handle,
             long handleDescriptor,long actor,long actorGeneration,long scope,long worker,long workerGeneration,long semanticSequence,long ordinal,long outcomeReservation,long outcomeSequence,
             long token,long tokenPayload,long domain,long sequence,long predecessor,Map<String,Object> canonicalToken,Ref inputValues,Ref authority,Ref predecessorRef,FileOpen open){
-            this(evidence,typedIr,siteIdentity,effect,handle,handleDescriptor,actor,actorGeneration,scope,worker,workerGeneration,semanticSequence,ordinal,outcomeReservation,outcomeSequence,token,tokenPayload,domain,sequence,predecessor,canonicalToken,inputValues,authority,predecessorRef,open,null);
+            this(evidence,typedIr,siteIdentity,effect,handle,handleDescriptor,actor,actorGeneration,scope,worker,workerGeneration,semanticSequence,ordinal,outcomeReservation,outcomeSequence,token,tokenPayload,domain,sequence,predecessor,canonicalToken,inputValues,authority,predecessorRef,open,null,null);
         }
     }
     record Successor(long token,long tokenPayload,long originalState,Ref evidence,Map<String,Object> canonicalToken){
@@ -69,6 +80,7 @@ final class R8LinuxServiceCallback {
         default Ref reserveDiagnostic(Source actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual diagnostic reservation unavailable");}
         default Diagnostic diagnostic(Source actual,R8LinuxServiceEffects.Result terminal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual diagnostic publication unavailable");}
 
+        default IdentityClaim publishFileIdentity(Source source,R8LinuxServiceEffects.Result terminal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual immutable file identity claim unavailable");}
         Ref verifyPublication(Source actual,Invocation publication,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
     }
     static final class Controller implements R8LinuxLinkMeter.CallbackHandler {
@@ -226,9 +238,9 @@ final class R8LinuxServiceCallback {
         Map<String,Long> actualWords=new LinkedHashMap<>();ByteBuffer words=buffer(a);
         for(int i=0;i<expected.args.ids().size();i++)actualWords.put(expected.args.ids().get(i),words.getLong(64+8*i));
         var invocation=new Invocation(expected,actualWords,r,rb);
-        if(Set.of("io.stream.seek","io.file.open","io.handle.close").contains(expected.site.service())){
+        if(Set.of("io.stream.seek","io.file.open","file.identity.observe","io.handle.close","io.stream.flush").contains(expected.site.service())){
             exactWords(invocation,R8LinuxStreamServiceIssuer.inputWords(expected.site.service()));long phase=invocation.phase();
-            boolean fileOpen=expected.site.service().equals("io.file.open");
+            boolean fileOpen=Set.of("io.file.open","file.identity.observe").contains(expected.site.service());
             require(phase>=R8LinuxStreamServiceIssuer.RESERVE&&phase<=(fileOpen?R8LinuxStreamServiceIssuer.START:R8LinuxStreamServiceIssuer.PUBLISH)||phase>=R8LinuxStreamServiceIssuer.RELEASE_INTENT&&phase<=R8LinuxStreamServiceIssuer.RETIRE,"Actual controller service callback phase differs");
             if(phase==R8LinuxStreamServiceIssuer.RESERVE||phase==R8LinuxStreamServiceIssuer.DISPATCH||phase==R8LinuxStreamServiceIssuer.START){
                 require((phase==R8LinuxStreamServiceIssuer.RESERVE)==(invocation.ticket().signum()==0)&&word(invocation,"event")==0&&word(invocation,"tag")==0&&invocation.frame()==0&&invocation.bitmap()==0,"Actual service reservation or dispatch frame population differs");
@@ -264,7 +276,7 @@ final class R8LinuxServiceCallback {
             return backend.seek(ticket,effect,handle,word(call,"offset"),R8LinuxServiceEffects.Origin.values()[(int)origin],deadline);
         }
         if("io.stream.flush".equals(service)){
-            exactWords(call,List.of("handle","effect"));call.consumed=true;return backend.flush(ticket,effect,handle,deadline);
+            exactWords(call,R8LinuxStreamServiceIssuer.inputWords(service));require(call.phase()==R8LinuxStreamServiceIssuer.DISPATCH&&admission.key().ticket().equals(call.ticket()),"Actual stopped flush callback dispatch ticket differs");call.consumed=true;return backend.flush(ticket,effect,handle,deadline);
         }
         if("io.handle.close".equals(service)){
             exactWords(call,R8LinuxStreamServiceIssuer.inputWords(service));require(call.phase()==R8LinuxStreamServiceIssuer.DISPATCH&&admission.key().ticket().equals(call.ticket()),"Actual stopped close callback dispatch ticket differs");call.consumed=true;return backend.closeHandle(ticket,effect,handle,deadline);

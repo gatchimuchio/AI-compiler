@@ -82,7 +82,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             R8EffectBroker.Lease lease=(R8EffectBroker.Lease)spec.control().get("actualNativeEffectLease");
             Set<String> reservedCounters=new HashSet<>(lease.reservation.counters().keySet());if(lease.reservation.managed()!=null)reservedCounters.addAll(lease.reservation.managed().cumulativeFields());
             Set<String> effects=lease.reservation.effects().keySet().stream().map(R8EffectBroker.EffectKey::effectId).collect(java.util.stream.Collectors.toUnmodifiableSet());
-            need(spec.allowedEffects().equals(effects)&&(nativeRoot?lease.reservation.effects().keySet().stream().allMatch(e->Set.of("io.stream.seek","io.file.open","io.handle.close","io.stream.read","io.stream.write").contains(e.serviceId())):effects.isEmpty()),"Actual native service provider population differs from the protected effect lease");
+            need(spec.allowedEffects().equals(effects)&&(nativeRoot?lease.reservation.effects().keySet().stream().allMatch(e->Set.of("io.stream.seek","io.file.open","file.identity.observe","io.handle.close","io.stream.read","io.stream.write","io.stream.flush").contains(e.serviceId())):effects.isEmpty()),"Actual native service provider population differs from the protected effect lease");
             need((nativeRoot?Set.of(R8EffectBroker.Operation.EXECUTE,R8EffectBroker.Operation.VERIFY).contains(lease.plan.operation())&&lease.reservation.managed() instanceof R8ProtectedNativeManagedPlan actual&&actual.supportsLinuxStartup():lease.plan.operation()==R8EffectBroker.Operation.LINK&&lease.reservation.managed()==null)&&spec.operationId().equals(lease.plan.operationId())&&spec.runId().equals(lease.plan.identity().get("run_id"))&&lease.id.equals(spec.control().get("effectLeaseId"))&&(nativeRoot?reservedCounters.containsAll(COUNTERS):COUNTERS.equals(reservedCounters)),"Actual native lease, protected runtime or counter population differs");
             need(spec.control().get("linuxPrivilegeScopeSha256") instanceof String hash&&hash.matches("[0-9a-f]{64}")&&spec.control().get("hostControlApprovalSource") instanceof String source&&!source.isBlank(),"Independently approved Linux privilege/control source unavailable");
             String caps=field(Path.of("/proc/self/status"),"CapEff:");need(new java.math.BigInteger(caps,16).testBit(19),"Actual approved supervisor CAP_SYS_PTRACE unavailable");
@@ -101,8 +101,8 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             }
             need(slots.containsKey(spec.stdout())&&slots.containsKey(spec.stderr())&&!spec.stdout().equals(spec.stderr()),"Actual stream and write closure population differs");
             Map<String,ServiceFile> serviceFiles=new LinkedHashMap<>();Set<Path> paths=new HashSet<>();
-            boolean openAllowed=nativeRoot&&lease.reservation.effects().keySet().stream().anyMatch(e->"io.file.open".equals(e.serviceId()));
-            for(var close:lease.reservation.effects().keySet())if(Set.of("io.handle.close","io.stream.read","io.stream.write").contains(close.serviceId()))
+            boolean openAllowed=nativeRoot&&lease.reservation.effects().keySet().stream().anyMatch(e->Set.of("io.file.open","file.identity.observe").contains(e.serviceId()));
+            for(var close:lease.reservation.effects().keySet())if(Set.of("io.handle.close","io.stream.read","io.stream.write","io.stream.flush").contains(close.serviceId()))
                 need(close.resourceId()!=null&&lease.reservation.effects().keySet().stream().anyMatch(open->"io.file.open".equals(open.serviceId())&&close.resourceId().equals(open.resourceId())),"Actual handle-close lease lacks a file-open resource authority");
             for(var allowance:lease.reservation.files()){
                 need(paths.add(allowance.path()),"Actual rooted file path is reserved more than once");
@@ -340,7 +340,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             var managed=(R8ProtectedNativeManagedPlan)entry.lease().reservation.managed();var binding=managed.actualGuardBinding();var admission=binding.actualControllerAdmission();supervisor.verifyControllerNativeProof(admission);
             var containment=R8GuardChannel.Ref.read(supervisor.readNativeAdmissionContent(admission).get("actual_containment_ref"));
             Set<String> openResources=new HashSet<>();
-            for(var effect:entry.lease().reservation.effects().keySet())if("io.file.open".equals(effect.serviceId())){
+            for(var effect:entry.lease().reservation.effects().keySet())if(Set.of("io.file.open","file.identity.observe").contains(effect.serviceId())){
                 need(effect.resourceId()!=null,"Actual open effect resource is absent");openResources.add(effect.resourceId());
             }
             Set<String> rootResources=new HashSet<>(),tokens=new HashSet<>(),descriptors=new HashSet<>(),issuedSlots=new HashSet<>();List<R8GuardChannel.Ref> refs=new ArrayList<>();
@@ -377,7 +377,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
             }
             need(openResources.isEmpty()||rootResources.containsAll(openResources)&&issuedSlots.equals(entry.serviceFiles().keySet())&&!tokens.isEmpty(),"Actual initial ROOT and EFFECT_TOKEN issuance unavailable for admitted file open");
             if(!openResources.isEmpty()){
-                for(String service:List.of("io.file.open","io.handle.close","io.stream.read","io.stream.write","io.stream.seek")){
+                for(String service:List.of("io.file.open","file.identity.observe","io.handle.close","io.stream.read","io.stream.write","io.stream.seek","io.stream.flush")){
                     if(entry.lease().reservation.effects().keySet().stream().noneMatch(effect->service.equals(effect.serviceId())))continue;
                     Map<String,Object> contract=Json.object(R8ServiceRegistry.row(service).get("canonical_effect_contract"));
                     need(Json.array(contract.get("admission_base")).stream().anyMatch(tokens::contains),"Actual initial token is not authorized for rooted file service domain: "+service);
@@ -592,7 +592,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                 @Override public byte[] read(long at,int count)throws IOException{return stopped.read(at,count);}
                 @Override public String maps()throws IOException{return stopped.maps();}
                 @Override public void writeDiagnosticStorage(R8GuardChannel.Ref proof,long at,byte[] expected,byte[] update)throws IOException{
-                    need(actualTracerTid()==owner&&pending==null&&!closed&&expected.length==update.length&&expected.length>0&&expected.length<=128,"Actual diagnostic storage write differs");
+                    need(actualTracerTid()==owner&&pending==null&&!closed&&expected.length==update.length&&expected.length>0&&expected.length<=512,"Actual diagnostic storage write differs");
                     var authority=supervisor();authority.verifyControllerNativeProof(proof);Map<String,Object> material=authority.readNativeAdmissionContent(proof);
                     need("ACTUAL_LINUX_SERVICE_DIAGNOSTIC_BACKING".equals(material.get("kind"))&&entry.lease().plan.identity().equals(material.get("identity"))&&entry.lease().id.equals(material.get("lease_id")),"Actual diagnostic storage authority differs");
                     long base=R8Budget.unsigned(material.get("address")),extent=R8Budget.unsigned(material.get("extent"));need(at>=base&&update.length<=extent&&at-base<=extent-update.length,"Actual diagnostic publication exceeds reserved backing");
@@ -921,6 +921,13 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                             Map<String,Object> handle=Json.object(facts.get("owned_handle"));
                             need("COMPLETED".equals(terminal.get("outcome"))&&effect.resourceId()!=null&&openedHandles.putIfAbsent(handle,effect.resourceId())==null,"Actual opened file handle issuance differs or was repeated");
                         }
+                    }else if("file.identity.observe".equals(effect.serviceId())){
+                        Map<String,Object> scope=Json.object(dispatch.get("actual_operand_scope"));String slot=Json.text(scope.get("actual_file_slot"));ServiceFile selected=entry.serviceFiles().get(slot);var root=serviceFileRoots.get(slot);
+                        need("COMPLETED".equals(terminal.get("outcome"))&&selected!=null&&root!=null&&root.identity().equals(facts.get("authorized_root_id"))&&slot.equals(facts.get("actual_file_slot"))&&Objects.equals(scope.get("actual_path_sha256"),facts.get("actual_path_sha256"))&&Boolean.TRUE.equals(facts.get("actual_identity_descriptor_held"))&&Json.text(facts.get("expected_identity_sha256")).matches("[0-9a-f]{64}"),"Actual file identity observation is outside independently metered rooted held file");
+                    }else if("io.stream.flush".equals(effect.serviceId())){
+                        Map<String,Object> scope=Json.object(dispatch.get("actual_operand_scope")),handle=Json.object(scope.get("owned_handle"));
+                        need("COMPLETED".equals(terminal.get("outcome"))&&handle.equals(facts.get("owned_handle"))&&effect.resourceId()!=null&&effect.resourceId().equals(openedHandles.get(handle))
+                                &&Boolean.TRUE.equals(facts.get("actual_flush_completed"))&&"0".equals(facts.get("actual_unbuffered_pending_bytes"))&&"0".equals(facts.get("actual_written_bytes"))&&"0".equals(facts.get("actual_write_endpoint_starts"))&&Boolean.FALSE.equals(facts.get("durability_requested")),"Actual empty unbuffered flush lacks retained live handle and zero pending data evidence");
                     }else if("io.handle.close".equals(effect.serviceId())){
                         Map<String,Object> scope=Json.object(dispatch.get("actual_operand_scope")),handle=Json.object(scope.get("owned_handle"));
                         need("COMPLETED".equals(terminal.get("outcome"))&&handle.equals(facts.get("owned_handle"))&&effect.resourceId()!=null&&effect.resourceId().equals(openedHandles.remove(handle))

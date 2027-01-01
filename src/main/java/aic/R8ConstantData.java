@@ -313,11 +313,18 @@ final class R8ConstantData {
      * source. The local calculation is bounded by the admitted profile; actual
      * native mapped storage and metadata still require their own reservation. */
     static StaticPlan reconstructStatic(Graph graph,R8LogicalLayout.Layouts layouts,R8Budget.Profile profile,Checkpoint check){
+        R8Budget budget=new R8Budget(profile);return planStatic(graph,reconstructConstants(graph,layouts,budget,check),layouts,budget,check);
+    }
+    /** Re-evaluate admitted constant declarations independently of the code generator. */
+    static ConstantPool reconstructConstants(Graph graph,R8LogicalLayout.Layouts layouts,R8Budget.Profile profile,Checkpoint check){
+        return reconstructConstants(graph,layouts,new R8Budget(profile),check);
+    }
+    private static ConstantPool reconstructConstants(Graph graph,R8LogicalLayout.Layouts layouts,R8Budget budget,Checkpoint check){
         BoundGraph bound=R8OpcodeValidator.bind(graph,check);List<R8NumericDomain.Binding> numeric=new ArrayList<>();
         for(BoundConstant constant:bound.constants())for(var node:constant.nodes()){
             check.check();if(R8NumericDomain.supports(node.node().opId()))numeric.add(R8NumericDomain.reconstructConstant(graph,constant.constant(),node,check));
         }
-        R8Budget budget=new R8Budget(profile);return planStatic(graph,evaluate(graph,bound,numeric,layouts,budget,check),layouts,budget,check);
+        ConstantPool result=evaluate(graph,bound,numeric,layouts,budget,check);result.requireComplete();return result;
     }
     private record ZeroInfo(boolean safe,boolean fixups){}
     private record ZeroFrame(Type type,List<Type> children,int next){}

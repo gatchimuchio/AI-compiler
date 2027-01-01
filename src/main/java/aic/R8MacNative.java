@@ -276,7 +276,10 @@ final class R8MacNative {
         }
     }
 
-    record Exit(int status, long userNs, long systemNs) {}
+    record Exit(int status, long userNs, long systemNs) {
+        boolean stopped(){return (status&0xff)==0x7f;}
+        int stopSignal(){if(!stopped())throw new IllegalStateException("Actual Darwin wait4 observation is not a stop");return (status>>>8)&0xff;}
+    }
     static Exit reap(int pid) throws Exception {
         try (ResourceScope s = ResourceScope.newConfinedScope()) {
             MemorySegment status = nativeBuffer(4, s), usage = nativeBuffer(144, s);
@@ -317,6 +320,19 @@ final class R8MacNative {
         // The caller retains this unreaped child and has independently verified its state.
         success(integer(KILL,pid,19),"SIGCONT guarded native image");
     }
+    /** Only the independently authorized supervisor's existing direct child may
+     * be attached. OS refusal is final; no alternate tracing mechanism. */
+    private static final class DebugCalls {
+        static final MethodHandle PTRACE=bind("ptrace",int.class,I,new Class<?>[]{int.class,int.class,A,int.class},I,I,P,I);
+    }
+    static void attachDebugger(int pid,R8MacBootstrapPins.Debugger sdk)throws Exception{debugRequest(pid,sdk,"pt_attach",MemoryAddress.NULL);}
+    static void continueDebugger(int pid,R8MacBootstrapPins.Debugger sdk)throws Exception{debugRequest(pid,sdk,"pt_continue",MemoryAddress.ofLong(1));}
+    static void detachDebugger(int pid,R8MacBootstrapPins.Debugger sdk)throws Exception{debugRequest(pid,sdk,"pt_detach",MemoryAddress.ofLong(1));}
+    private static void debugRequest(int pid,R8MacBootstrapPins.Debugger sdk,String operation,MemoryAddress address)throws Exception{
+        require(pid>0&&sdk!=null&&sdk.layout().containsKey(operation),"Actual Darwin debugger request lacks approved SDK");
+        int result=integer(DebugCalls.PTRACE,Math.toIntExact(sdk.layout().get(operation)),pid,address,0);
+        require(result==0,"Actual Darwin "+operation+" failed, errno "+error());
+    }
     /** The task-port acquisition uses the actual host's task_for_pid policy; a denial is final. */
     static final class TargetTask implements AutoCloseable {
         private static final class Calls {
@@ -326,6 +342,7 @@ final class R8MacNative {
                     THREADS=bind("task_threads",int.class,I,new Class<?>[]{int.class,A,A},I,P,P),
                     THREAD_INFO=bind("thread_info",int.class,I,new Class<?>[]{int.class,int.class,A,A},I,I,P,P),
                     THREAD_GET_STATE=bind("thread_get_state",int.class,I,new Class<?>[]{int.class,int.class,A,A},I,I,P,P),
+                    THREAD_SET_STATE=bind("thread_set_state",int.class,I,new Class<?>[]{int.class,int.class,A,int.class},I,I,P,I),
                     TASK_INFO=bind("task_info",int.class,I,new Class<?>[]{int.class,int.class,A,A},I,I,P,P),
                     REGION_FILENAME=bind("proc_regionfilename",int.class,I,new Class<?>[]{int.class,long.class,A,int.class},I,L,P,I),
                     VM_REGION=bind("mach_vm_region",int.class,I,new Class<?>[]{int.class,A,A,int.class,A,A,A},I,P,P,I,P,P,P),
@@ -386,6 +403,60 @@ final class R8MacNative {
             }
         }
         record ThreadState(long id,long pc,long sp,int flavor,int count,String rawSha256,String rawState) { }
+        record DebugState(long thread,List<Long> addresses,long dr6,long dr7,byte[] raw){
+            DebugState{addresses=List.copyOf(addresses);raw=raw.clone();}
+        }
+        record Breakpoints(long thread,List<Long> addresses,byte[] original,DebugState installed){
+            Breakpoints{addresses=List.copyOf(addresses);original=original.clone();}
+        }
+        private static DebugState debugState(int thread,R8MacBootstrapPins.Debugger sdk)throws Exception{
+            long id=threadId(thread);int flavor=Math.toIntExact(sdk.layout().get("x86_debug_state64_flavor")),count=Math.toIntExact(sdk.layout().get("x86_debug_state64_count"));
+            require(flavor==11&&count==16&&sdk.layout().get("x86_debug_state64_dr0")==0&&sdk.layout().get("x86_debug_state64_dr6")==48&&sdk.layout().get("x86_debug_state64_dr7")==56,"Actual Darwin debug thread-state geometry differs");
+            try(ResourceScope scope=ResourceScope.newConfinedScope()){
+                MemorySegment bytes=nativeBuffer(64,scope),words=nativeBuffer(4,scope);MemoryAccess.setInt(words,count);
+                success(integer(Calls.THREAD_GET_STATE,thread,flavor,bytes.address(),words.address()),"actual x86_DEBUG_STATE64 readback");
+                require(MemoryAccess.getInt(words)==count&&threadId(thread)==id,"Actual Darwin debug thread identity or extent differs");
+                byte[] raw=bytes.toByteArray();ByteBuffer body=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+                return new DebugState(id,List.of(body.getLong(0),body.getLong(8),body.getLong(16),body.getLong(24)),body.getLong(48),body.getLong(56),raw);
+            }
+        }
+        private static void setDebugState(int thread,R8MacBootstrapPins.Debugger sdk,byte[] raw)throws Exception{
+            require(raw.length==64,"Actual Darwin debug state extent differs");
+            try(ResourceScope scope=ResourceScope.newConfinedScope()){
+                MemorySegment state=nativeBuffer(raw.length,scope);state.copyFrom(MemorySegment.ofArray(raw));
+                success(integer(Calls.THREAD_SET_STATE,thread,Math.toIntExact(sdk.layout().get("x86_debug_state64_flavor")),state.address(),Math.toIntExact(sdk.layout().get("x86_debug_state64_count"))),"actual stopped x86_DEBUG_STATE64 write");
+            }
+        }
+        /** Real per-primary-thread x64 execute breakpoints; no target code or
+         * page protection is changed. Existing debug authority is never replaced. */
+        Breakpoints armExecuteBreakpoints(R8MacBootstrapPins.Debugger sdk,long expectedThread,List<Long> addresses)throws Exception{
+            require(!addresses.isEmpty()&&addresses.size()<=4&&new java.util.HashSet<>(addresses).size()==addresses.size()&&addresses.stream().allMatch(a->a>0),"Actual Darwin execute breakpoint population differs");
+            return withPrimaryThread(thread->{
+                var before=debugState(thread,sdk);require(before.thread()==expectedThread&&(before.dr7()&0xff)==0&&(before.dr6()&0xe000)==0,"Actual Darwin primary thread already owns enabled debug breakpoints or pending debug state");
+                byte[] raw=before.raw().clone();ByteBuffer data=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);long enabled=0;
+                for(int i=0;i<addresses.size();i++){data.putLong(i*8,addresses.get(i));enabled|=1L<<(2*i);}
+                data.putLong(48,before.dr6()&~15L);data.putLong(56,(before.dr7()&~0xffff00ffL)|enabled);
+                setDebugState(thread,sdk,raw);var installed=debugState(thread,sdk);
+                require(installed.thread()==expectedThread&&(installed.dr7()&0xffff00ffL)==enabled&&(installed.dr6()&15L)==0&&installed.addresses().subList(0,addresses.size()).equals(addresses),"Actual Darwin execute breakpoint readback differs");
+                return new Breakpoints(expectedThread,addresses,before.raw(),installed);
+            });
+        }
+        DebugState observeExecuteBreakpoint(R8MacBootstrapPins.Debugger sdk,Breakpoints armed,long pc)throws Exception{
+            return withPrimaryThread(thread->{
+                DebugState observed=debugState(thread,sdk);int index=armed.addresses().indexOf(pc);long status=observed.dr6()&15,enabled=0;
+                for(int i=0;i<armed.addresses().size();i++)enabled|=1L<<(2*i);
+                require(index>=0&&observed.thread()==armed.thread()&&status==(1L<<index)&&(observed.dr6()&0xe000)==0&&(observed.dr7()&0xffff00ffL)==enabled
+                        &&observed.addresses().subList(0,armed.addresses().size()).equals(armed.addresses()),"Actual Darwin hardware execute breakpoint occurrence differs");return observed;
+            });
+        }
+        DebugState restoreExecuteBreakpoints(R8MacBootstrapPins.Debugger sdk,Breakpoints armed)throws Exception{
+            return withPrimaryThread(thread->{
+                require(threadId(thread)==armed.thread(),"Actual Darwin debugger restore target thread differs");
+                setDebugState(thread,sdk,armed.original());DebugState actual=debugState(thread,sdk);
+                ByteBuffer before=ByteBuffer.wrap(armed.original()).order(ByteOrder.LITTLE_ENDIAN);
+                require(actual.thread()==armed.thread()&&(actual.dr7()&0xff)==0&&actual.addresses().equals(List.of(before.getLong(0),before.getLong(8),before.getLong(16),before.getLong(24))),"Actual Darwin execute breakpoint retirement unavailable");return actual;
+            });
+        }
         /** Only decode the selected LP64 register state from the stopped owned target.
          * Pointer-authenticated register words are never stripped by guessing a mask. */
         ThreadState primaryThreadState(R8MacBootstrapPins.Selection sdk,R8Product.Target target)throws Exception{
@@ -491,6 +562,14 @@ final class R8MacNative {
                 success(integer(Calls.TASK_INFO,port,17,data.address(),count.address()),"TASK_DYLD_INFO actual target readback");
                 require(MemoryAccess.getInt(count)==words,"Actual Darwin TASK_DYLD_INFO count differs");return data.toByteArray();
             }
+        }
+        String observeSharedCacheUuid(R8MacBootstrapPins.Selection sdk,R8MacBootstrapPins.Debugger debug,Map<String,Object> observedDyld)throws Exception{
+            verify();long version=R8Budget.unsigned(observedDyld.get("version")),base=R8Budget.unsigned(observedDyld.get("info_address")),extent=R8Budget.unsigned(observedDyld.get("info_extent"));
+            long minimum=debug.layout().get("dyld_shared_cache_uuid_version"),offset=debug.layout().get("dyld_shared_cache_uuid_offset");
+            int bytes=Math.toIntExact(debug.layout().get("dyld_shared_cache_uuid_bytes"));require(version>=minimum&&base>0&&bytes==16&&extent>=offset+bytes,"Actual target dyld shared-cache UUID geometry unavailable");
+            byte[] first=remoteBytes(Math.addExact(base,offset),bytes),second=remoteBytes(Math.addExact(base,offset),bytes);
+            require(Arrays.equals(first,second),"Actual stopped Darwin shared-cache UUID changed");verify();
+            return Arrays.equals(first,new byte[16])?null:HexFormat.of().formatHex(first);
         }
         record Region(long address,long bytes,int protection,int maximum){
             boolean includes(long at,long extent){return at>=address&&extent>0&&at-address<bytes&&extent<=bytes-(at-address);}
