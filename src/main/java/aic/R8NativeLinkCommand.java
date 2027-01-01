@@ -20,7 +20,49 @@ final class R8NativeLinkCommand {
     private R8NativeLinkCommand(){ }
     private static AicException invalid(String detail){return new AicException("E_LINK",detail);}
     private static void require(boolean value,String detail){if(!value)throw invalid(detail);}
+    private static void same(Object expected,Object actual,String detail){require(Objects.equals(expected,actual),detail);}
     private static void fact(boolean value,String detail){if(!value)throw new AicException("E_ENFORCEMENT_UNAVAILABLE",detail);}
+    private static final class TargetArtifactProfiles {
+        private static final Map<String,Map<String,Object>> ALL=load();
+        private static Map<String,Map<String,Object>> load(){
+            List<Map<String,Object>> rows=R8Product.current().linesAsset(TABLE);
+            Map<String,Map<String,Object>> profiles=new LinkedHashMap<>();
+            for(Map<String,Object> row:rows){
+                Target target=Target.from(Json.text(row.get("target")));
+                ArtifactKind kind;
+                try{kind=ArtifactKind.valueOf(Json.text(row.get("artifact_kind")));}
+                catch(IllegalArgumentException failure){throw invalid("Unregistered DP15 target artifact kind");}
+                String id=target.id+"/"+kind.name();same(id,row.get("id"),"DP15 target artifact profile identity differs");
+                same(switch(kind){case OBJECT->"INTERNAL_OBJECT";case STATIC_LIBRARY->"INTERNAL_STATIC_ARCHIVE";case EXE,SHARED_LIBRARY->"OS_NATIVE_LINKER";},
+                        row.get("link_mode"),"DP15 target artifact link mode differs");
+                same(switch(kind){case OBJECT->"OBJECT_CONSUMER";case STATIC_LIBRARY->"STATIC_LIBRARY_CONSUMER";case EXE->"EXE";case SHARED_LIBRARY->"SHARED_LIBRARY_CONSUMER";},
+                        row.get("RunAdmission_artifact_kind"),"DP15 run admission artifact mapping differs");
+                require(row.get("profile_version") instanceof String version&&!version.isBlank(),"DP15 target artifact profile version is unavailable");
+                Map<String,Object> format=Json.object(row.get("format"));require(format.get("family") instanceof String family&&!family.isBlank(),"DP15 target object format is unavailable");
+                Map<String,Object> abi=Json.object(row.get("abi_ref")),wireAbi=Json.object(row.get("wire_abi_ref"));
+                same("DP09-ABI-"+target.id,abi.get("id"),"DP15 target ABI reference differs");same("DP09-ABI-"+target.id,wireAbi.get("id"),"DP15 target wire ABI reference differs");
+                require(row.get("target_specific_args") instanceof Map<?,?>&&row.get("candidate_native_link_argv") instanceof List<?>,"DP15 target-specific linker profile is incomplete");
+                require(row.get("build_route") instanceof String buildRoute&&!buildRoute.isBlank()
+                        &&row.get("native_consumer_route") instanceof String consumerRoute&&!consumerRoute.isBlank(),
+                        "DP15 artifact build or native consumer route is unavailable");
+                require(row.get("witness_required") instanceof List<?> witness&&!witness.isEmpty(),"DP15 artifact native observation requirements are unavailable");
+                require(row.get("preflight") instanceof String preflight&&!preflight.isBlank()
+                        &&row.get("preflight_policy") instanceof String policy&&!policy.isBlank(),"DP15 artifact preflight contract is unavailable");
+                same("NOT_RUN",row.get("quality"),"DP15 artifact profile quality state was changed during construction");
+                same("UNKNOWN",row.get("native_witness"),"DP15 native witness state was changed during construction");
+                require(profiles.putIfAbsent(id,java.util.Collections.unmodifiableMap(new LinkedHashMap<>(row)))==null,"Duplicate DP15 target artifact profile");
+            }
+            Set<String> expected=new LinkedHashSet<>();for(Target target:Target.values())for(ArtifactKind kind:ArtifactKind.values())expected.add(target.id+"/"+kind.name());
+            require(profiles.keySet().equals(expected),"DP15 target artifact profile matrix is incomplete or contains an extra profile");
+            return Map.copyOf(profiles);
+        }
+    }
+    static Map<String,Object> artifactProfile(Target target,ArtifactKind kind){
+        Objects.requireNonNull(target);Objects.requireNonNull(kind);
+        Map<String,Object> profile=TargetArtifactProfiles.ALL.get(target.id+"/"+kind.name());
+        require(profile!=null,"DP15 target artifact profile is not registered");
+        return profile;
+    }
     private static String path(Path value){require(value!=null&&value.isAbsolute()&&value.equals(value.normalize()),"Native linker path must be absolute and normalized");String result=value.toString();require(result.indexOf(0)<0,"NUL in native linker path");return result;}
     private static String atom(String value){require(value!=null&&!value.isBlank()&&value.codePoints().noneMatch(Character::isISOControl),"Invalid exact native linker symbol or image identity");return value;}
 
@@ -83,6 +125,7 @@ final class R8NativeLinkCommand {
     /** Construct only exact approved standard linker flag populations; no source compiler is invoked. */
     static Command create(R8EvidenceStore store,Target target,ArtifactKind kind,Tool tool,List<Input> ordered,Startup startup,Path destination,Path mapDestination){
         require(kind==ArtifactKind.EXE||kind==ArtifactKind.SHARED_LIBRARY,"Native tool link applies only to executable/shared image");
+        artifactProfile(target,kind);
         verifyTool(store,tool,target);store.verifyPresent(startup.startupAndExport());
         Set<String> seen=new LinkedHashSet<>();require(!ordered.isEmpty(),"Native link input population is empty");
         for(Input input:ordered){require(seen.add(input.id())&&!input.role().equals("EXPORT_MAP"),"Repeated or invalid actual ordered native input");verifyInput(store,input);}
@@ -122,7 +165,7 @@ final class R8NativeLinkCommand {
                     "Mach-O re-export alias source differs from its exact provider native symbol");
         }
         if(elf)require(shared||"_start".equals(entry),"Actual ELF startup entry differs");else if(windows)require(shared?entry!=null:"mainCRTStartup".equals(entry),"Actual Windows startup entry differs");else{path(sdkRoot);require(shared||"_main".equals(entry),"Actual Mach startup entry differs");}
-        Map<String,Object> row=Json.object(Json.parse(R8Product.current().exactRowAsset(TABLE,"id",target.id+"/"+kind.name())));
+        Map<String,Object> row=artifactProfile(target,kind);
         require("OS_NATIVE_LINKER".equals(row.get("link_mode")),"Artifact target row has no admitted native linker");Map<String,Object> args=Json.object(row.get("target_specific_args"));
         Map<String,String> values=new LinkedHashMap<>();
         values.put("<output>",path(destination));

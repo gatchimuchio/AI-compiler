@@ -261,7 +261,7 @@ final class R8NativeLinkPreparation {
         store.verifyPresent(ContentRef.read(loaderVersionValue.get("source_ref")));
         byte[] bytes=store.readVerified(loader.file().artifact());String type;
         if(elf(target)){
-            Map<String,Object> profile=Json.object(Json.parse(R8Product.current().exactRowAsset("DP15_FinalTargetArtifactBindings.jsonl","id",target.id+"/EXE")));
+            Map<String,Object> profile=R8NativeLinkCommand.artifactProfile(target,R8Product.ArtifactKind.EXE);
             require(loader.nativePath().equals(Json.object(profile.get("target_specific_args")).get("interpreter")),"Actual ELF interpreter path differs from adopted exact target");
             require(bytes.length>=64&&bytes[0]==0x7f&&bytes[1]=='E'&&bytes[2]=='L'&&bytes[3]=='F'&&bytes[4]==2&&bytes[5]==1&&u16(bytes,16)==3
                             &&u16(bytes,18)==(target==Target.T_LX?62:target==Target.T_LA?183:243),"Actual ELF loader file is not target ET_DYN");

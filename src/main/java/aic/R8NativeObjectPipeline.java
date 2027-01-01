@@ -151,6 +151,7 @@ final class R8NativeObjectPipeline {
         for(BuildUnit unit:units){
             check.check();require(attempt.equals(unit.attempt())&&byGraph.putIfAbsent(unit.context().accepted().graph(),unit)==null
                     &&ids.add(unit.objectId())&&prefixes.add(unit.prefix()),"Repeated or cross-attempt native build unit");
+            R8NativeLinkCommand.artifactProfile(unit.context().accepted().graph().target(),R8Product.ArtifactKind.OBJECT);
         }
         Map<R8StageJournal.Operation,ContentRef> opened=new LinkedHashMap<>();
         try{

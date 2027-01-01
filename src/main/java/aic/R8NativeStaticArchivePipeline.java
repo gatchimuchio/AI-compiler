@@ -1,6 +1,7 @@
 package aic;
 
 import aic.R8EvidenceStore.ContentRef;
+import aic.R8Product.ArtifactKind;
 import aic.R8Product.Target;
 import java.util.*;
 
@@ -35,6 +36,7 @@ final class R8NativeStaticArchivePipeline {
     static BuildResult buildAndArchive(R8EvidenceStore store,R8StageJournal journal,R8ModuleResolver.ResolvedGraph resolved,
             List<R8NativeObjectPipeline.BuildUnit> units,BuildInputs in,R8SymbolJson.Checkpoint check) {
         check.check();store.checkpointGuarded();var grant=in.grant();var budget=grant.profile();
+        R8NativeLinkCommand.artifactProfile(grant.target(),ArtifactKind.STATIC_LIBRARY);
         grant.require(R8Policy.Action.LINK);grant.require(R8Policy.Action.WRITE_STAGING);
         store.requireGuardedAdmission(in.guard(),in.authorization(),in.resources());
         R8RequestScope.validateProfile(store,in.targetProfile(),R8RequestScope.ProfileKind.TARGET,in.target(),grant);
@@ -143,7 +145,7 @@ final class R8NativeStaticArchivePipeline {
 
     /** Actual caller admits LINK with this immutable plan and closes its resource observation after construction. */
     static Result execute(R8EvidenceStore store,R8StageJournal journal,R8StageJournal.Operation operation,Prepared prepared,R8Policy.Grant grant,ContentRef actualResource,ContentRef buildBasis,List<ContentRef> profiles,String prefix,R8SymbolJson.Checkpoint check){
-        check.check();store.checkpointGuarded();grant.require(R8Policy.Action.LINK);grant.require(R8Policy.Action.WRITE_STAGING);
+        check.check();store.checkpointGuarded();R8NativeLinkCommand.artifactProfile(prepared.target(),ArtifactKind.STATIC_LIBRARY);grant.require(R8Policy.Action.LINK);grant.require(R8Policy.Action.WRITE_STAGING);
         require(grant.target()==prepared.target(),"Actual archive target differs from admitted grant");store.verifyPresent(prepared.plan());store.verifyPresent(prepared.order());store.verifyPresent(buildBasis);for(ContentRef profile:profiles)store.verifyPresent(profile);
         Map<String,Object> plan=store.readJson(prepared.plan());R8Schema.ofAsset(R8NativeLinkCommand.SCHEMA).validate("LinkPlan",plan);
         require(prepared.order().wire().equals(plan.get("orders_and_symbols_ref"))&&prepared.outputSlot().equals(plan.get("destination_slot"))&&grant.authorizationDigest().equals(ContentRef.read(plan.get("authorization_ref")).sha256())&&prepared.members().stream().map(m->m.actual().emitted().objectRef().wire()).toList().equals(plan.get("input_objects")),"Frozen internal archive plan differs from actual execution inputs");

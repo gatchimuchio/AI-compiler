@@ -52,7 +52,7 @@ final class R8NativeLinkObservation {
         Target target=command.target();boolean shared=command.kind()==ArtifactKind.SHARED_LIBRARY;
         Map<String,Object> loader=Json.object(image.get("loader"));
         if(elf(target)){
-            Map<String,Object> row=Json.object(Json.parse(R8Product.current().exactRowAsset("DP15_FinalTargetArtifactBindings.jsonl","id",target.id+"/"+command.kind().name())));
+            Map<String,Object> row=R8NativeLinkCommand.artifactProfile(target,command.kind());
             Object interpreter=Json.object(row.get("target_specific_args")).get("interpreter");same(shared?null:interpreter,loader.get("interpreter"),"Native ELF interpreter differs from frozen target");
             require(loader.get("rpath")==null&&loader.get("runpath")==null,"Native ELF image contains ambient dynamic search path");if(shared)same(command.startup().imageName(),loader.get("soname"),"Native ELF SONAME differs");
         }else if(windows(target)){
