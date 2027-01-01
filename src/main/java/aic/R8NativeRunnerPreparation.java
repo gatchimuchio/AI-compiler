@@ -79,7 +79,9 @@ final class R8NativeRunnerPreparation {
                 "Actual link contribution and validated image observation differ");
         Map<String,Object> structure=read.apply(originalStructure);
         require("NativeLinkedImageObservation".equals(structure.get("kind"))&&original.wire().equals(structure.get("image_ref"))
-                &&planRef.wire().equals(structure.get("link_plan_ref")),"Actual linked structure does not bind the selected image and link plan");
+                &&planRef.wire().equals(structure.get("link_plan_ref"))
+                &&R8NativeLinkCommand.artifactProfile(target,kind).equals(structure.get("target_artifact_profile")),
+                "Actual linked structure does not bind the selected image, link plan, and exact target artifact profile");
         validateObservation(Json.object(structure.get("actual_observation")),original,target,kind);
         ContentRef closureRef=ContentRef.read(structure.get("actual_dependency_closure_ref"));
         Map<String,Object> closure=read.apply(closureRef);

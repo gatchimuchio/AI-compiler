@@ -27,6 +27,7 @@ final class R8NativeLinkObservation {
         check.check();store.checkpointGuarded();store.verifyPresent(plan);store.verifyPresent(actualStage);Map<String,Object> planned=store.readJson(plan);
         R8Schema.ofAsset(R8NativeLinkCommand.SCHEMA).validate("LinkPlan",planned);same(command.argv(),planned.get("argv"),"Actual native link command differs from retained link plan");
         same(command.target().id,Json.object(planned.get("target_profile")).get("id"),"Actual native link target differs");same(command.kind().name(),planned.get("artifact_kind"),"Actual native link artifact kind differs");
+        Map<String,Object> artifactProfile=R8NativeLinkCommand.artifactProfile(command.target(),command.kind());
         Map<String,Object> action=store.readJson(actual.action());same(store.guardRef(plan).wire(),action.get("typed_payload_ref"),"Actual native effect was not admitted for this link plan");
         require(actual.effect()==R8GuardChannel.Effect.COMPLETED&&actual.actualOutputRecord().present(),"Actual native linker has no complete settled output");
         Map<String,Object> terminal=store.readJson(actual.terminal());same("AIC.NativeProcessTerminal/1",terminal.get("schema"),"Actual native process terminal schema differs");same("COMPLETE",terminal.get("guard_status"),"Actual native linker guard did not complete");same(true,terminal.get("started"),"Actual linker start unobserved");
@@ -36,7 +37,7 @@ final class R8NativeLinkObservation {
         require(image!=null&&map!=null&&!image.equals(map),"Actual native image or linker map output is missing");store.verifyPresent(image);store.verifyPresent(map);
         R8NativeDependencyClosure.Result closure=R8NativeDependencyClosure.inspect(store,command.target(),command.kind(),image,dependencies,budget,prefix+"-dependencies",check);
         verifyLoaderAndExports(command,closure.imageObservation());
-        ContentRef observation=retain(store,budget,prefix+"-image-observation",Json.obj("kind","NativeLinkedImageObservation","link_plan_ref",plan.wire(),"image_ref",image.wire(),"link_map_ref",map.wire(),"actual_terminal_ref",actual.terminal().wire(),"actual_settlement_ref",actual.settlement().wire(),"actual_output_record_ref",actual.actualOutputRecord().wire(),"actual_dependency_closure_ref",closure.evidence().wire(),"actual_observation",closure.imageObservation()));
+        ContentRef observation=retain(store,budget,prefix+"-image-observation",Json.obj("kind","NativeLinkedImageObservation","target_artifact_profile",artifactProfile,"link_plan_ref",plan.wire(),"image_ref",image.wire(),"link_map_ref",map.wire(),"actual_terminal_ref",actual.terminal().wire(),"actual_settlement_ref",actual.settlement().wire(),"actual_output_record_ref",actual.actualOutputRecord().wire(),"actual_dependency_closure_ref",closure.evidence().wire(),"actual_observation",closure.imageObservation()));
         ContentRef invocation=retainInvocation(store,command,actual,actualStage,budget,prefix);
         return new Structure(image,map,observation,closure.evidence(),invocation);
     }
