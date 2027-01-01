@@ -21,6 +21,8 @@ final class R8WindowsIdentityServiceBackings {
             Role.PROVIDER_ROOT,Role.CAPTURE_FRAME,Role.CAPTURE_BITMAP,
             Role.CONTROL_FRAME,Role.CONTROL_BITMAP,Role.EVIDENCE_FRAME,Role.EVIDENCE_BITMAP,
             Role.CARRIER_FRAME,Role.CARRIER_BITMAP,Role.PARTIAL_CARRIER_FRAME,Role.PARTIAL_CARRIER_BITMAP);
+ private static final List<Role> TERMINAL_FRAME_ROLES=List.of(
+ Role.CONTROL_FRAME,Role.CONTROL_BITMAP,Role.EVIDENCE_FRAME,Role.EVIDENCE_BITMAP,Role.CARRIER_FRAME,Role.CARRIER_BITMAP);
     private record Physical(R8WindowsProtectedMapping mapping,Region root,Ref assignment){}
     private record Selected(R8WindowsServiceTerminalBootstrap.ProviderSlot slot,Site site,Physical provider,List<Physical> backings){}
     private final R8WindowsStartupCoordinator.Preallocation pre;
@@ -130,6 +132,22 @@ final class R8WindowsIdentityServiceBackings {
         }
         return Map.copyOf(result);
     }
+ Map<Long,List<R8WindowsGuard.CallbackBacking>> callbackTerminalFrameBackings(R8WindowsStartupCoordinator.TargetScope target){
+ require(attempted&&target.local().preallocation()==pre&&target.serviceTerminalTarget()!=null,"Actual Windows callback terminal frame backing scope differs");
+ Map<Long,List<R8WindowsGuard.CallbackBacking>> result=new LinkedHashMap<>();
+ for(var item:selected){
+ List<R8WindowsGuard.CallbackBacking> frames=new ArrayList<>();
+ for(Role role:TERMINAL_FRAME_ROLES){
+ Backing region=item.site().regions().get(role);int ordinal=PER_SITE_PHYSICAL_ROLES.indexOf(role);
+ require(region!=null&&ordinal>=0&&ordinal<item.backings().size(),"Actual Windows callback terminal role backing is unavailable: "+role);
+ Physical physical=item.backings().get(ordinal);require(physical.root().equals(region.region()),"Actual Windows callback terminal role physical extent differs: "+role);
+ Ref view=views.get(physical.root().allocation());require(view!=null,"Actual Windows callback terminal role initialized view unavailable: "+role);
+ frames.add(new R8WindowsGuard.CallbackBacking(physical.mapping(),region.region(),physical.assignment(),view));
+ }
+ require(result.putIfAbsent(item.site().source().numericId(),List.copyOf(frames))==null,"Actual Windows callback terminal frame site repeated");
+ }
+ return Map.copyOf(result);
+ }
     private R8WindowsGuard.CallbackBacking callbackBacking(R8WindowsServiceTerminalBootstrap.Preallocated terminal,Region region,Ref view){
         Region whole=terminal.backing();require(region.allocation().equals(whole.allocation())&&region.address().compareTo(whole.address())>=0
                 &&region.bytes()<=whole.bytes()&&region.address().subtract(whole.address()).compareTo(n(whole.bytes()-region.bytes()))<=0,

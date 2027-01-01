@@ -1,0 +1,61 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-171",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "7c8253eb0a7bb3cf06db9822b91470b66833e32c",
+  "source_commit": "7c8253eb0a7bb3cf06db9822b91470b66833e32c",
+  "prior_checkpoint_sha256": "c023b3ee2eb124fa5e6fabbf7ec24cbc3958568c5a497fbe1a3c367348db64ab",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8WindowsGuard.java",
+      "sha256": "199f487545850b67b785c1b0832cb551e8b677db9f7d2d2dca37016ea77d1408"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsIdentityServiceBackings.java",
+      "sha256": "a9bc51e109280dd85ee52e22e98471d4b9c380a82ca62719c449e407588ee343"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsInstalledStartupSource.java",
+      "sha256": "cab9ee96f8073f9c36fab33855084b269c5274c6043988c6d0c9067c8e22f0c8"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsServiceTerminalBootstrap.java",
+      "sha256": "80a5f114ac71b2e4711a27c78e72c672d663ca819f90d1a1c24d19d591510ed5"
+    },
+    {
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl",
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a"
+    }
+  ],
+  "construction": {
+    "uncommitted_source_tree": "GIT_IMPLEMENTATION_PENDING_PARENT",
+    "findings": [
+      "Windows callback installation validates the exact installed directory, provider, per-site ticket, and per-site receipt regions as a four-region population.",
+      "The stopped callback memory map includes the selected site control, evidence, and normal carrier frame/bitmap backings with exact installed-region and target-view checks.",
+      "Callback writes are limited to result frame/bitmap, the exact provider row, directory lock word, selected site ticket/receipt tables, and the six required terminal frame/bitmap backings.",
+      "The JDK 17 construction build passed. No service callback dispatch, typed terminal publication, D20 settlement, product execution, native link, or independent quality result was produced."
+    ],
+    "state": "WINDOWS_CALLBACK_TERMINAL_MEMORY_CONTRACT_CONNECTED"
+  },
+  "build": {
+    "jdk": "17.0.20.1",
+    "artifact": {
+      "sha256": "ed1040358b9857a5ccd96b773766032d6e0c1eee575d798f41d4fba40a27b653",
+      "bytes": 20444063,
+      "path": "C:\\Users\\ohira\\.codex\\worktrees\\aic-r6-20261128\\AI-compiler\\build\\aic.jar"
+    },
+    "command": "bash ./build.sh",
+    "exit_code": 0
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Connect the constructed Windows identity source record to protected ticket reservation, native effect dispatch, typed terminal publication, and D20 settlement.",
+    "Complete the remaining target-specific linker/loader/runtime initialization and memory, float, exception, thread, and effect service paths.",
+    "Complete actual native consumer connections and native observations for every target/artifact profile.",
+    "Real target execution, native observation, and independent quality remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

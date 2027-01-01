@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /** Drives one ordinary resolved native build through the guarded executable or shared-image link. */
 final class R8NativeLinkCoordinator {
@@ -236,21 +237,25 @@ final class R8NativeLinkCoordinator {
                 "Independent native consumer original object population differs from completed attempt");
         var base=R8NativeLinkBindings.bind(store,target,resolved,originalObjects.stream().map(R8NativeObjectPipeline.Written::actual).toList(),
                 in.startupObjects(),budget,in.prefix()+"-original-bindings",check);
+        var consumerUnit=bindConsumerStackProbe(store,base,caller);
         var locks=new java.util.LinkedHashMap<>(base.dependencies());
         require(locks.putIfAbsent(original.dependency().id(),original.dependency())==null,"Duplicate independent native consumer dependency");
         var artifacts=new ArrayList<>(base.nativeArtifacts());artifacts.add(original.artifact());
         Map<String,Object> binding=new java.util.LinkedHashMap<>(store.readJson(base.evidence()));
         binding.put("kind","ACTUAL_NATIVE_CONSUMER_LINK_BINDINGS");
         binding.put("actual_original_binding_ref",base.evidence().wire());binding.put("actual_consumer_caller_ref",caller.source().wire());
-        binding.put("actual_consumer_source",original.artifact().wire());binding.put("locked_native_artifacts",artifacts.stream().map(R8NativeLinkBindings.LockedArtifact::wire).toList());
+        binding.put("actual_consumer_source",original.artifact().wire());binding.put("actual_consumer_stack_probe_contract_ref",caller.stackProbeContract().wire());
+        binding.put("locked_native_artifacts",artifacts.stream().map(R8NativeLinkBindings.LockedArtifact::wire).toList());
+        if(caller.stackProbe()!=null){var linkage=consumerUnit.linkage().get(caller.stackProbe().id());require(linkage!=null&&linkage.dependencyId()!=null,"Actual independent consumer stack-probe dependency linkage unavailable");
+            binding.put("actual_consumer_stack_probe",Json.obj("symbol_id",caller.stackProbe().id(),"symbol_name",caller.stackProbe().name(),"dependency_id",linkage.dependencyId(),"dependency_ref",caller.stackProbe().dependency().wire(),"signature_ref",caller.stackProbe().signature().wire()));}
         var dependencyRows=new ArrayList<>(Json.array(binding.get("dependency_locks")));
         dependencyRows.add(Json.obj("id",original.dependency().id(),"version",original.dependency().version(),"artifact_ref",original.original().wire(),
                 "dependency_lock_ref",original.lock().wire(),"actual_resolution_ref",original.resolution().wire(),"abi_sha256",original.dependency().abiSha256(),
                 "verified_object_providers",original.dependency().verifiedObjectProviders()));
         binding.put("dependency_locks",dependencyRows);
         ContentRef bindingRef=store.putBytes(in.prefix()+"-consumer-bindings","application/json",Json.canonicalBytes(binding,budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check));
-        var bound=new R8NativeLinkBindings.Bound(Map.of(caller.unit().id(),caller.unit()),locks,List.of(),artifacts,bindingRef);
-        var plan=new R8StaticLinker.Request(target,List.of(new R8StaticLinker.ObjectInput(caller.unit())),List.of(),false,in.logicalBase(),in.maximumBytes(),List.of(),locks);
+        var bound=new R8NativeLinkBindings.Bound(Map.of(consumerUnit.id(),consumerUnit),locks,List.of(),artifacts,bindingRef);
+        var plan=new R8StaticLinker.Request(target,List.of(new R8StaticLinker.ObjectInput(consumerUnit)),List.of(),false,in.logicalBase(),in.maximumBytes(),List.of(),locks);
         var selection=R8StaticLinker.resolve(plan,check);
         ContentRef selectionRef=store.putBytes(in.prefix()+"-consumer-selection","application/json",Json.canonicalBytes(selection.wire(),budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check));
         var staged=R8NativeLinkStaging.retain(store,selection,selectionRef,List.of(caller.staging()),budget,in.prefix()+"-consumer-staged",check);
@@ -264,7 +269,7 @@ final class R8NativeLinkCoordinator {
         }
         var predecessors=new ArrayList<R8StageJournal.Dependency>();var admittedInputs=new java.util.LinkedHashSet<ContentRef>();
         admittedInputs.addAll(List.of(selectionRef,registry,in.target(),in.resources(),in.authorization(),in.guard(),in.buildBasis(),bindingRef,
-                caller.object(),caller.source(),caller.abiPlan(),caller.machine(),caller.frame(),caller.format(),caller.sourceMap(),
+                caller.object(),caller.source(),caller.abiPlan(),caller.machine(),caller.frame(),caller.format(),caller.sourceMap(),caller.stackProbeContract(),
                 original.original(),original.record(),original.lock(),original.resolution()));admittedInputs.addAll(in.profiles());
         for(var object:originalObjects){
             if(!object.operation().equals(original.operation()))predecessors.add(journal.dependency(object.operation(),R8StageJournal.DependencyUse.PRIOR_STAGE,
@@ -273,6 +278,27 @@ final class R8NativeLinkCoordinator {
         }
         predecessors.add(journal.dependency(original.operation(),R8StageJournal.DependencyUse.PRIOR_STAGE,original.original()));
         return linkSelected(store,journal,client,originalObjects,in,target,attempt,registry,selected,List.copyOf(dependencies),predecessors,List.copyOf(admittedInputs),check);
+    }
+
+    private static R8StaticLinker.ObjectUnit bindConsumerStackProbe(R8EvidenceStore store,R8NativeLinkBindings.Bound base,R8NativeConsumerCaller.Built caller){
+        R8StaticLinker.ObjectUnit unit=caller.unit();R8NativeSectionProducer.SymbolSpec probe=caller.stackProbe();if(probe==null)return unit;
+        store.verifyPresent(caller.stackProbeContract());Map<String,Object> contract=store.readJson(caller.stackProbeContract());
+        require("AIC.NativeStackProbeBinding/1".equals(contract.get("schema"))&&unit.plan().target().id.equals(contract.get("target_id"))
+                &&probe.id().equals(contract.get("symbol_id"))&&probe.signature().wire().equals(contract.get("signature_ref"))
+                &&probe.dependency().wire().equals(contract.get("dependency_ref"))&&probe.abiProfile().equals(contract.get("abi_profile"))
+                &&"NOT_RUN".equals(contract.get("runtime_invocation")),"Actual consumer stack-probe contract differs from its installed symbol");
+        List<R8NativeLinkBindings.LockedArtifact> providers=base.nativeArtifacts().stream()
+                .filter(item->item.artifact().equals(probe.dependency())&&Set.of("CRT","RUNTIME_OBJECT","IMPORT_LIBRARY","LOCKED_LIBRARY","ARCHIVE").contains(item.role())).toList();
+        require(providers.size()==1,"Actual consumer stack-probe symbol lacks one exact admitted target SDK/runtime library");
+        R8NativeLinkBindings.LockedArtifact provider=providers.get(0);R8StaticLinker.DependencyLock dependency=base.dependencies().get(provider.id());
+        require(dependency!=null&&dependency.sha256().equals(probe.dependency().sha256())
+                &&dependency.abiSha256().equals(probe.abiProfile().get("sha256"))
+                &&provider.dependencyLock().present()&&provider.resolution().present(),
+                "Actual consumer stack-probe dependency lock, ABI, or acquisition differs from the installed target symbol");
+        Map<String,R8StaticLinker.Linkage> linkage=new java.util.LinkedHashMap<>(unit.linkage());
+        require(linkage.putIfAbsent(probe.id(),new R8StaticLinker.Linkage(dependency.version(),dependency.abiSha256(),probe.signature().sha256(),true,false,dependency.id()))==null,
+                "Actual consumer stack-probe symbol has duplicate ABI linkage");
+        return new R8StaticLinker.ObjectUnit(unit.id(),unit.plan(),unit.object(),linkage);
     }
 
     private static Result linkSelected(R8EvidenceStore store,R8StageJournal journal,R8NativeProcessClient client,

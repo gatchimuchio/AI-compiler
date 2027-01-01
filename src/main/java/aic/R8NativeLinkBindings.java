@@ -484,6 +484,9 @@ final class R8NativeLinkBindings {
         }
         if(dependency==null&&symbol.definition().equals("UNDEFINED")&&input.dependency().present()){
             List<ActualLock> actual=locks.values().stream().filter(lock->input.dependency().equals(lock.resolution())||input.dependency().equals(lock.proof())).toList();
+            if(actual.isEmpty()&&Boolean.TRUE.equals(symbol.attributes().get("runtime_target_loader_symbol")))
+                actual=locks.values().stream().filter(lock->input.dependency().equals(lock.artifact())
+                        &&Set.of("CRT","RUNTIME_OBJECT","IMPORT_LIBRARY","LOCKED_LIBRARY","ARCHIVE").contains(lock.role())).toList();
             require(actual.size()<=1,"Native runtime symbol dependency proof is ambiguous");if(actual.size()==1)dependency=actual.get(0).lock().id();
             else if(row==null)throw unavailable("Actual native runtime external dependency lock binding unavailable: "+symbol.id());
         }

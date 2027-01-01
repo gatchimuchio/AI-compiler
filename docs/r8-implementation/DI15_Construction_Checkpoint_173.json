@@ -1,0 +1,61 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-173",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "7c8253eb0a7bb3cf06db9822b91470b66833e32c",
+  "source_commit": "7c8253eb0a7bb3cf06db9822b91470b66833e32c",
+  "prior_checkpoint_sha256": "50713525c5bdc448d9b86c8d79915d42d41e9249059b6518ccfc1d9ab2aafd6c",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8NativeStackProfilePublisher.java",
+      "sha256": "efd3df0b8afc65364c35da741cb2469dada3009768b372aa73781d6b5b03c35d"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeConsumerCaller.java",
+      "sha256": "99a4e6d36de40192c2de90dc70c83cf4f641cfa72200cae9d2020a1f2d2f3fa1"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeLinkBindings.java",
+      "sha256": "65aa31d3daea72eca65de60f06cd9ec1e49ca7d126830703fa0e1c4cb41291b5"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeLinkCoordinator.java",
+      "sha256": "f8fee54934a02d25d39d43872e7eb6b82abec7cba4c18b3d3b69f8ba5a042adb"
+    },
+    {
+      "path": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f"
+    },
+    {
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl",
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a"
+    }
+  ],
+  "construction": {
+    "findings": [
+      "The native consumer now reuses the exact installed Windows stack-probe symbol and binding for large consumer frames, emits the selected helper relocation, and carries the symbol signature and dependency reference into its object record.",
+      "The independent link path accepts a target runtime symbol dependency only when its artifact is an exact admitted CRT, runtime object, import library, locked library, or archive dependency with matching ABI and acquisition evidence. Missing or ambiguous providers remain unavailable.",
+      "The existing non-Windows PAGE_TOUCH path remains available to independent native consumers.",
+      "The first construction build exposed a missing Set import. That source issue was corrected, and the repeated Java 17 construction build passed."
+    ]
+  },
+  "build": {
+    "jdk": "17.0.21.1",
+    "artifact": {
+      "sha256": "6612503da393988c196d338217ffbf15c25a927c02d9ae637a5d7160d96a7444",
+      "bytes": 20447040,
+      "path": "C:\\Users\\ohira\\.codex\\worktrees\\aic-r6-20261128\\AI-compiler\\build\\aic.jar"
+    },
+    "command": "bash ./build.sh",
+    "exit_code": 0
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Complete and trace the 4 artifact × 7 target LinkProfile/RuntimeProfile/NativeObservation contracts, link/loader/relocation/ABI behavior, and native consumer connections.",
+    "Complete target-specific linker, loader, runtime initialization, and typical memory/float/exception/thread/effect service paths, with documented authorization, limit, and result handling."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

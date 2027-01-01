@@ -200,7 +200,7 @@ final class R8WindowsInstalledStartupSource implements R8WindowsStartupCoordinat
 
     @Override public Ref publishStartup(R8WindowsStartupCoordinator.TargetMaterial actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         if(serviceBackings!=null){
-            Ref traps=actual.scope().gate().installIdentityCallbackTraps(actual.scope().root(),supervisor,serviceBackings.linkedCallbacks(),serviceBackings.callbackProviderBackings(),serviceBackings.callbackTicketBackings(actual.scope()),actual,check);
+  Ref traps=actual.scope().gate().installIdentityCallbackTraps(actual.scope().root(),supervisor,serviceBackings.linkedCallbacks(),serviceBackings.callbackProviderBackings(),serviceBackings.callbackTicketBackings(actual.scope()),serviceBackings.callbackTerminalFrameBackings(actual.scope()),actual,check);
             supervisor.verifyControllerNativeProof(traps);
             throw new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Windows callback traps prepared; independently admitted ticket/dispatch, typed terminal and D20 settlement authority unavailable",false);
         }

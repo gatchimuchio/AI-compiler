@@ -11,6 +11,7 @@ import aic.R8Product.Target;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /** Publishes compiler stack geometry only from the actual sealed installation evidence admitted by the worker's guard. */
 final class R8NativeStackProfilePublisher implements StackAuthority {
@@ -26,6 +27,25 @@ final class R8NativeStackProfilePublisher implements StackAuthority {
 
     static Published publish(Context context,Source source,String artifactPrefix){
         return new R8NativeStackProfilePublisher(context,source,artifactPrefix).published();
+    }
+    static Probe consumerProbe(R8EvidenceStore store,R8NativeCompilerMaterial.Installation installation,R8Budget.Profile budget,
+                               String artifactPrefix,R8SymbolJson.Checkpoint check){
+        Source source=installation.stack();
+        for(ContentRef ref:List.of(source.providerProfile(),source.actualControlApproval(),source.originalApproval(),source.installedTargetRuntime(),source.actualTargetPage()))store.verifyPresent(ref);
+        Map<String,Object> installed=store.readJson(source.installedTargetRuntime());
+        Map<String,Object> selected=Json.object(installed.get("target_profile"));
+        require("AIC.NativeTargetStackInstallation/1".equals(installed.get("schema"))&&"APPROVED".equals(installed.get("state"))
+                &&installation.grant().target().id.equals(selected.get("id"))&&installation.runtime().sha256().equals(installed.get("runtime_profile_sha256"))
+                &&source.actualTargetPage().sha256().equals(installed.get("target_page_evidence_sha256"))
+                &&installation.abiProfile().equals(installed.get("abi_profile")),"Actual consumer stack-probe installation differs from the admitted target/ABI");
+        Map<String,Object> policy=Json.object(installed.get("stack_probe"));
+        if("NONE".equals(policy.get("kind"))){require(source.probeSymbol()==null,"Undeclared actual native consumer stack probe cannot be selected");return null;}
+        require("NATIVE_HELPER".equals(policy.get("kind"))&&source.probeSymbol()!=null,"Approved native consumer stack probe requires its exact installed dependency");
+        Map<String,Object> document=probeDocument(installation.grant().target(),installation.abiProfile(),source,installed,store::verifyPresent);
+        check.check();
+        ContentRef contract=store.putBytes(artifactPrefix+"-stack-probe-binding","application/json",
+                Json.canonicalBytes(document,budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check));
+        return new Probe(contract,source.probeSymbol());
     }
     private R8NativeStackProfilePublisher(Context owner,Source source,String prefix){
         this.owner=Objects.requireNonNull(owner);this.source=Objects.requireNonNull(source);
@@ -77,14 +97,17 @@ final class R8NativeStackProfilePublisher implements StackAuthority {
         return new Probe(retain(c,prefix+"-stack-probe",probeDocument(c,s,installed)),s.probeSymbol());
     }
     private static Map<String,Object> probeDocument(Context c,Source s,Map<String,Object> installed){
-        Target target=c.grant().target();SymbolSpec symbol=s.probeSymbol();Map<String,Object> policy=Json.object(installed.get("stack_probe"));
+        return probeDocument(c.grant().target(),c.abiProfile(),s,installed,ref->present(c,ref));
+    }
+    private static Map<String,Object> probeDocument(Target target,Map<String,Object> abiProfile,Source s,Map<String,Object> installed,Consumer<ContentRef> present){
+        SymbolSpec symbol=s.probeSymbol();Map<String,Object> policy=Json.object(installed.get("stack_probe"));
         require(target==Target.T_WX||target==Target.T_WA,"Windows native stack helper supplied for another target");
-        for(ContentRef ref:List.of(symbol.source(),symbol.signature(),symbol.dependency()))present(c,ref);
+        for(ContentRef ref:List.of(symbol.source(),symbol.signature(),symbol.dependency()))present.accept(ref);
         String relocation=target==Target.T_WX?"IMAGE_REL_AMD64_REL32":"IMAGE_REL_ARM64_BRANCH26";
         require("NATIVE_HELPER".equals(policy.get("kind"))&&"__chkstk".equals(symbol.name())&&"FUNCTION".equals(symbol.kind())&&symbol.required()
                 &&"__chkstk".equals(policy.get("native_symbol"))&&relocation.equals(policy.get("relocation_kind"))&&symbol.dependency().sha256().equals(policy.get("dependency_sha256"))
                 &&symbol.signature().sha256().equals(policy.get("signature_sha256")),"Actual stack probe import identity differs from the admitted target SDK/runtime");
-        return Json.obj("schema","AIC.NativeStackProbeBinding/1","target_id",target.id,"abi_profile",c.abiProfile(),"symbol_id",symbol.id(),"signature_ref",symbol.signature().wire(),"dependency_ref",symbol.dependency().wire(),"relocation_kind",relocation,"approved_installation_ref",s.installedTargetRuntime().wire(),"original_host_approval_ref",s.originalApproval().wire(),"runtime_invocation","NOT_RUN");
+        return Json.obj("schema","AIC.NativeStackProbeBinding/1","target_id",target.id,"abi_profile",abiProfile,"symbol_id",symbol.id(),"signature_ref",symbol.signature().wire(),"dependency_ref",symbol.dependency().wire(),"relocation_kind",relocation,"approved_installation_ref",s.installedTargetRuntime().wire(),"original_host_approval_ref",s.originalApproval().wire(),"runtime_invocation","NOT_RUN");
     }
     private static Map<String,Object> profile(Context c,Source s,Map<String,Object> installed,Probe selected){
         return Json.obj("schema","AIC.NativeCompilerStackProfile/1","state","ADMITTED","target_profile",c.legal().target(),"abi_profile",c.abiProfile(),"resource_profile_ref",c.resourceProfile().wire(),"guard_binding_ref",c.guard().wire(),"runtime_profile_ref",c.actualRuntime().wire(),

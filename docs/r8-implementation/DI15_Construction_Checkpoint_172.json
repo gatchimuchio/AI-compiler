@@ -1,0 +1,45 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-172",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "7c8253eb0a7bb3cf06db9822b91470b66833e32c",
+  "source_commit": "7c8253eb0a7bb3cf06db9822b91470b66833e32c",
+  "prior_checkpoint_sha256": "c20f4319533287b4acd308c4d6de6f51a4da5879b732e68a171d64978db4d998",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8NativeConsumerCaller.java",
+      "sha256": "3713547a4e533bf6523b44e285540f621b7d5370ba17c03c3a619d27a70988c6"
+    },
+    {
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl",
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a"
+    }
+  ],
+  "construction": {
+    "findings": [
+      "R8NativeConsumerCaller now permits PAGE_TOUCH frames produced by R8AbiFramePlan for non-Windows targets. R8NativeFrameLowering emits the page-touch sequence without a helper binding.",
+      "NATIVE_HELPER frames remain guarded because the independent consumer does not yet have the exact admitted helper binding.",
+      "This advances one existing native consumer/ABI path. DI15 remains in progress."
+    ]
+  },
+  "build": {
+    "jdk": "17.0.21.1",
+    "artifact": {
+      "sha256": "ba41467a1e5a1bdcf974e4a0c6a6679b6a5a11a28aac74c804a1dc44e740f98e",
+      "bytes": 20444068,
+      "path": "C:\\Users\\ohira\\.codex\\worktrees\\aic-r6-20261128\\AI-compiler\\build\\aic.jar"
+    },
+    "command": "bash ./build.sh",
+    "exit_code": 0
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Complete and trace the 4 artifact × 7 target LinkProfile/RuntimeProfile/NativeObservation contracts, link/loader/relocation/ABI behavior, and native consumer connections.",
+    "Complete target-specific linker, loader, runtime initialization, and typical memory/float/exception/thread/effect service paths, with documented authorization, limit, and result handling.",
+    "Native Windows helper stack-probe binding in the independent consumer remains unconnected."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

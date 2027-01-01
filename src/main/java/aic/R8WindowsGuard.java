@@ -98,6 +98,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         private final Map<Long,R8WindowsStartupEndpoint.IdentityCallback> identityCallbacks=new LinkedHashMap<>();
         private final Map<Long,CallbackBacking> callbackProviderBackings=new LinkedHashMap<>();
         private final Map<Long,List<CallbackBacking>> callbackTerminalReadBackings=new LinkedHashMap<>();
+  private final Map<Long,List<CallbackBacking>> callbackTerminalFrameBackings=new LinkedHashMap<>();
         private final Map<Long,R8NativeServiceTerminalInstallation> callbackTerminalInstallations=new LinkedHashMap<>();
         private CallbackBacking callbackContextBacking;
         private R8GuardChannel.Ref callbackInstallation;
@@ -343,7 +344,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
 
         /** Exact existing debugger ownership and the already-observed immutable callback symbols. */
         Ref installIdentityCallbackTraps(R8ActorLedger.ActorRecord root,R8GuardSupervisor supervisor,Map<Long,R8WindowsStartupEndpoint.IdentityCallback> selected,
-                Map<Long,CallbackBacking> providerBackings,Map<Long,List<CallbackBacking>> terminalBackings,
+  Map<Long,CallbackBacking> providerBackings,Map<Long,List<CallbackBacking>> terminalBackings,Map<Long,List<CallbackBacking>> terminalFrameBackings,
                 R8WindowsStartupCoordinator.TargetMaterial material,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
             var terminal=material.serviceTerminals();
             if(!callbackDebugger||callbackDebugThread!=Thread.currentThread()||callbackInstallation!=null||selected.isEmpty()||!identityCallbacks.isEmpty()||liveIsolation==null)
@@ -354,7 +355,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 Map<Long,R8WindowsServiceTerminalBootstrap.Installed> registrations=new TreeMap<>();for(var registered:terminal.installed()){
                     if(!"file.identity.observe".equals(registered.service().serviceId())||registrations.putIfAbsent(registered.service().sourceSite(),registered)!=null)throw fail("Actual Windows selected callback provider population differs",false);
                 }
-                if(!registrations.keySet().equals(selected.keySet())||!registrations.keySet().equals(providerBackings.keySet())||!registrations.keySet().equals(terminalBackings.keySet()))throw fail("Actual Windows callback registration/linked/backing population differs",false);
+  if(!registrations.keySet().equals(selected.keySet())||!registrations.keySet().equals(providerBackings.keySet())||!registrations.keySet().equals(terminalBackings.keySet())||!registrations.keySet().equals(terminalFrameBackings.keySet()))throw fail("Actual Windows callback registration/linked/backing population differs",false);
                 Map<Long,R8NativeServiceTerminalInstallation> terminalInstallations=new TreeMap<>();
                 for(var installation:terminal.serviceInstallations()){
                     long sourceSite=installation.site().source().numericId();
@@ -394,16 +395,23 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                     check.check();var callback=selected.get(registration.getKey());supervisor.verifyControllerNativeProof(callback.observation());supervisor.verifyControllerNativeProof(registration.getValue().actualRegistration());
                     var backing=providerBackings.get(registration.getKey());if(!backing.region().equals(registration.getValue().actualProviderRoot())||!backing.initializedView().equals(registration.getValue().actualProviderRootView()))throw fail("Actual Windows callback provider protected backing differs",false);
                     pre.heap().verifyWindowsTargetView(pre.heap().reservationFor(backing.region().allocation()),backing.initializedView(),proof);
-                    List<CallbackBacking> terminalAccess=terminalBackings.get(registration.getKey());if(terminalAccess.size()!=3)throw fail("Actual Windows callback terminal readback population differs",false);
-                    var selectedSlot=registration.getValue().slot();Set<R8NativeLedgerBootstrap.Region> expectedReadRegions=Set.of(pre.serviceTerminals().directory(),pre.serviceTerminals().providers().region(),selectedSlot.tickets().region());
+                    List<CallbackBacking> terminalAccess=terminalBackings.get(registration.getKey());if(terminalAccess.size()!=4)throw fail("Actual Windows callback terminal readback population differs",false);
+                    var selectedSlot=registration.getValue().slot();Set<R8NativeLedgerBootstrap.Region> expectedReadRegions=Set.of(pre.serviceTerminals().directory(),pre.serviceTerminals().providers().region(),selectedSlot.tickets().region(),selectedSlot.receipts().region());
                     Set<R8NativeLedgerBootstrap.Region> actualReadRegions=terminalAccess.stream().map(CallbackBacking::region).collect(java.util.stream.Collectors.toSet());
-                    if(expectedReadRegions.size()!=3||actualReadRegions.size()!=3||!actualReadRegions.equals(expectedReadRegions))throw fail("Actual Windows callback directory/provider/ticket read regions differ from the installed site",false);
+                    if(expectedReadRegions.size()!=4||actualReadRegions.size()!=4||!actualReadRegions.equals(expectedReadRegions))throw fail("Actual Windows callback directory/provider/ticket/receipt read regions differ from the installed site",false);
                     for(CallbackBacking table:terminalAccess){
                         if(!table.region().allocation().equals(material.scope().local().preallocation().serviceTerminals().allocation())
                                 ||!table.role().equals(material.scope().local().preallocation().serviceTerminals().role())
                                 ||!table.initializedView().equals(terminal.initializedTargetView()))throw fail("Actual Windows callback terminal readback ancestry differs",false);
                         pre.heap().verifyWindowsTargetView(pre.heap().reservationFor(table.region().allocation()),table.initializedView(),proof);
                     }
+  List<CallbackBacking> terminalFrames=terminalFrameBackings.get(registration.getKey());
+  Set<R8LinuxServiceRuntimeRoot.Role> frameRoles=Set.of(R8LinuxServiceRuntimeRoot.Role.CONTROL_FRAME,R8LinuxServiceRuntimeRoot.Role.CONTROL_BITMAP,R8LinuxServiceRuntimeRoot.Role.EVIDENCE_FRAME,R8LinuxServiceRuntimeRoot.Role.EVIDENCE_BITMAP,R8LinuxServiceRuntimeRoot.Role.CARRIER_FRAME,R8LinuxServiceRuntimeRoot.Role.CARRIER_BITMAP);
+  Map<R8LinuxServiceRuntimeRoot.Role,R8LinuxServiceRuntimeRoot.Backing> expectedFrames=registration.getValue().indexHeader().entrySet().stream().filter(entry->frameRoles.contains(entry.getKey())).collect(java.util.stream.Collectors.toMap(Map.Entry::getKey,Map.Entry::getValue));
+  Set<R8NativeLedgerBootstrap.Region> expectedFrameRegions=expectedFrames.values().stream().map(R8LinuxServiceRuntimeRoot.Backing::region).collect(java.util.stream.Collectors.toSet());
+  Set<R8NativeLedgerBootstrap.Region> actualFrameRegions=terminalFrames.stream().map(CallbackBacking::region).collect(java.util.stream.Collectors.toSet());
+  if(terminalFrames.size()!=frameRoles.size()||expectedFrameRegions.size()!=frameRoles.size()||actualFrameRegions.size()!=frameRoles.size()||!actualFrameRegions.equals(expectedFrameRegions))throw fail("Actual Windows callback terminal frame backing population differs",false);
+  for(CallbackBacking frame:terminalFrames)pre.heap().verifyWindowsTargetView(pre.heap().reservationFor(frame.region().allocation()),frame.initializedView(),proof);
                     var proof=supervisor.readNativeAdmissionContent(registration.getValue().actualRegistration());var linked=supervisor.readNativeAdmissionContent(callback.observation());long address=callback.address();
                     if(!callback.observation().wire().equals(proof.get("actual_linked_callback_ref"))||!gate.wire().equals(linked.get("actual_root_gate_ref"))||!Long.toString(registration.getKey()).equals(linked.get("source_site"))||!Long.toString(address).equals(linked.get("actual_callback_address"))||address!=callback.bound().placement().function()||address==stoppedEntry||addresses.contains(address))throw fail("Actual Windows registered callback linked proof differs",false);
                     byte[] physical=readLoaderMemory(process,address,callback.code().length);if(!Arrays.equals(physical,callback.code())||!imagePin.deviceName().equalsIgnoreCase(mappedImageName(process,BigInteger.valueOf(address))))throw fail("Actual Windows callback code or pinned image changed before installation",false);
@@ -419,7 +427,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                     for(var callback:selected.values())if(!Arrays.equals(readLoaderMemory(process,callback.address(),callback.code().length),callback.code()))throw fail("Actual Windows callback immutable code changed during breakpoint installation",true);
                 }
                 // Lookup by actual execution address, never by a target-supplied site ID.
-                for(var entry:registrations.entrySet()){var callback=selected.get(entry.getKey());identityCallbacks.put(callback.address(),callback);callbackProviderBackings.put(callback.address(),providerBackings.get(entry.getKey()));callbackTerminalReadBackings.put(callback.address(),terminalBackings.get(entry.getKey()));callbackTerminalInstallations.put(callback.address(),terminalInstallations.get(entry.getKey()));}callbackSupervisor=supervisor;callbackMaterial=material;
+  for(var entry:registrations.entrySet()){var callback=selected.get(entry.getKey());identityCallbacks.put(callback.address(),callback);callbackProviderBackings.put(callback.address(),providerBackings.get(entry.getKey()));callbackTerminalReadBackings.put(callback.address(),terminalBackings.get(entry.getKey()));callbackTerminalFrameBackings.put(callback.address(),terminalFrameBackings.get(entry.getKey()));callbackTerminalInstallations.put(callback.address(),terminalInstallations.get(entry.getKey()));}callbackSupervisor=supervisor;callbackMaterial=material;
                 var lease=(R8EffectBroker.Lease)spec.control().get("actualNativeEffectLease");
                 callbackInstallation=supervisor.retainMetadata("windows-native-identity-callback-trap-installation",Json.obj("kind","ACTUAL_WINDOWS_NATIVE_IDENTITY_CALLBACK_TRAP_INSTALLATION","identity",supervisor.nativeAdmissionScope().identity(),"lease_id",lease.id,"actual_root_gate_ref",gate.wire(),"actual_root_birth_ref",root.birth().observation().wire(),"actual_loader_stop_ref",loaderStop.wire(),"actual_terminal_directory_ref",terminal.actualPublication().wire(),"actual_common_service_terminal_installations",terminalInstallations.values().stream().map(entry->Json.obj("source_site",Long.toString(entry.site().source().numericId()),"actual_physical_registration_ref",entry.physicalRegistration().wire(),"provider_row_address",entry.providerRow().address().toString(),"provider_row_bytes",Long.toString(entry.providerRow().bytes()),"directory_generation",Long.toString(entry.directoryGeneration()),"directory_gate",Long.toString(entry.directoryGate()),"provider_image_sha256",Archive.sha256(entry.providerImage()))).toList(),"actual_primary_thread_id",Long.toString(born.threadId()),"actual_primary_thread_creation_ticks",Long.toUnsignedString(threadCreation),"actual_breakpoint_readbacks",observed,"actual_debugger_retained",true,"actual_payload_unstarted",true,"actual_dispatch_handler_installed",false));
                 return callbackInstallation;
@@ -462,13 +470,24 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 CallbackBacking providerBacking=callbackProviderBackings.get(at);if(providerBacking==null||callbackContextBacking==null)throw fail("Actual callback stopped frame backing unavailable",true);
                 Ref providerBefore=callbackContinuity(providerBacking,live,check),contextBefore=callbackContinuity(callbackContextBacking,live,check);
                 var placement=callback.bound().placement();verifyCallbackImage(at,callback.code(),placement.plan(),check);
-                List<CallbackBacking> memoryBackings=new ArrayList<>(List.of(providerBacking,callbackContextBacking));List<CallbackBacking> terminalReadBackings=callbackTerminalReadBackings.get(at);
-                if(terminalReadBackings==null)throw fail("Actual Windows callback ticket-table readback backing unavailable",true);memoryBackings.addAll(terminalReadBackings);
+  List<CallbackBacking> memoryBackings=new ArrayList<>(List.of(providerBacking,callbackContextBacking));List<CallbackBacking> terminalReadBackings=callbackTerminalReadBackings.get(at),terminalFrames=callbackTerminalFrameBackings.get(at);
+  if(terminalReadBackings==null||terminalFrames==null||terminalFrames.size()!=6)throw fail("Actual Windows callback ticket/receipt or typed terminal frame backing unavailable",true);memoryBackings.addAll(terminalReadBackings);memoryBackings.addAll(terminalFrames);
                 List<R8LinuxLinkMeter.CallbackRegion> callbackRanges=new ArrayList<>(List.of(placement.context(),placement.plan(),placement.arguments(),placement.argumentBitmap(),placement.result(),placement.resultBitmap()).stream()
                         .map(region->new R8LinuxLinkMeter.CallbackRegion(region.address(),region.extent())).toList());
                 terminalReadBackings.stream().map(backing->new R8LinuxLinkMeter.CallbackRegion(backing.region().address().longValueExact(),backing.region().bytes())).forEach(callbackRanges::add);
-                List<R8LinuxLinkMeter.CallbackRegion> callbackWritable=List.of(placement.result(),placement.resultBitmap()).stream()
-                        .map(region->new R8LinuxLinkMeter.CallbackRegion(region.address(),region.extent())).toList();
+  terminalFrames.stream().map(backing->new R8LinuxLinkMeter.CallbackRegion(backing.region().address().longValueExact(),backing.region().bytes())).forEach(callbackRanges::add);
+                var selectedSlot=callbackMaterial.scope().local().preallocation().serviceTerminals().slots().stream()
+                        .filter(slot->slot.site().sourceSite()==terminalInstallation.site().source().numericId()).toList();
+                if(selectedSlot.size()!=1)throw fail("Actual Windows callback writable ticket/receipt slot is absent or ambiguous",true);
+                var slot=selectedSlot.get(0);
+                List<R8LinuxLinkMeter.CallbackRegion> callbackWritable=new ArrayList<>(List.of(
+                        new R8LinuxLinkMeter.CallbackRegion(placement.result().address(),placement.result().extent()),
+                        new R8LinuxLinkMeter.CallbackRegion(placement.resultBitmap().address(),placement.resultBitmap().extent()),
+                        new R8LinuxLinkMeter.CallbackRegion(terminalInstallation.providerRow().address().longValueExact(),terminalInstallation.providerRow().bytes()),
+                        new R8LinuxLinkMeter.CallbackRegion(terminalInstallation.directoryGate(),Integer.BYTES),
+                        new R8LinuxLinkMeter.CallbackRegion(slot.tickets().region().address().longValueExact(),slot.tickets().region().bytes()),
+                        new R8LinuxLinkMeter.CallbackRegion(slot.receipts().region().address().longValueExact(),slot.receipts().region().bytes())));
+  terminalFrames.stream().map(backing->new R8LinuxLinkMeter.CallbackRegion(backing.region().address().longValueExact(),backing.region().bytes())).forEach(callbackWritable::add);
                 R8LinuxLinkMeter.CallbackAccess callbackMemory=callbackMemory(memoryBackings,callbackRanges,callbackWritable,
                         new R8LinuxLinkMeter.CallbackRegion(placement.plan().address(),placement.plan().extent()),callback.bound().immutablePlan(),at,callback.code(),placement.plan(),live,check);
                 byte[] providerRow=readStoppedWords(callbackMemory,terminalInstallation.providerRow().address().longValueExact(),Math.toIntExact(terminalInstallation.providerRow().bytes()));

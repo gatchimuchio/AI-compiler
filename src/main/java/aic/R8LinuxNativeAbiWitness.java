@@ -53,6 +53,7 @@ final class R8LinuxNativeAbiWitness {
         observed.put("NONVOLATILE_GP",check(()->nonvolatile(before,after,profile)));
         observed.put("NONVOLATILE_FP_CONTROL",check(()->fp(before,after,profile)));
         observed.put("CALL_CONVENTION",check(()->call(plan,installation,entry,before,after,profile)));
+        if(expectedChecks.contains("AGGREGATE"))observed.put("AGGREGATE",check(()->aggregate(supervisor,identity,process,abiPlan,signature,plan,source,placement,before,after,rawReturn,profile)));
         Map<String,Object> checks=new LinkedHashMap<>();Set<Ref> references=new LinkedHashSet<>(List.of(before.installation(),before.evidence(),exportEntryRef,after.evidence()));for(var observation:List.of(beforeProof,entry,afterProof))for(String name:List.of("actual_stack_ref","actual_raw_gp_ref","actual_raw_fp_ref"))references.add(Ref.read(observation.get(name)));if(rawReturn!=null){supervisor.verifyControllerNativeProof(rawReturn);references.add(rawReturn);}
         boolean complete=true;
         for(String name:expectedChecks){Check result=observed.getOrDefault(name,new Check("UNKNOWN",Json.obj("reason","Required independent observed ABI condition unavailable")));complete&=result.matched();Map<String,Object> actual=new LinkedHashMap<>(identity);actual.putAll(Json.obj("kind","ACTUAL_LINUX_NATIVE_ABI_CHECK","process",process,"check",name,"state",result.state(),"abi_plan_ref",abiPlan.wire(),"actual_before_ref",before.evidence().wire(),"actual_export_entry_ref",exportEntryRef.wire(),"actual_after_ref",after.evidence().wire(),"actual_installation_ref",before.installation().wire(),"actual_return_ref",rawReturn==null?null:rawReturn.wire(),"actual_placement_ref",placementRef.wire(),"observation",result.actual()));
@@ -120,6 +121,14 @@ final class R8LinuxNativeAbiWitness {
         if(plan.get("actual_hidden_return_placement")!=null){var hidden=Json.object(plan.get("actual_hidden_return_placement"));BigInteger destination=pieceBits(before,hidden);if(x64)observed(register(after,"rax",64).equals(destination),"Actual SysV hidden result pointer was not returned");}
         require(!pieces.isEmpty()||plan.get("actual_hidden_return_placement")!=null||resultType.equals("void"),"Actual return class has no admitted observed destination");require(!resultType.equals("void")||pieces.isEmpty()&&plan.get("actual_hidden_return_placement")==null,"Actual void function uses a return carrier");
         return Json.obj("actual_result_type_id",resultType,"actual_return_carriers",results,"actual_independent_return_ref",rawReturn.wire());
+    }
+    private static Map<String,Object> aggregate(R8GuardSupervisor supervisor,Map<String,Object> identity,Map<String,Object> process,Ref abiPlan,Ref signature,
+            Map<String,Object> plan,Map<String,Object> source,Map<String,Object> placement,R8LinuxNativeCallSnapshot before,R8LinuxNativeCallSnapshot after,
+            Ref rawReturn,R8Product.Target profile){
+        Map<String,Object> arguments=layout(supervisor,plan,source,placement,before,after);
+        Map<String,Object> result=returns(supervisor,identity,process,abiPlan,signature,plan,before,after,rawReturn,profile);
+        return Json.obj("actual_aggregate_argument_layouts",arguments.get("actual_arguments"),"actual_aggregate_copy_regions",arguments.get("actual_copy_regions"),
+                "actual_aggregate_return_carriers",result.get("actual_return_carriers"),"actual_return_type_id",result.get("actual_result_type_id"));
     }
     private static BigInteger pieceBits(R8LinuxNativeCallSnapshot stop,Map<String,Object> piece){
         var location=Json.object(piece.get("location"));int width=Math.toIntExact(positive(number(piece,"bit_width")));

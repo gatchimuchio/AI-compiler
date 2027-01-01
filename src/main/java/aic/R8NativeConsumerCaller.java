@@ -12,7 +12,8 @@ import java.util.function.Supplier;
 final class R8NativeConsumerCaller {
     record Built(ContentRef object,ContentRef source,ContentRef abiPlan,R8ObjectModel.Plan plan,
                  R8ObjectModel.Written written,R8StaticLinker.ObjectUnit unit,Map<String,Object> observation,
-                 ContentRef machine,ContentRef frame,ContentRef original,ContentRef export,ContentRef format,ContentRef sourceMap){
+                 ContentRef machine,ContentRef frame,ContentRef original,ContentRef export,ContentRef format,ContentRef sourceMap,
+                 R8NativeSectionProducer.SymbolSpec stackProbe,ContentRef stackProbeContract){
         R8NativeLinkStaging.Source staging(){return new R8NativeLinkStaging.Source(unit.id(),object,format,sourceMap);}
     }
     private record Export(R8NativeLinkBindings.ObjectEvidence owner,R8NativeSectionProducer.ExportBinding binding,
@@ -38,6 +39,7 @@ final class R8NativeConsumerCaller {
     private ContentRef evidence(String part,Object wire){return store.putBytes(prefix+"-"+part,"application/json",Json.canonicalBytes(wire,budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check));}
     private static BigInteger number(Object value){return new BigInteger(Objects.requireNonNull(value).toString());}
     private static BigInteger mask(int bits){return BigInteger.ONE.shiftLeft(bits).subtract(BigInteger.ONE);}
+    private static boolean aggregate(R8TypedCore.Type type){return Set.of(R8TypedCore.TypeKind.ARRAY,R8TypedCore.TypeKind.VECTOR,R8TypedCore.TypeKind.RECORD,R8TypedCore.TypeKind.TUPLE,R8TypedCore.TypeKind.UNION,R8TypedCore.TypeKind.VARIANT).contains(type.kind());}
     private boolean x86(){return target==Target.T_LX||target==Target.T_WX||target==Target.T_MX;}
     private boolean mach(){return target==Target.T_MX||target==Target.T_MA;}
     private boolean windows(){return target==Target.T_WX||target==Target.T_WA;}
@@ -84,19 +86,28 @@ final class R8NativeConsumerCaller {
         byte[] signature=Json.canonicalBytes(R8ForeignBinding.wire(function.signature().syntax()),budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check);
         require(input.signature().sha256().equals(Archive.sha256(signature)),"Fixed typed input signature differs from original export declaration");
         var context=originalObjects.stream().filter(o->o.actual()==export.owner()).findFirst().orElseThrow().encoded().lower().context();
-        Arguments arguments=arguments(placement,context.accepted().graph(),function,input,values);source=evidence("caller-source",Json.obj("kind","ACTUAL_NATIVE_CONSUMER_SOURCE","state","COMPILE_PLAN","identity",store.identity().wire(),
-                "original_artifact_ref",original.wire(),"actual_original_object_ref",export.owner().emitted().objectRef().wire(),"actual_export_ref",export.binding().proof().wire(),"native_export_name",export.binding().nativeName(),
-                "physical_signature_ref",export.physical().wire(),"fixed_input_id",input.inputId(),"entry_id",input.entryId(),"signature_ref",input.signature().wire(),"actual_argument_sources",arguments.evidence(),"dependency_lock_ref",dependencyLock.wire(),"dependency_id",dependencyId));
+        Arguments arguments=arguments(placement,context.accepted().graph(),function,input,values);
         var installation=context.actualPlatform().compilerInstallation();Map<String,Object> stack=store.readJson(installation.stack().installedTargetRuntime());
+        R8NativeCompilerPreflight.Probe selectedProbe=R8NativeStackProfilePublisher.consumerProbe(store,installation,budget,prefix,check);
+        ContentRef probeContract=selectedProbe==null?ContentRef.notCreated("No selected installed target stack probe"):selectedProbe.contract();
+        source=evidence("caller-source",Json.obj("kind","ACTUAL_NATIVE_CONSUMER_SOURCE","state","COMPILE_PLAN","identity",store.identity().wire(),
+                "original_artifact_ref",original.wire(),"actual_original_object_ref",export.owner().emitted().objectRef().wire(),"actual_export_ref",export.binding().proof().wire(),"native_export_name",export.binding().nativeName(),
+                "physical_signature_ref",export.physical().wire(),"fixed_input_id",input.inputId(),"entry_id",input.entryId(),"signature_ref",input.signature().wire(),"actual_argument_sources",arguments.evidence(),"dependency_lock_ref",dependencyLock.wire(),"dependency_id",dependencyId,"stack_probe_contract_ref",probeContract.wire()));
         List<R8AbiFramePlan.SlotDemand> slots=new ArrayList<>();
         if(arguments.hasFp())slots.add(new R8AbiFramePlan.SlotDemand("consumer-abi-carrier",R8AbiFramePlan.SlotKind.LOCAL,16,16,null,source.artifactId()));
         for(CopyValue copy:arguments.copies())slots.add(new R8AbiFramePlan.SlotDemand(copy.slot(),copy.returned()?R8AbiFramePlan.SlotKind.SRET:R8AbiFramePlan.SlotKind.NATIVE_COPY,copy.bytes(),copy.alignment(),null,source.artifactId()));
         long outgoing=R8Budget.unsigned(placement.get("stack_bytes")),alignment=R8Budget.unsigned(placement.get("stack_alignment"));
         physicalFrame=R8AbiFramePlan.plan(new R8AbiFramePlan.Request(target,Json.text(profile.get("sha256")),main,export.physical().sha256(),source.artifactId(),main+"-begin",main+"-end",List.of(main+"-epilogue"),
                 new R8AbiFramePlan.EntryAlignment(R8Budget.unsigned(stack.get("entry_modulus")),R8Budget.unsigned(stack.get("entry_residue")),installation.stack().installedTargetRuntime().artifactId()),slots,List.of(),true,false,false,outgoing,alignment,
-                R8Budget.unsigned(stack.get("stack_bound_bytes")),R8Budget.unsigned(stack.get("page_size_bytes")),null,source.artifactId(),source.artifactId()),check);
-        require(physicalFrame.probe().kind()==R8AbiFramePlan.ProbeKind.NONE,"Actual large consumer stack probe provider unavailable");
-        R8NativeFrameLowering.Emission frame=R8NativeFrameLowering.emit(physicalFrame,null,this::id,check);
+                R8Budget.unsigned(stack.get("stack_bound_bytes")),R8Budget.unsigned(stack.get("page_size_bytes")),selectedProbe==null?null:selectedProbe.contract().artifactId(),source.artifactId(),source.artifactId()),check);
+        R8NativeFrameLowering.ProbeBinding frameProbe=null;R8NativeSectionProducer.SymbolSpec stackProbe=null;
+        if(physicalFrame.probe().kind()==R8AbiFramePlan.ProbeKind.NATIVE_HELPER){
+            require(selectedProbe!=null,"Actual approved target stack-probe contract unavailable");stackProbe=selectedProbe.symbol();
+            String relocation=target==Target.T_WX?"IMAGE_REL_AMD64_REL32":"IMAGE_REL_ARM64_BRANCH26";
+            frameProbe=new R8NativeFrameLowering.ProbeBinding(selectedProbe.contract().artifactId(),stackProbe.id(),relocation);
+        }
+        R8NativeFrameLowering.Emission frame=R8NativeFrameLowering.emit(physicalFrame,frameProbe,this::id,check);
+        fixups.addAll(frame.fixups());
         body.addAll(frame.prologue());emitArguments(arguments);
         int callIndex=body.size();emitCall();int afterIndex=body.size();literal(R8NativePrivateCalls.status(target),BigInteger.ZERO);
         body.addAll(frame.epilogues().get(main+"-epilogue"));
@@ -114,6 +125,7 @@ final class R8NativeConsumerCaller {
         symbols.add(defined(before,nativeName("aic_consumer_before_call"),"GLOBAL","HIDDEN","NOTYPE",code,beforeAddress,0));
         symbols.add(defined(after,nativeName("aic_consumer_after_call"),"GLOBAL","HIDDEN","NOTYPE",code,afterAddress,0));
         symbols.add(new R8ObjectModel.Symbol(callee,export.binding().nativeName(),"GLOBAL","DEFAULT","FUNCTION","UNDEFINED",null,0,0,1,null,null,Map.of()));
+        if(stackProbe!=null)symbols.add(new R8ObjectModel.Symbol(stackProbe.id(),stackProbe.name(),stackProbe.binding(),stackProbe.visibility(),stackProbe.kind(),"UNDEFINED",null,0,0,1,null,null,stackProbe.attributes()));
         for(var intent:placed.relocationIntents()){Fixup f=fixups.stream().filter(r->r.id().equals(intent.get("id"))).findFirst().orElseThrow();relocation(intent,Json.text(f.origin().get("opcode_id")));}
         Map<String,R8FrameMetadata.PlacedEvent> frameEvents=new LinkedHashMap<>();for(var binding:frame.events()){
             List<Instruction> instructions=binding.orderedInstructionIds().stream().map(key->body.stream().filter(i->i.id().equals(key)).findFirst().orElseThrow()).toList();
@@ -133,16 +145,20 @@ final class R8NativeConsumerCaller {
         ContentRef logicalReturn=evidence("caller-return-types",Json.obj("kind","ACTUAL_NATIVE_CONSUMER_RETURN_TYPES","signature_ref",input.signature().wire(),"typed_ir_ref",context.accepted().typedRef().wire(),"actual_caller_source_ref",source.wire(),"result_type_id",returnType==null?"void":returnType.id(),"types",typePopulation));
         ContentRef placementRef=ContentRef.read(store.readJson(export.physical()).get("actual_native_placement_ref"));
         store.verifyPresent(placementRef);
-        ContentRef abiPlan=evidence("caller-abi",Json.obj("kind","ACTUAL_NATIVE_CONSUMER_WITNESS_PLAN","target_id",target.id,"abi",R8Product.current().target(target).abi(),"signature_ref",input.signature().wire(),"result_type_id",function.signature().resultType()==null?"void":function.signature().resultType().id(),"required_checks",List.of("ARGUMENT_CLASS","RETURN_CLASS","LAYOUT","STACK_ALIGNMENT","NONVOLATILE_GP","NONVOLATILE_FP_CONTROL","CALL_CONVENTION"),"actual_caller_source_ref",source.wire(),"actual_caller_machine_ref",machineRef.wire(),"actual_caller_object_ref",object.wire(),"before_call_symbol",nativeName("aic_consumer_before_call"),"after_call_symbol",nativeName("aic_consumer_after_call"),"actual_argument_registers",arguments.registers().stream().map(a->carrierEvidence(Json.obj("register_id",a.name(),"bank",a.bank(),"width_bits",Integer.toString(a.width())),a.bits(),a.pointerSlot())).toList(),"actual_argument_stack",arguments.stack().stream().map(a->carrierEvidence(Json.obj("offset",Long.toString(a.offset()),"size",Integer.toString(a.bytes())),a.bits(),a.pointerSlot())).toList(),"actual_native_placement_ref",placementRef.wire(),"actual_result_native_layout_ref",returnLayout.wire(),"actual_result_type_population_ref",logicalReturn.wire(),"actual_return_placement",placement.get("returns"),"actual_hidden_return_placement",placement.get("hidden_return"),"actual_copy_regions",arguments.copies().stream().map(c->Json.obj("parameter_id",c.parameter(),"offset",Long.toString(physicalFrame.slot(c.slot()).offset()),"size",Integer.toString(c.bytes()),"alignment",Long.toString(c.alignment()),"return_buffer",c.returned(),"native_layout_ref",c.layout().wire(),"initial_bits_hex",c.bits().toString(16))).toList()));
-        Map<String,R8StaticLinker.Linkage> linkage=new LinkedHashMap<>();for(var symbol:symbols)if(!symbol.binding().equals("LOCAL"))linkage.put(symbol.id(),new R8StaticLinker.Linkage(symbol.id().equals(callee)?dependencyVersion:"1",installation.abi().sha256(),symbol.id().equals(callee)?input.signature().sha256():export.physical().sha256(),symbol.id().equals(callee),false,symbol.id().equals(callee)?dependencyId:null));
+        List<String> requiredChecks=new ArrayList<>(List.of("ARGUMENT_CLASS","RETURN_CLASS","LAYOUT","STACK_ALIGNMENT","NONVOLATILE_GP","NONVOLATILE_FP_CONTROL","CALL_CONVENTION"));
+        boolean aggregate=function.signature().parameters().stream().anyMatch(p->aggregate(p.type()))
+                ||function.signature().resultType()!=null&&aggregate(function.signature().resultType());
+        if(aggregate)requiredChecks.add("AGGREGATE");
+        ContentRef abiPlan=evidence("caller-abi",Json.obj("kind","ACTUAL_NATIVE_CONSUMER_WITNESS_PLAN","target_id",target.id,"abi",R8Product.current().target(target).abi(),"signature_ref",input.signature().wire(),"result_type_id",function.signature().resultType()==null?"void":function.signature().resultType().id(),"required_checks",requiredChecks,"actual_caller_source_ref",source.wire(),"actual_caller_machine_ref",machineRef.wire(),"actual_caller_object_ref",object.wire(),"before_call_symbol",nativeName("aic_consumer_before_call"),"after_call_symbol",nativeName("aic_consumer_after_call"),"actual_argument_registers",arguments.registers().stream().map(a->carrierEvidence(Json.obj("register_id",a.name(),"bank",a.bank(),"width_bits",Integer.toString(a.width())),a.bits(),a.pointerSlot())).toList(),"actual_argument_stack",arguments.stack().stream().map(a->carrierEvidence(Json.obj("offset",Long.toString(a.offset()),"size",Integer.toString(a.bytes())),a.bits(),a.pointerSlot())).toList(),"actual_native_placement_ref",placementRef.wire(),"actual_result_native_layout_ref",returnLayout.wire(),"actual_result_type_population_ref",logicalReturn.wire(),"actual_return_placement",placement.get("returns"),"actual_hidden_return_placement",placement.get("hidden_return"),"actual_copy_regions",arguments.copies().stream().map(c->Json.obj("parameter_id",c.parameter(),"offset",Long.toString(physicalFrame.slot(c.slot()).offset()),"size",Integer.toString(c.bytes()),"alignment",Long.toString(c.alignment()),"return_buffer",c.returned(),"native_layout_ref",c.layout().wire(),"initial_bits_hex",c.bits().toString(16))).toList()));
+        Map<String,R8StaticLinker.Linkage> linkage=new LinkedHashMap<>();for(var symbol:symbols)if(!symbol.binding().equals("LOCAL")&&(stackProbe==null||!symbol.id().equals(stackProbe.id())))linkage.put(symbol.id(),new R8StaticLinker.Linkage(symbol.id().equals(callee)?dependencyVersion:"1",installation.abi().sha256(),symbol.id().equals(callee)?input.signature().sha256():export.physical().sha256(),symbol.id().equals(callee),false,symbol.id().equals(callee)?dependencyId:null));
         ContentRef format=retainFormat(object,actual,written,observation,machineRef,frameRef,installation.abiProfile(),
-                Json.object(store.readJson(export.owner().emitted().formatRef()).get("format_profile")),dependencyLock,input.signature());
+                Json.object(store.readJson(export.owner().emitted().formatRef()).get("format_profile")),dependencyLock,input.signature(),stackProbe);
         ContentRef sourceMap=evidence("caller-source-map",Json.obj("object_ref",object.wire(),"format_record_ref",format.wire(),"machine_ref",machineRef.wire(),"source_ref",source.wire()));
-        return new Built(object,source,abiPlan,objectPlan,written,new R8StaticLinker.ObjectUnit(prefix,objectPlan,actual,linkage),observation,machineRef,frameRef,original,export.binding().proof(),format,sourceMap);
+        return new Built(object,source,abiPlan,objectPlan,written,new R8StaticLinker.ObjectUnit(prefix,objectPlan,actual,linkage),observation,machineRef,frameRef,original,export.binding().proof(),format,sourceMap,stackProbe,probeContract);
     }
 
     private ContentRef retainFormat(ContentRef object,byte[] actual,R8ObjectModel.Written written,Map<String,Object> observation,ContentRef machine,ContentRef frame,
-            Map<String,Object> abi,Map<String,Object> formatProfile,ContentRef dependency,ContentRef signature){
+            Map<String,Object> abi,Map<String,Object> formatProfile,ContentRef dependency,ContentRef signature,R8NativeSectionProducer.SymbolSpec nativeProbe){
         ContentRef validated=evidence("caller-object-validation",Json.obj("object_ref",object.wire(),"target_profile",profile,"structural_match",true,"actual_observation",observation));
         ContentRef layout=evidence("caller-object-layout",Json.obj("object_ref",object.wire(),"section_indices",indices(written.sectionIndices()),"symbol_indices",indices(written.symbolIndices()),"actual_observation_ref",validated.wire()));
         Map<String,ContentRef> rawRefs=new LinkedHashMap<>();List<Map<String,Object>> sectionRecords=new ArrayList<>(),symbolRecords=new ArrayList<>(),relocationRecords=new ArrayList<>();
@@ -155,8 +171,9 @@ final class R8NativeConsumerCaller {
             ContentRef flags=store.putBytes(id(),"application/json",Json.canonicalBytes(Json.obj("section_id",section.id(),"native_section_index",Integer.toString(written.sectionIndices().get(section.id())),"actual_observation_ref",validated.wire(),"semantic_kind",section.kind(),"format_name",section.name()),budget.cap("per_file_bytes")));
             sectionRecords.add(Json.obj("id",section.id(),"kind",section.kind(),"permissions_ref",permissions.wire(),"format_flags_ref",flags.wire(),"alignment_bytes",Long.toString(section.alignment()),"logical_size_bytes",Long.toString(section.logicalSize()),"payload",Json.obj("kind","RAW_BYTES","content_ref",payload.wire(),"file_length_bytes",Long.toString(payload.sizeBytes())),"relocation_ids",relocations.stream().filter(r->r.sectionId().equals(section.id())).map(R8ObjectModel.Relocation::id).toList(),"symbol_ids",symbols.stream().filter(s->section.id().equals(s.sectionId())).map(R8ObjectModel.Symbol::id).toList(),"source_map_ref",source.wire(),"file_range",range(range),"virtual_range",range(written.virtualRanges().get(section.id()))));
         }
-        for(var symbol:symbols){Map<String,Object> definition=symbol.definition().equals("DEFINED")||symbol.definition().equals("SECTION")?Json.obj("kind","DEFINED","section_id",symbol.sectionId(),"offset",Long.toString(symbol.offset()),"size",Long.toString(symbol.size()),"alignment",Long.toString(symbol.alignment())):Json.obj("kind","UNDEFINED","dependency_ref",dependency.wire(),"signature_ref",signature.wire(),"required",true);
-            symbolRecords.add(Json.obj("id",symbol.id(),"name",symbol.name(),"binding",symbol.binding(),"visibility",symbol.visibility(),"type",symbol.kind(),"abi_profile",abi,"definition",definition,"source_ref",source.wire()));}
+        for(var symbol:symbols){ContentRef symbolDependency=nativeProbe!=null&&symbol.id().equals(nativeProbe.id())?nativeProbe.dependency():dependency;ContentRef symbolSignature=nativeProbe!=null&&symbol.id().equals(nativeProbe.id())?nativeProbe.signature():signature;Map<String,Object> symbolAbi=nativeProbe!=null&&symbol.id().equals(nativeProbe.id())?nativeProbe.abiProfile():abi;
+            Map<String,Object> definition=symbol.definition().equals("DEFINED")||symbol.definition().equals("SECTION")?Json.obj("kind","DEFINED","section_id",symbol.sectionId(),"offset",Long.toString(symbol.offset()),"size",Long.toString(symbol.size()),"alignment",Long.toString(symbol.alignment())):Json.obj("kind","UNDEFINED","dependency_ref",symbolDependency.wire(),"signature_ref",symbolSignature.wire(),"required",true);
+            symbolRecords.add(Json.obj("id",symbol.id(),"name",symbol.name(),"binding",symbol.binding(),"visibility",symbol.visibility(),"type",symbol.kind(),"abi_profile",symbolAbi,"definition",definition,"source_ref",source.wire()));}
         Map<String,ContentRef> pairs=new HashMap<>();Set<String> seen=new HashSet<>();for(Map<String,Object> item:written.nativeRelocations()){
             String intent=Json.text(item.get("intent_id"));var fix=relocations.stream().filter(r->r.id().equals(intent)).findFirst().orElseThrow();require(seen.add(intent),"Actual consumer relocation emitted twice");
             ContentRef pair=fix.pairGroup()==null?ContentRef.notCreated("No typed relocation pair"):pairs.computeIfAbsent(fix.pairGroup(),name->store.putBytes(id(),"application/json",Json.canonicalBytes(Json.obj("group_id",name,"actual_intents",relocations.stream().filter(r->name.equals(r.pairGroup())).map(R8ObjectModel.Relocation::intent).toList(),"actual_native_records",written.nativeRelocations().stream().filter(r->relocations.stream().anyMatch(q->q.id().equals(r.get("intent_id"))&&name.equals(q.pairGroup()))).toList()),budget.cap("per_file_bytes"))));
