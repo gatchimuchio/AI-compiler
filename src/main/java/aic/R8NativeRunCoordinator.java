@@ -141,6 +141,7 @@ final class R8NativeRunCoordinator {
             }
             inputs.addAll(dependencies);
             List<ContentRef> admitted=List.copyOf(inputs);
+            R8NativeLinkCommand.artifactProfile(grant.target(),kind);
             journal.ready(operation,admitted,in.resources());
             var prepared=R8NativeRunnerPreparation.prepare(store,journal,operation,client,grant,kind,
                     artifact,image,linked.linked(),consumer,
