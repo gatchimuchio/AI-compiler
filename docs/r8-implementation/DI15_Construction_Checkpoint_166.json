@@ -1,0 +1,67 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-166",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "117d3cc217ffed7ed4de71393b98a437b4df3a48",
+  "source_commit": "4232f1ed9473b65710e16cb1905395b4352f447e",
+  "prior_checkpoint_sha256": "46e6e5083dfcaa1adf8007eabcb927a12de749b7e93106ea1ee28b397a168018",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8NativeLinkCommand.java",
+      "sha256": "e9411b1768e651bd920a3fe71dff990670e4cd02227756ba3f397eebe3561a60"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeLinkObservation.java",
+      "sha256": "a9045817f6ec793d42adade53595c054c223a9e7beca1160a37baf96c11dfb6f"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeLinkPreparation.java",
+      "sha256": "0e348100dc394d735b4883181e314af952dd8fb1012560c1c6b15c5b5a0e7eee"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeObjectPipeline.java",
+      "sha256": "2584b59aac4e514da167281872072d9ffa4c5bb316a512b480f4c1848be21181"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeStaticArchivePipeline.java",
+      "sha256": "0f0fb1f2bb9e4025d6b1e73ef8fae5ccfcdce1e7eb312bc4eaf3412e2e227225"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalTargetArtifactBindings.jsonl",
+      "sha256": "20da544243188ab5426b0545c75dfa6949e54a8c61df5616fa06f72c08b2aaca"
+    },
+    {
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl",
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a"
+    }
+  ],
+  "construction": {
+    "state": "DP15_TARGET_ARTIFACT_PROFILE_MATRIX_CONNECTED",
+    "findings": [
+      "The exact 4-artifact by 7-target DP15 profile table is now validated as a complete, unique matrix, including artifact kind, linkage mode, ABI references, build and consumer routes, observation requirements, and preflight contract.",
+      "Object creation, static archive construction, executable/shared-library link preparation, and native link observation now resolve through the same target-artifact profile binding.",
+      "The Java 17 construction build passed after this change.",
+      "This construction does not produce product execution, native-link, or independent quality evidence."
+    ]
+  },
+  "build": {
+    "command": "bash ./build.sh",
+    "artifact": {
+      "path": "C:\\Users\\ohira\\.codex\\worktrees\\aic-r6-20261128\\AI-compiler\\build\\aic.jar",
+      "sha256": "acd3c7d8242eceaffb2a68ca8905f8bbe5ac3e35439ff8adfa51cc0f03a16b63",
+      "bytes": 20442251
+    },
+    "jdk": "17",
+    "exit_code": 0
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Connect the constructed Windows identity source record to protected ticket reservation, native effect dispatch, typed terminal publication, and D20 settlement.",
+    "Complete the remaining target/artifact/runtime/ABI/service bindings and actual native consumer connections required by DI15.",
+    "Real target execution, native observation, and independent quality remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}
