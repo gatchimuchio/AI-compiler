@@ -1,0 +1,94 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-129",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "117d3cc217ffed7ed4de71393b98a437b4df3a48",
+  "source_commit": "eb31f1f71e2d0de0ba43b14de8a04db16c939b48",
+  "prior_checkpoint_sha256": "cf3506fecaa0113656d3355def1ea9885ec6da2490b49e47d0f26b95ba62e88b",
+  "design_refs": [
+    {
+      "path": "docs/r8-design/DP15_FinalDesignClosure_r2.json",
+      "sha256": "7cde3ce6b5034ba3041a43f83afbe3168bb4eafc73d7037125aef4e3a19012aa",
+      "bytes": 81939
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalRuntimeServiceBindings.jsonl",
+      "sha256": "38b5edfaba7f376921b91466bd96e606070bec37047d7f3504f859bee9bb9ad3",
+      "bytes": 1222354
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindings.jsonl",
+      "sha256": "6513c265b74c8716e76b7a50be34455d402315df2bde39358f9fd6f1bfef4fd1",
+      "bytes": 2103372
+    }
+  ],
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8WindowsGuard.java",
+      "sha256": "c6e1715644bc3f5befa8080803267a77b038d65bed02623cd2e62cc5b39d6b67",
+      "bytes": 150750
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsLoaderPlan.java",
+      "sha256": "808fc0bfa35c8a23069660abd3a65c9d805b20ca3b467c06ebb87a43320be808",
+      "bytes": 12839
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsGlobalStorage.java",
+      "sha256": "a9d323785df4307c328a7bbe8f6252626b76628d82ca67e4b62552704e2af26b",
+      "bytes": 8261
+    }
+  ],
+  "construction": {
+    "target_population": "T-WX startup-selected PE static/global initializer source located in the pinned main executable or an exactly admitted loaded dependency image.",
+    "state": "WINDOWS_STATIC_GLOBAL_SOURCE_IMAGE_SELECTION_AND_STOPPED_ROOT_READBACK_CONSTRUCTED",
+    "behavior": [
+      "Resolved each selected image by retained artifact reference and parsed the image according to its executable or shared-library artifact kind.",
+      "For a dependency image, matched the retained image digest, size, file identity and device path to one observed loader occurrence and its retained pinned file.",
+      "Converted the retained preferred virtual address to an RVA and checked the source section and requested range before observing the stopped native process.",
+      "Added root-gated remote readback checks for actual loaded image base, MEM_IMAGE mapping, committed readable non-executable pages, mapped path, image pin, stable page geometry and two equal reads.",
+      "Compared observed bytes with retained typed initializers and retained source image identity and artifact kind with the resulting static allocation evidence."
+    ],
+    "limits": [
+      "Source construction and Java compilation do not establish that Windows actually loaded or exposed the selected image as expected.",
+      "Windows native startup, loader observation, native linking, execution and product quality evidence were not run.",
+      "T-WA, relocation-bearing cases, runtime initialization and any image not admitted by the existing loader gate remain unestablished.",
+      "Windows service provider adapter, callback registration and typed terminal publication remain disconnected."
+    ]
+  },
+  "build": {
+    "command": "bash ./build.sh",
+    "jdk": "Microsoft OpenJDK 17.0.21.1",
+    "exit_code": 0,
+    "artifact": "build/aic.jar",
+    "artifact_sha256": "0c745f78038b6bf1f72daf73c614300aaccd1390c09cc3d78ea997b541c4f562",
+    "artifact_bytes": 20167278,
+    "diagnostic": "Java 17 source compilation and JAR packaging passed. The R7 manifest checksum check in build.sh passed. This is construction evidence only."
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "DI15 target/artifact native link, loader, runtime and independent native-consumer construction and evidence remain incomplete.",
+    "Windows serviceInputs provider adapter, native callback registration and typed terminal publication remain disconnected.",
+    "Actual Windows loader observation and native execution remain unobserved.",
+    "ImplementationHandoff is NOT_CREATED and independent quality remains NOT_RUN."
+  ],
+  "git_close": {
+    "remote_main": "117d3cc217ffed7ed4de71393b98a437b4df3a48",
+    "local_head": "eb31f1f71e2d0de0ba43b14de8a04db16c939b48",
+    "ahead": 1,
+    "behind": 0,
+    "commit_or_push": "NOT_PERFORMED",
+    "dirty_sources": "PRESERVED",
+    "protected_untracked_attachments": "PRESERVED"
+  },
+  "asset_classification": {
+    "DI15 checkpoint 129": "NEW_LOCAL_CONSTRUCTION_CHECKPOINT",
+    "R8WindowsGuard.java, R8WindowsLoaderPlan.java, R8WindowsGlobalStorage.java": "ACTIVE_LOCAL_IMPLEMENTATION_SOURCE_PRESERVED",
+    "build/aic.jar": "ACTIVE_BUILD_OUTPUT_REBUILT_AND_RETAINED",
+    ".codex-attachments/": "PROTECTED_UNTOUCHED",
+    "cleanup": "NOT_PERFORMED"
+  }
+}

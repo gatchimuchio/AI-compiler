@@ -1,0 +1,101 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-153",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "117d3cc217ffed7ed4de71393b98a437b4df3a48",
+  "source_commit": "eb31f1f71e2d0de0ba43b14de8a04db16c939b48",
+  "prior_checkpoint_sha256": "9f62ced8178bd87952c4f11d7c3b8ed876df674485e0450337dbf5cafa5dc969",
+  "design_refs": [
+    {
+      "path": "docs/r8-design/DP15_FinalDesignClosure_r2.json",
+      "sha256": "7cde3ce6b5034ba3041a43f83afbe3168bb4eafc73d7037125aef4e3a19012aa"
+    },
+    {
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl",
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a"
+    },
+    {
+      "path": "docs/r8-design/DP15_ServiceTerminalTransportSupplement.json",
+      "sha256": "f0c0214c05e9e129b52bde2243131faa6f940f446633b3008b912a0297a22aa7"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindings.jsonl",
+      "sha256": "6513c265b74c8716e76b7a50be34455d402315df2bde39358f9fd6f1bfef4fd1"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalRuntimeServiceBindings.jsonl",
+      "sha256": "38b5edfaba7f376921b91466bd96e606070bec37047d7f3504f859bee9bb9ad3"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStartupHelperGuardContract.jsonl",
+      "sha256": "22c672fd3be15a2656bb2c0606864949745574c088655ec2c536a31aff427510"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalTargetArtifactBindings.jsonl",
+      "sha256": "20da544243188ab5426b0545c75dfa6949e54a8c61df5616fa06f72c08b2aaca"
+    },
+    {
+      "path": "docs/r8-design/DP10_FinalServiceRegistry.jsonl",
+      "sha256": "67dddee33bc415bc0e54690b2045c0b899da3209a9f45c5395fb1a49bfd7df2e"
+    },
+    {
+      "path": "docs/r8-design/DP10_FinalServiceErrorRegistry.jsonl",
+      "sha256": "4224964552d8917a95bec151f933c6b1f0be0abea006a1914b26486877aea48d"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedWindowsGuard.jsonl",
+      "sha256": "708794ddd3e189c60e5ae23652ece241c27199e78bbc003ac31cb652b70c731e"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedMacOSGuard.jsonl",
+      "sha256": "fd69c59e390f7279a8457d904707e453bb0b6866b9553e362b4c122ade73a920"
+    },
+    {
+      "path": "docs/r8-design/DP20_ControlPlaneAccounting.jsonl",
+      "sha256": "213f9b4077bee5ec2ed7d572cfe0b3686c566e7d59eedf5eeed37eb851caf5a5"
+    }
+  ],
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8WindowsGuard.java",
+      "sha256": "c734caa87486a78eb09a29816e23b511c39c70a9a1c36a639bac0b285612e46b"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsIdentityServiceBackings.java",
+      "sha256": "476e5c1be0623c21eaafd320d76d43542b20a0acfc5e1d6c437e6edd7a44a36d"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsInstalledStartupSource.java",
+      "sha256": "80c3fc6a80aa40aeb1ba7ad4f437d67969274a23a489f403485e99bd80480017"
+    }
+  ],
+  "construction": {
+    "state": "WINDOWS_CALLBACK_TICKET_READ_SET_BOUND_TO_EXACT_INSTALLED_REGIONS",
+    "findings": [
+      "The per-site callback ticket read set is checked against the exact installed terminal directory, provider-table, and selected site ticket-table regions. Allocation ancestry, role assignment, and initialized target view are verified against the held root.",
+      "The captured callback ticket scan reads through the stopped callback access gate. Reads are restricted to the three registered regions and recheck mapping continuity and byte stability per read. Callback writes remain restricted to result and result bitmap.",
+      "Windows ticket creation, callback dispatch/return, rooted identity effect, typed terminal production, and D20 settlement remain unimplemented. Product execution, native link observation, and independent quality remain NOT_RUN."
+    ],
+    "build": {
+      "command": "bash ./build.sh",
+      "jdk": "javac 17.0.20.1",
+      "exit_code": 0,
+      "artifact": {
+        "path": "build/aic.jar",
+        "sha256": "5f48a23c379b298b9b1a2f2ebc264129a773c66bbabc36a9c365dca51350f3f8",
+        "bytes": 20422682
+      },
+      "diagnostic": "One expected jdk.incubator.foreign warning; embedded R8 design resources: 616 assets, 84126313 bytes."
+    }
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Complete all 7 target × 4 artifact bindings and connect target-specific link, relocation, ABI, loader and independent native consumers.",
+    "Complete runtime-service and memory routes across all seven targets, including Windows physical ticket/effect/typed terminal settlement, Darwin POSIX effect/typed terminal and T-MA, T-LR provider qualification, shared artifacts, foreign calls, global initialization and remaining partial/UNKNOWN populations.",
+    "Real target execution, native observation and independent quality remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

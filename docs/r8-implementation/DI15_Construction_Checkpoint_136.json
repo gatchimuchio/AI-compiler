@@ -1,0 +1,112 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-136",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "117d3cc217ffed7ed4de71393b98a437b4df3a48",
+  "source_commit": "eb31f1f71e2d0de0ba43b14de8a04db16c939b48",
+  "prior_checkpoint_sha256": "a42f20e7fe8ec19926a223a9e9d321806f8a592f0f898703468f4c6742f7ca90",
+  "design_refs": [
+    {
+      "sha256": "c4e191de0f0affd7c897842853fb19eadc169c187a634fc7644bb87df85cd0d3",
+      "path": "docs/r8/01_AICompiler_R8_要求仕様.jsonl"
+    },
+    {
+      "sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "path": "docs/r8/02_AICompiler_R8_設計仕様.jsonl"
+    },
+    {
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a",
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl"
+    },
+    {
+      "sha256": "7cde3ce6b5034ba3041a43f83afbe3168bb4eafc73d7037125aef4e3a19012aa",
+      "path": "docs/r8-design/DP15_FinalDesignClosure_r2.json",
+      "bytes": 81939
+    }
+  ],
+  "source_refs": [
+    {
+      "bytes": 9132,
+      "path": "src/main/java/aic/R8WindowsGlobalStorage.java",
+      "sha256": "b19ad27604aafe68ea0e68e2958229761e3e82910275bf9a1e444760f79fce13"
+    },
+    {
+      "bytes": 18841,
+      "path": "src/main/java/aic/R8LinuxGlobalStorage.java",
+      "sha256": "3acf136db280728b2e87b47d3754e890e9c775b59c595aacb0c5b71f6c0e22f0"
+    },
+    {
+      "bytes": 18007,
+      "path": "src/main/java/aic/R8InstalledNativePlatform.java",
+      "sha256": "0fa3c31fc0d059576021ab91de9ee5d2862e30ec731b5f552525f52005016897"
+    },
+    {
+      "bytes": 37020,
+      "path": "src/main/java/aic/R8WindowsInstalledStartupSource.java",
+      "sha256": "62e9e45be99c95d8a0692faf30a06d421ffdd7fb972c671dec0cdb6358c7e47d"
+    },
+    {
+      "bytes": 26026,
+      "path": "src/main/java/aic/R8WindowsServiceTerminalBootstrap.java",
+      "sha256": "10a63bbb4c1bd8fc5afc24f19bfb1304ef2e0a479791abbf67b6c0f8b5b87286"
+    }
+  ],
+  "construction": {
+    "state": "LINUX_BSS_ZERO_FILL_SOURCE_PROVENANCE",
+    "findings": [
+      "The admitted ELF and PE image reference sizes are checked against adopted artifact_bytes caps and Java byte-array bounds before native readback.",
+      "Returned ELF and PE image byte-array lengths are compared with retained reference sizes before parsing.",
+      "Retained ELF and PE initializer reference sizes are checked against exact declared source byte counts, per_file_bytes, and Java byte-array bounds before readback.",
+      "The checks cover T-LX, T-LA, T-LR, T-WX, and T-WA static-global observation paths, preserving exact image and initializer matching.",
+      "Java 17 construction build succeeded. Product execution, native link, and quality were not run.",
+      "Linux static-global admission now resolves each retained ELF image against the observed loader mappings and correlates the global address with that image PT_LOAD layout.",
+      "The main executable entry/load bias is checked when the executable itself provides a static source. A shared-image-only global admission no longer requires a main-executable global source.",
+      "This is source construction only. Native execution, native link observation, and product quality remain NOT_RUN.",
+      "For an admitted BSS global in the zero-fill tail of PT_LOAD, the observation path now accepts the matching anonymous mapping only when the address is within that image segment and the bounded native readback matches the admitted initializer.",
+      "Java 17 construction build succeeded. Native execution, native link observation, and product quality remain NOT_RUN.",
+      "Anonymous BSS zero-fill mapping now also requires adjacency to a file-backed mapping of the same admitted ELF image. Shared-image source binding remains construction evidence only.",
+      "Windows service construction gap confirmed from current code: R8InstalledNativePlatform registers only R8LinuxStreamServiceIssuer, and R8WindowsInstalledStartupSource.installedServiceTerminals rejects every non-empty selected service population. The Windows terminal bootstrap therefore has no installed-service producer. This route remains unimplemented.",
+      "Rebuilt the current preserved worktree with Microsoft OpenJDK 17.0.20.1 using bash ./build.sh. The JAR was produced successfully. This remains construction evidence only; product execution, native link observation, and quality remain NOT_RUN."
+    ]
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "D15 host/target admission: Linux retained loaded ELF image source binding is constructed but not natively observed; shared/imported, relocated, and runtime-initialized static admission remains incomplete. Actual standard RV64 typed OS provider and compatible JDK17 installation remain unavailable. Windows and Darwin installed startup, ARM64 specifics, OS isolation/effect adapter, terminal settlement and normal release remain. Native execution and quality NOT_RUN.",
+    "D15 artifact and ABI: complete all 28 target/artifact bindings and actual tool/link/relocation/import/export/load/ABI observations. Mach ordinary TLV selected code/cell/descriptor/template relocation evidence added; existing A64/RV64 unrelaxed GD root proof retained. Remaining other TLV/TLS forms and real loader resolver, dynamic/qualified/relocated/global initializer, weak/coalesced/aliased/loader-dependent and non-executable cases, pointer/variadic/managed ABI transfers, external union, large frame and shared/foreign import boundaries. Linux and T-WX ordinary active-member static EXE source construction does not establish full cross-artifact closure. Actual target quality/native observations NOT_RUN.",
+    "D15 runtime: Linux pure static aggregate/zero-size anchors and actual separately charged immutable constant descriptor/byte backing for module lifetime constructed, including direct constant retrieval in the native path. Remaining full protected descriptor/copy/move storage, scope-bound/qualified/relocated/runtime-initialized globals, other initial-state producers, per-worker TLS and shared images, foreign ABI layout, registry/loan/return/cleanup/exception/concurrency, repeat private frames, bounded arena/table lifetime growth and all target ABI routes. No native execution established.",
+    "D15 services: T-LX/T-LA Linux io.file.delete normal and semantic-rejection terminal paths, file.identity.observe and io.file.open semantic-rejection paths, io.file.open post-mutation PARTIAL, and source-level T-LR Linux file/stream callback, LinkMeter dispatch, terminal provider, protected effect backend, and independent native return witness are constructed. T-LR native qualification/execution remains unobserved and unavailable on the current host. Other file/stream/external-object services, complete partial/UNKNOWN branches, T-WX/T-WA/T-MX/T-MA routes, and the full 59 registry-entry/413 target-binding population remain incomplete. Windows service-site capacity exists, but its effect adapter, callback installation, and typed settlement are disconnected.",
+    "D02/D10 protected initial input: Linux ROOT/effect token and immutable module constant registration/readback constructed; Windows protected held entry issuance and installed native source selection constructed with exact independent isolation requirements, no terminal observation. Other initial-state and managed value modes remain mandatory."
+  ],
+  "git_close": {
+    "remote_main": "117d3cc217ffed7ed4de71393b98a437b4df3a48",
+    "local_head": "eb31f1f71e2d0de0ba43b14de8a04db16c939b48",
+    "ahead": 1,
+    "behind": 0,
+    "commit_or_push": "NOT_PERFORMED",
+    "dirty_sources": "PRESERVED",
+    "protected_untracked_attachments": "PRESERVED"
+  },
+  "asset_classification": {
+    "build_aic_jar": "CURRENT_LOCAL_CONSTRUCTION_OUTPUT_RETAINED",
+    "checkpoint_132": "NEW_LOCAL_DI15_CONSTRUCTION_CHECKPOINT",
+    "R8WindowsGlobalStorage": "ACTIVE_UNTRACKED_CONSTRUCTION_SOURCE_PRESERVED",
+    "existing_source_and_checkpoints": "PRESERVED",
+    "codex_attachments": "PROTECTED_UNTOUCHED",
+    "cleanup": "NOT_PERFORMED",
+    "checkpoint_133": "NEW_LOCAL_DI15_CONSTRUCTION_CHECKPOINT",
+    "checkpoint_134": "NEW_LOCAL_DI15_CONSTRUCTION_CHECKPOINT",
+    "checkpoint_135": "NEW_LOCAL_DI15_CONSTRUCTION_CHECKPOINT",
+    "checkpoint_136": "NEW_LOCAL_DI15_CONSTRUCTION_CHECKPOINT"
+  },
+  "build": {
+    "command": "bash ./build.sh",
+    "java_version": "Microsoft OpenJDK 17.0.20.1",
+    "jar_path": "build/aic.jar",
+    "jar_sha256": "72104f2353e1173ecb9bfce6bc55ea3a041353204923851f5274c34dafc04657",
+    "status": "PASS",
+    "jar_bytes": 20176420
+  }
+}

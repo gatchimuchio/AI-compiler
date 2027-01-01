@@ -162,11 +162,12 @@ final class R8WindowsWorkerAccess {
         private static final MemoryAddress NULL=MemoryAddress.NULL;
         private final MethodHandle lookup,expected,equals,free,lastError;
         SidLookup(R8HostProviders.PinnedFile advapi) {
-            if(!Set.of("amd64","x86_64").contains(System.getProperty("os.arch","").toLowerCase(java.util.Locale.ROOT))
+            if(!Set.of("amd64","x86_64","aarch64","arm64").contains(System.getProperty("os.arch","").toLowerCase(java.util.Locale.ROOT))
                     ||!advapi.path().getFileName().toString().equalsIgnoreCase("advapi32.dll")
-                    ||advapi.sizeBytes()>32L*1024*1024)throw blocked("Actual Win64 SID lookup ABI unavailable");
+                    ||advapi.sizeBytes()>32L*1024*1024)throw blocked("Actual Windows 64-bit SID lookup ABI unavailable");
             verifyPin(advapi);System.load(advapi.path().toString());
             CLinker linker=CLinker.getInstance();
+            if(CLinker.C_INT.byteSize()!=4||CLinker.C_LONG.byteSize()!=4||CLinker.C_POINTER.byteSize()!=8||CLinker.C_DOUBLE.byteSize()!=8)throw blocked("Actual Windows SID lookup LLP64 ABI geometry differs");
             lookup=linker.downcallHandle(symbol("LookupAccountNameW"),
                     MethodType.methodType(int.class,MemoryAddress.class,MemoryAddress.class,MemoryAddress.class,
                             MemoryAddress.class,MemoryAddress.class,MemoryAddress.class,MemoryAddress.class),

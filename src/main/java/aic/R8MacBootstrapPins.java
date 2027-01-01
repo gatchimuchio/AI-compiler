@@ -23,6 +23,9 @@ final class R8MacBootstrapPins {
             Map.entry("sigstop",17L),Map.entry("sigtrap",5L),Map.entry("x86_debug_state64_flavor",11L),Map.entry("x86_debug_state64_count",16L),
             Map.entry("x86_debug_state64_dr0",0L),Map.entry("x86_debug_state64_dr6",48L),Map.entry("x86_debug_state64_dr7",56L),
             Map.entry("dyld_shared_cache_uuid_version",13L),Map.entry("dyld_shared_cache_uuid_offset",160L),Map.entry("dyld_shared_cache_uuid_bytes",16L));
+    private static final Map<String,Long> LIVE_STOP_LAYOUT=Map.of("wuntraced",2L,"sigcont",19L);
+    private static boolean debuggerLayout(Map<String,Long> actual){Map<String,Long> extended=new LinkedHashMap<>(DEBUG_LAYOUT);extended.putAll(LIVE_STOP_LAYOUT);return actual.equals(DEBUG_LAYOUT)||actual.equals(extended);}
+    static boolean supportsLiveStop(Debugger debugger){return debugger!=null&&LIVE_STOP_LAYOUT.entrySet().stream().allMatch(e->Objects.equals(debugger.layout().get(e.getKey()),e.getValue()));}
     record Selection(PinnedFile source,Path sdkRoot,PinnedFile sdkVersion,String loaderPath,PinnedFile loaderFile,Map<String,PinnedFile> headers,
                      Map<String,Long> layout,Map<String,String> headerDigests,Map<String,ModulePin> modules,Debugger debugger){
         Selection{headers=Map.copyOf(headers);layout=Map.copyOf(layout);headerDigests=Map.copyOf(headerDigests);modules=Map.copyOf(modules);}
@@ -63,7 +66,7 @@ final class R8MacBootstrapPins {
                     &&"ACTUAL_DARWIN_NATIVE_DEBUGGER_SDK_ABI".equals(d.get("kind"))&&sdkVersion.sha256().equals(d.get("sdk_version_sha256"))&&Boolean.TRUE.equals(d.get("actual_sdk_layout_observed")),"Approved Darwin debugger SDK source differs");
             Map<String,PinnedFile> debugHeaders=new LinkedHashMap<>();Json.object(d.get("sdk_headers")).forEach((name,value)->debugHeaders.put(name,pin(value)));
             Map<String,Long> debugLayout=new LinkedHashMap<>();Json.object(d.get("layout")).forEach((key,value)->debugLayout.put(key,number(value)));
-            require(debugHeaders.keySet().equals(Set.of("sys/ptrace.h","sys/wait.h","sys/signal.h"))&&debugLayout.equals(DEBUG_LAYOUT),"Approved Darwin debugger SDK ABI differs");
+            require(debugHeaders.keySet().equals(Set.of("sys/ptrace.h","sys/wait.h","sys/signal.h"))&&debuggerLayout(debugLayout),"Approved Darwin debugger SDK ABI differs");
             debugger=new Debugger(debugHeaders,debugLayout,modulePins(d.get("loader_modules")));
         }
         return new Selection(source,root,sdkVersion,loaderPath,loaderFile,headers,layout,headerDigests,modules,debugger);

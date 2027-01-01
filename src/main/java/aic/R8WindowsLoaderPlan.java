@@ -14,6 +14,7 @@ final class R8WindowsLoaderPlan {
     record Loaded(long base,String fileId,String sha256,String deviceName){
         Map<String,Object> wire(){return Json.obj("base",Long.toUnsignedString(base),"file_identity",fileId,"sha256",sha256,"actual_device_path",deviceName);}
     }
+    record LoadedPin(Loaded loaded,R8WindowsFileIdentity.PinnedImage pin){}
     private final R8GuardSupervisor supervisor;
     private final R8EffectBroker.Lease lease;
     private final long entry;
@@ -33,7 +34,8 @@ final class R8WindowsLoaderPlan {
         R8GuardSupervisor supervisor=(R8GuardSupervisor)spec.control().get("actualGuardSupervisor");
         R8Policy.Grant grant=(R8Policy.Grant)spec.control().get("grant");
         R8EffectBroker.Lease lease=(R8EffectBroker.Lease)spec.control().get("actualNativeEffectLease");
-        require(grant.target()==R8Product.Target.T_WX&&lease.plan.operationId().equals(spec.operationId())&&lease.plan.identity().equals(supervisor.nativeAdmissionScope().identity()),"Actual x64 loader debugger scope differs or native ARM64 debugger unavailable");
+        String expectedMachine=switch(grant.target()){case T_WX->"AMD64";case T_WA->"ARM64";default->null;};
+        require(expectedMachine!=null&&expectedMachine.equals(spec.control().get("hostNativeMachine"))&&expectedMachine.equals(spec.control().get("expectedProcessMachine"))&&lease.plan.operationId().equals(spec.operationId())&&lease.plan.identity().equals(supervisor.nativeAdmissionScope().identity()),"Actual Windows loader debugger scope or native host-target architecture differs");
         Map<String,Object> admission=supervisor.readNativeAdmissionContent(lease.plan.payload());
         require(!"SHARED_LIBRARY_CONSUMER".equals(admission.get("artifact_kind")),"A shared consumer requires separately admitted loader execution and anchors");
         ContentRef executable=ContentRef.read(admission.get("executable_or_loader_ref"));Ref actualSource=guardRef(executable);
@@ -71,7 +73,8 @@ final class R8WindowsLoaderPlan {
             Map<String,Object> source=supervisor.readNativeAdmissionContent(proof);
             if(!source.containsKey("windows_native_mapping_module_pins"))continue;
             Map<String,Object> extension=Json.object(source.get("windows_native_mapping_module_pins"));
-            require("AIC.WindowsNativeMappingModulePins/1".equals(extension.get("schema"))&&Objects.equals(provider.get("actual_os_build"),extension.get("actual_os_build"))&&"X86_64".equals(extension.get("control_architecture")),"Actual approved loader module pin scope differs");
+            String pinArchitecture=grant.target()==R8Product.Target.T_WX?"X86_64":"AARCH64";
+            require("AIC.WindowsNativeMappingModulePins/1".equals(extension.get("schema"))&&Objects.equals(provider.get("actual_os_build"),extension.get("actual_os_build"))&&pinArchitecture.equals(extension.get("control_architecture")),"Actual approved loader module pin scope differs");
             for(var item:Json.object(extension.get("modules")).entrySet()){
                 check.check();String name=item.getKey();Map<String,Object> raw=Json.object(item.getValue());
                 require(Set.of("kernel32.dll","advapi32.dll","kernelbase.dll","sechost.dll","ntdll.dll").contains(name),"Actual implicit loader module is outside approved system population");
@@ -95,6 +98,19 @@ final class R8WindowsLoaderPlan {
 
     long entry(){return entry;}
     String rootHash(){return rootHash;}
+    /** Resolve one exact admitted dependency occurrence to its retained, non-replaceable file pin. */
+    LoadedPin loadedImage(R8GuardChannel.Ref image){
+        require(!retired&&image!=null,"Actual admitted loaded image reference unavailable");
+        List<Loaded> occurrences=images.stream().filter(actual->actual.sha256().equals(image.sha256())).toList();
+        require(occurrences.size()==1,"Actual dependency image occurrence is absent or ambiguous at the loader stop");
+        Loaded occurrence=occurrences.get(0);
+        List<R8WindowsFileIdentity.PinnedImage> exact=pins.values().stream().filter(pin->pin.sha256().equals(image.sha256())
+                &&pin.size()==image.sizeBytes()&&pin.fileId().equals(occurrence.fileId())
+                &&pin.deviceName().equalsIgnoreCase(occurrence.deviceName())).toList();
+        require(exact.size()==1,"Actual loaded dependency does not resolve to one retained image pin");
+        try{exact.get(0).verify();}catch(IOException failure){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual loaded dependency pin changed after the loader stop");}
+        return new LoadedPin(occurrence,exact.get(0));
+    }
     void observe(MemoryAddress source,long imageBase)throws IOException{
         require(!retired&&imageBase>0,"Actual live loader image occurrence unavailable");
         List<Map.Entry<String,PinnedImage>> exact=new ArrayList<>();
@@ -104,10 +120,10 @@ final class R8WindowsLoaderPlan {
         images.add(new Loaded(imageBase,pin.fileId(),pin.sha256(),pin.deviceName()));
     }
     boolean trustedInitialBreakpoint(String actualDevice){PinnedImage loader=pins.get("ntdll.dll");return loader!=null&&observed.contains("ntdll.dll")&&loader.deviceName().equalsIgnoreCase(actualDevice);}
-    Ref stopped(R8GuardChannel.Ref gate,R8ActorLedger.ActorRecord root,long imageBase,long address,long teb,long primaryThread,long initialBreak)throws IOException{
+    Ref stopped(R8GuardChannel.Ref gate,R8ActorLedger.ActorRecord root,long imageBase,long address,long teb,long primaryThread,long initialBreak,boolean debuggerDetached)throws IOException{
         require(!retired&&observed.containsAll(required)&&address==Math.addExact(imageBase,entry)&&teb>0&&primaryThread>0&&initialBreak>0,"Actual Windows loader completion or dependency population incomplete");
         for(PinnedImage pin:pins.values())pin.verify();
-        return supervisor.retainMetadata("actual-windows-loader-entry-stop",Json.obj("kind","ACTUAL_WINDOWS_PREPAYLOAD_LOADER_STOP","identity",lease.plan.identity(),"lease_id",lease.id,"actual_root_gate_ref",gate.wire(),"actual_root_birth_ref",root.birth().observation().wire(),"actual_exe_sha256",rootHash,"actual_image_base",Long.toUnsignedString(imageBase),"actual_entry_rva",Long.toUnsignedString(entry),"actual_entry_address",Long.toUnsignedString(address),"actual_thread_local_base",Long.toUnsignedString(teb),"actual_primary_thread_id",Long.toUnsignedString(primaryThread),"actual_ntdll_breakpoint",Long.toUnsignedString(initialBreak),"actual_loader_images",images.stream().map(Loaded::wire).toList(),"actual_payload_entry_unexecuted",true,"actual_entry_breakpoint_retired",true,"actual_debugger_detached_primary_suspended",true));
+        return supervisor.retainMetadata("actual-windows-loader-entry-stop",Json.obj("kind","ACTUAL_WINDOWS_PREPAYLOAD_LOADER_STOP","identity",lease.plan.identity(),"lease_id",lease.id,"actual_root_gate_ref",gate.wire(),"actual_root_birth_ref",root.birth().observation().wire(),"actual_exe_sha256",rootHash,"actual_image_base",Long.toUnsignedString(imageBase),"actual_entry_rva",Long.toUnsignedString(entry),"actual_entry_address",Long.toUnsignedString(address),"actual_thread_local_base",Long.toUnsignedString(teb),"actual_primary_thread_id",Long.toUnsignedString(primaryThread),"actual_ntdll_breakpoint",Long.toUnsignedString(initialBreak),"actual_loader_images",images.stream().map(Loaded::wire).toList(),"actual_payload_entry_unexecuted",true,"actual_entry_breakpoint_retired",true,"actual_debugger_detached_primary_suspended",debuggerDetached,"actual_debugger_retained_primary_suspended",!debuggerDetached));
     }
     boolean retire(){if(retired)return retirementComplete;retired=true;boolean complete=true;for(PinnedImage pin:pins.values())complete&=pin.closeKnown();retirementComplete=complete;return complete;}
     private static void merge(Map<String,File> exact,String name,File selected){File prior=exact.putIfAbsent(name,selected);require(prior==null||prior.equals(selected),"Conflicting actual loader image pins");}

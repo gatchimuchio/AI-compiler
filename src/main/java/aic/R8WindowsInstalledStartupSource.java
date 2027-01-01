@@ -17,6 +17,7 @@ final class R8WindowsInstalledStartupSource implements R8WindowsStartupCoordinat
     private final Worker worker;
     private final Ref containment;
     private final List<R8EffectBroker.FileAllowance> files;
+    private final R8WindowsBootstrapPins.Source bootstrapPins;
     private R8NativeBootstrapHeap heap;
     private R8LinuxRuntimeRegistry registry;
     private R8NativeStartupSources.Retained sources;
@@ -28,10 +29,14 @@ final class R8WindowsInstalledStartupSource implements R8WindowsStartupCoordinat
     private R8WindowsStartupCoordinator.TargetScope target;
     private RuntimeTransactions transactions;
     private Map<String,List<RecordImage>> initial;
+    private R8WindowsRootedIdentity rootedIdentity;
+    private Ref rootedIdentityInstallation;
+    private R8WindowsIdentityServiceBackings serviceBackings;
 
-    R8WindowsInstalledStartupSource(Binding binding,R8GuardSupervisor supervisor,Worker worker,Ref containment,List<R8EffectBroker.FileAllowance> files){
+    R8WindowsInstalledStartupSource(Binding binding,R8GuardSupervisor supervisor,Worker worker,Ref containment,List<R8EffectBroker.FileAllowance> files,R8WindowsBootstrapPins.Source bootstrapPins){
         this.binding=Objects.requireNonNull(binding);this.supervisor=Objects.requireNonNull(supervisor);this.worker=Objects.requireNonNull(worker);
         this.containment=Objects.requireNonNull(containment);this.files=List.copyOf(files);
+        this.bootstrapPins=Objects.requireNonNull(bootstrapPins);
     }
     private static void require(boolean condition,String reason){if(!condition)throw new AicException("E_ENFORCEMENT_UNAVAILABLE",reason);}
     private static long stride(String table){return R8NativeActorLowering.stride(table);}
@@ -46,11 +51,20 @@ final class R8WindowsInstalledStartupSource implements R8WindowsStartupCoordinat
     @Override public synchronized R8WindowsStartupCoordinator.LocalPlan select(Binding selected,LeaseIdentity lease,R8NativeBootstrapHeap actualHeap,R8NativeBudgetBridge.Prior prior,List<R8EffectBroker.FileAllowance> actualFiles,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         require(heap==null&&binding.equals(selected)&&actualHeap.binding().equals(binding)&&lease.equals(actualHeap.lease())&&prior.matches(lease)&&files.equals(actualFiles),"Actual Windows startup source lease differs");
         supervisor.verifyControllerNativeProof(containment);heap=actualHeap;sources=R8NativeStartupSources.read(binding,supervisor,check);
-        require(sources.services().isEmpty()&&sources.globals().isEmpty(),"Actual Windows service or static-storage producer is unavailable for the selected native graph");
+        var identitySites=sources.services().values().stream().filter(site->site.service().equals("file.identity.observe")).sorted(Comparator.comparingLong(R8NativeStartupSources.ServiceSite::numericId)).toList();
+        require(identitySites.size()==sources.services().size(),"Actual Windows selected service provider not yet constructed");
+        if(!identitySites.isEmpty()){
+            require(identitySites.stream().allMatch(site->site.plan().callback()!=null),"Actual Windows identity protected compiler callback registration unavailable");
+            supervisor.verifyControllerNativeProof(bootstrapPins.approvedPins());
+            try{rootedIdentity=new R8WindowsRootedIdentity(bootstrapPins.windows().systemModules(),binding.grant().target(),binding.grant().profile().cap("per_file_bytes"),check);}
+            catch(java.io.IOException|RuntimeException|LinkageError failure){var blocked=new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Windows rooted identity endpoint pre-admission unavailable",false);blocked.addSuppressed(failure);throw blocked;}
+            rootedIdentityInstallation=retain("windows-rooted-identity-installation","ACTUAL_WINDOWS_ROOTED_IDENTITY_ENDPOINT_INSTALLATION","actual_approved_modules_ref",bootstrapPins.approvedPins().wire(),"actual_containment_requirement_ref",containment.wire(),"actual_retained_catalog_ref",sources.catalog().wire(),"actual_identity_sites",identitySites.stream().map(site->Json.obj("source_site",s(site.numericId()),"plan_ref",site.plan().plan().wire(),"provider_ref",site.plan().provider().wire(),"guard_ref",site.plan().guard().wire())).toList(),"actual_native_endpoint_resolution","OBSERVED","actual_callback_admitted",false,"actual_effect_started",false);
+        }
         registry=new R8LinuxRuntimeRegistry(binding,supervisor,heap);registry.readTypes(sources,check);
         actor=registry.id();actorGeneration=registry.id();ownerScope=registry.id();scopeIdentity=registry.name("NATIVE_WORKER",0,0,0,0,s(worker.id())+"/"+s(worker.generation()));
         lifetime=registry.id();regionContract=registry.id();contextReceipt=registry.id();workerAdmissionId=registry.id();workerLifetimeId=registry.id();actorLifecycleId=registry.id();
         registry.add("OwnerScopeRecord",ownerScope,actor,code("ENUM_SCOPE_KIND","THREAD"),scopeIdentity,lifetime);
+        registry.prepareStatic(sources.globals(),actor,check);
         var profile=binding.grant().profile();long depth=profile.cap("native_stack_depth"),records=profile.cap("record_count"),heapCap=profile.cap("native_heap");
         int workers=Math.toIntExact(profile.cap("native_threads")),actors=Math.toIntExact(Math.max(workers,Math.min(records,binding.stepAllowance()+1)));
         require(depth>0&&workers>0&&records>0,"Actual Windows native runtime capacity absent");
@@ -60,16 +74,34 @@ final class R8WindowsInstalledStartupSource implements R8WindowsStartupCoordinat
                 RingMode.NEW_SHARED_RUN,outcomes,charge(stride(R8NativeActorLowering.OUTCOMES)),charge(Math.multiplyExact(outcomes,stride(R8NativeActorLowering.OUTCOME))));
         long rows=Math.max(1,Math.min(records,Math.max(depth,Math.max(1,heapCap/32768))));
         List<R8WindowsMemoryBootstrapController.TableSelection> tables=new ArrayList<>();
+        long serviceAllocations=identitySites.isEmpty()?0:Math.addExact(1,Math.multiplyExact(R8WindowsIdentityServiceBackings.physicalAllocationsPerSite(),(long)identitySites.size()));
         var known=registry.rows();for(var geometry:R8NativeSidecars.geometries().stream().filter(g->g.tableOrdinal()!=null).sorted(Comparator.comparingInt(Geometry::tableOrdinal)).toList()){
             long required=known.get(geometry.id()).size();if(geometry.id().equals("SliceDescriptor"))required=registry.sliceCount()+3L;
-            if(Set.of("AllocationHeader","InitMapRecord","FreeIntervalRecord").contains(geometry.id()))required=Math.addExact(required,1);
+            if(geometry.id().equals("AllocationHeader"))required=Math.addExact(required,Math.addExact(1,registry.pendingStaticAllocations()));
+            else if(Set.of("InitMapRecord","FreeIntervalRecord").contains(geometry.id()))required=Math.addExact(required,1);
+            if(geometry.id().equals("SliceDescriptor"))required=Math.addExact(required,Math.multiplyExact(3,serviceAllocations));
+            if(Set.of("AllocationHeader","InitMapRecord").contains(geometry.id()))required=Math.addExact(required,serviceAllocations);
             require(required<=records,"Actual Windows initial registry exceeds record limit");
             int capacity=Math.toIntExact(Math.min(records,Math.addExact(required,rows)));
             tables.add(new R8WindowsMemoryBootstrapController.TableSelection(geometry.id(),capacity,charge(Math.multiplyExact(capacity,geometry.stride()))));
         }
-        long serviceCharge=charge(Math.addExact(R8NativeServiceTerminalGeometry.layout("directory").bytes(),R8NativeServiceTerminalGeometry.layout("provider_row").stride()));
-        Ref service=retain("windows-service-selection","ACTUAL_NATIVE_SERVICE_TERMINAL_SELECTION","provider_capacity","1","maximum_charge",s(serviceCharge),"sites",List.of(),"retained_source_catalog_ref",sources.catalog().wire());
-        var services=new R8WindowsServiceTerminalBootstrap.Selection(1,serviceCharge,List.of(),service);
+        List<R8WindowsServiceTerminalBootstrap.Site> serviceSites=new ArrayList<>();
+        int providerCapacity=Math.max(1,sources.services().size());
+        int ticketCapacity=Math.toIntExact(Math.min(Math.max(1,binding.stepAllowance()),profile.cap("native_threads")));
+        int receiptCapacity=Math.multiplyExact(ticketCapacity,64);
+        for(var site:sources.services().values().stream().sorted(Comparator.comparingLong(R8NativeStartupSources.ServiceSite::numericId)).toList()){
+            serviceSites.add(new R8WindowsServiceTerminalBootstrap.Site(site.module(),site.operation(),site.service(),site.numericId(),ticketCapacity,receiptCapacity));
+        }
+        long directoryBytes=R8NativeServiceTerminalGeometry.layout("directory").bytes();
+        long providerBytes=Math.multiplyExact((long)providerCapacity,R8NativeServiceTerminalGeometry.layout("provider_row").stride());
+        long ticketBytes=Math.multiplyExact((long)ticketCapacity,R8NativeServiceTerminalGeometry.layout("ticket_row").stride());
+        long receiptBytes=Math.multiplyExact((long)receiptCapacity,R8NativeServiceTerminalGeometry.layout("receipt_binding_row").stride());
+        long serviceIndexBytes=serviceSites.isEmpty()?0:R8LinuxServiceRuntimeRoot.bytes(serviceSites.size());
+        long serviceBytes=Math.addExact(Math.addExact(Math.addExact(directoryBytes,serviceIndexBytes),providerBytes),Math.multiplyExact((long)serviceSites.size(),Math.addExact(ticketBytes,receiptBytes)));
+        long serviceCharge=charge(serviceBytes);
+        require(serviceCharge<=profile.cap("native_heap"),"Actual Windows service terminal population exceeds native heap");
+        Ref service=retain("windows-service-selection","ACTUAL_NATIVE_SERVICE_TERMINAL_SELECTION","provider_capacity",Integer.toString(providerCapacity),"maximum_charge",s(serviceCharge),"sites",serviceSites.stream().map(R8WindowsServiceTerminalBootstrap::siteWire).toList(),"retained_source_catalog_ref",sources.catalog().wire());
+        var services=new R8WindowsServiceTerminalBootstrap.Selection(providerCapacity,serviceCharge,serviceSites,service);
         long slotMax=Math.min(profile.cap("per_file_bytes"),Math.min(profile.cap("artifact_bytes"),65536)),slotRows=128;
         require(slotMax>=32768,"Actual Windows private receipt evidence capacity unavailable");
         long slotCount=Math.min(Math.min(profile.cap("total_artifact_bytes")/slotMax,profile.cap("filesystem_write_bytes")/slotMax),Math.min(records/slotRows,profile.cap("total_file_count")));
@@ -90,23 +122,30 @@ final class R8WindowsInstalledStartupSource implements R8WindowsStartupCoordinat
 
     @Override public synchronized Map<Allocation,Ref> allocateOtherRoles(R8WindowsStartupCoordinator.Preallocation actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         require(pre==null&&heap==actual.heap()&&sources.equals(actual.startupSources()),"Actual Windows registry preallocation differs");pre=actual;
-        Region context=pre.runtime().workerBackings().get(0).runtimeContext().region();Allocation allocation=context.allocation();
-        int bitmapBytes=Math.toIntExact(Math.addExact(context.bytes(),7)/8);
-        long bitmap=registry.slice("INIT_BITMAP",bitmapBytes,new byte[bitmapBytes]),cells=registry.slice("ID_WORD",0,new byte[0]),leases=registry.slice("ID_WORD",0,new byte[0]),init=registry.id();
-        registry.add("InitMapRecord",init,context.bytes(),bitmap,0,code("ENUM_INIT_EVIDENCE","KNOWN"),0);
-        registry.add("AllocationHeader",n(allocation.allocation()),n(allocation.generation()),n(code("ENUM_ALLOCATION_KIND","HEAP")),n(code("ENUM_ALLOC_STATE","LIVE")),n(context.bytes()),n(8),context.address(),n(allocation.chargedBytes()),n(actor),n(ownerScope),n(3),n(code("ENUM_SHARED_MODE","EXCLUSIVE")),n(0),n(init),n(cells),n(leases),n(0),n(allocation.charge()),n(regionContract),n(lifetime));
+        Region context=pre.runtime().workerBackings().get(0).runtimeContext().region();registerBacking(context,regionContract);
+        if(rootedIdentity!=null)serviceBackings=new R8WindowsIdentityServiceBackings(pre,actor,ownerScope,scopeIdentity,lifetime,registry::id,this::registerBacking,check);
         registryMapping=pre.allocator().allocateAdditional(registry.backingExtent(),charge(registry.backingExtent()),check);registryBacking=registryMapping.localRegion(0,registry.backingExtent());registry.allocate(registryBacking);initial=registry.rows();
         Allocation physical=registryBacking.allocation();Ref selection=retain("windows-native-registry-selection","ACTUAL_WINDOWS_NATIVE_REGISTRY_SELECTION","actual_catalog_ref",sources.catalog().wire(),"actual_runtime_context",view(context),"actual_registry_backing",view(registryBacking));
         registryRole=retain("windows-native-registry-role","ACTUAL_NATIVE_BOOTSTRAP_ROLE_ASSIGNMENT","allocation_ref",physical.receipt().wire(),"selection_ref",selection.wire(),"role","IMMUTABLE_TYPE_IDENTITY_DATA","backing",view(registryBacking));
         heap.assignBootstrapRole(heap.reservationFor(physical),registryRole);R8WindowsMemoryBootstrapController.initialPopulation(pre.memory(),initial,check);
-        return Map.of(physical,registryRole);
+        Map<Allocation,Ref> roles=new LinkedHashMap<>();roles.put(physical,registryRole);if(serviceBackings!=null)roles.putAll(serviceBackings.roles());return Map.copyOf(roles);
+    }
+    private void registerBacking(Region region,long contract){
+        Allocation allocation=region.allocation();int bitmapBytes=Math.toIntExact(Math.addExact(region.bytes(),7)/8);
+        long bitmap=registry.slice("INIT_BITMAP",bitmapBytes,new byte[bitmapBytes]),cells=registry.slice("ID_WORD",0,new byte[0]),leases=registry.slice("ID_WORD",0,new byte[0]),init=registry.id();
+        registry.add("InitMapRecord",init,region.bytes(),bitmap,0,code("ENUM_INIT_EVIDENCE","KNOWN"),0);
+        registry.add("AllocationHeader",n(allocation.allocation()),n(allocation.generation()),n(code("ENUM_ALLOCATION_KIND","HEAP")),n(code("ENUM_ALLOC_STATE","LIVE")),n(region.bytes()),n(8),region.address(),n(allocation.chargedBytes()),n(actor),n(ownerScope),n(3),n(code("ENUM_SHARED_MODE","EXCLUSIVE")),n(0),n(init),n(cells),n(leases),n(0),n(allocation.charge()),n(contract),n(lifetime));
     }
     @Override public synchronized R8NativeManagedLedgerBacking.RuntimeTransactions runtimeTransactions(R8WindowsStartupCoordinator.Local actual,R8SymbolJson.Checkpoint check){
         require(actual.preallocation()==pre&&transactions==null,"Actual Windows managed ledger attachment differs");return transactions=new RuntimeTransactions(actual);
     }
+    @Override public synchronized R8WindowsRootedIdentity rootedIdentity(){return rootedIdentity;}
     @Override public synchronized void prepareOpaqueTargetRoots(R8WindowsStartupCoordinator.TargetScope actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         require(target==null&&actual.local().preallocation()==pre&&actual.arena()!=null,"Actual Windows target registry preparation differs");target=actual;live(actual,check);
         var gate=actual.gate();var root=actual.root();var proof=gate.proof();Allocation allocation=registryBacking.allocation();
+        if(serviceBackings!=null)serviceBackings.initialize(actual,check);
+        List<Ref> staticRegistrations=registry.pendingStaticAllocations()==0?List.of():registry.registerStatic(R8WindowsGlobalStorage.observe(actual,sources.globals(),check),actor,check);
+        initial=registry.rows();
         var mapped=pre.allocator().mapRegistryBacking(registryMapping,registryRole,gate,root,check);
         byte[] bytes=registry.backingBytes();Ref reservation=retain("windows-native-registry-initialization","ACTUAL_WINDOWS_NATIVE_REGISTRY_INITIALIZATION_RESERVATION","actual_root_gate_ref",proof.evidence().wire(),"allocation_ref",allocation.receipt().wire(),"actual_registry_role_ref",registryRole.wire(),"actual_initial_target_view_ref",mapped.observed().wire());
         Ref published=registryMapping.withGatedInitialization(gate,root,()->{
@@ -118,7 +157,7 @@ final class R8WindowsInstalledStartupSource implements R8WindowsStartupCoordinat
         },check);
         var observed=registryMapping.observeInitializedTarget(gate,root,check);heap.verifyWindowsTargetView(heap.reservationFor(allocation),observed.observed(),proof);
         require(Arrays.equals(bytes,registryMapping.readHeldPublished(heap,gate,root,registryBacking,0,bytes.length,check)),"Actual held Windows registry bytes differ");
-        registryPublication=retain("windows-native-registry-publication","ACTUAL_WINDOWS_NATIVE_REGISTRY_PUBLICATION","actual_root_gate_ref",proof.evidence().wire(),"actual_registry_backing",view(registryBacking),"actual_gated_publication_ref",published.wire(),"actual_target_view_ref",observed.observed().wire(),"actual_registry_sha256",Archive.sha256(bytes));
+        registryPublication=retain("windows-native-registry-publication","ACTUAL_WINDOWS_NATIVE_REGISTRY_PUBLICATION","actual_root_gate_ref",proof.evidence().wire(),"actual_registry_backing",view(registryBacking),"actual_gated_publication_ref",published.wire(),"actual_target_view_ref",observed.observed().wire(),"actual_static_global_registration_refs",staticRegistrations.stream().map(Ref::wire).toList(),"actual_registry_sha256",Archive.sha256(bytes));
     }
     private static MessageDigest sha256(){try{return MessageDigest.getInstance("SHA-256");}catch(NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}}
     @Override public synchronized R8WindowsMemoryBootstrapController.InitialRows initialMemory(R8WindowsStartupCoordinator.TargetScope scope,R8SymbolJson.Checkpoint check){
@@ -126,8 +165,10 @@ final class R8WindowsInstalledStartupSource implements R8WindowsStartupCoordinat
         Ref source=retain("windows-native-memory-initial-source","ACTUAL_NATIVE_MEMORY_INITIAL_SOURCE","memory_selection_ref",pre.memory().selection().wire(),"actual_gate_ref",scope.gate().proof().evidence().wire(),"actual_root_birth_ref",scope.root().birth().observation().wire(),"process_scope",s(pre.memory().processScope()),"domain_generation",s(pre.memory().domainGeneration()),"actual_common_ledger_publication_ref",scope.local().ledger().result().publication().observed().wire(),"actual_common_ledger_target_view_ref",scope.receiptMappings().ledger().observed().wire(),"actual_initial_tables",R8WindowsMemoryBootstrapController.initialPopulation(pre.memory(),initial,check),"actual_authority_ref",registryPublication.wire());
         return new R8WindowsMemoryBootstrapController.InitialRows(initial,new TableAuthority(scope,null,null,null,null,check),source);
     }
-    @Override public synchronized List<R8WindowsServiceTerminalBootstrap.Installed> installedServiceTerminals(R8WindowsStartupCoordinator.TargetScope scope,R8NativeMemoryBootstrap.Result memory,R8SymbolJson.Checkpoint check){
-        live(scope,check);require(sources.services().isEmpty()&&pre.serviceTerminals().slots().isEmpty(),"Actual Windows selected service provider unavailable");return List.of();
+    @Override public synchronized List<R8WindowsServiceTerminalBootstrap.Installed> installedServiceTerminals(R8WindowsStartupCoordinator.TargetScope scope,R8NativeMemoryBootstrap.Result memory,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        live(scope,check);
+        if(rootedIdentity!=null){require(serviceBackings!=null,"Actual Windows rooted identity provider backing unavailable");return serviceBackings.registrations(scope,memory,rootedIdentityInstallation,check);}
+        require(sources.services().isEmpty()&&pre.serviceTerminals().slots().isEmpty(),"Actual Windows selected service provider unavailable");return List.of();
     }
     @Override public synchronized R8WindowsStartupCoordinator.RuntimeInputs initialRuntime(R8WindowsStartupCoordinator.TargetScope scope,R8NativeMemoryBootstrap.Result memory,R8WindowsServiceTerminalBootstrap.Result terminal,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         live(scope,check);var wr=pre.runtime().workerBackings().get(0);var ar=pre.runtime().actorBackings().get(0);var gate=scope.gate().proof();
@@ -158,18 +199,21 @@ final class R8WindowsInstalledStartupSource implements R8WindowsStartupCoordinat
     }
 
     @Override public Ref publishStartup(R8WindowsStartupCoordinator.TargetMaterial actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
-        // The retained startup state is real. Payload release also needs an independently
-        // installed live outcome/receipt and terminal ledger producer for this lease.
-        throw new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Windows terminal transaction and outcome authority unavailable at the payload release gate",false);
+        if(serviceBackings!=null){
+            Ref traps=actual.scope().gate().installIdentityCallbackTraps(actual.scope().root(),supervisor,serviceBackings.linkedCallbacks(),serviceBackings.callbackProviderBackings(),serviceBackings.callbackTicketBackings(actual.scope()),actual,check);
+            supervisor.verifyControllerNativeProof(traps);
+            throw new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Windows callback traps prepared; independently admitted ticket/dispatch, typed terminal and D20 settlement authority unavailable",false);
+        }
+        return R8WindowsStartupEndpoint.publish(actual,actual.startupInputMapping(),check);
     }
 
     private final class TableAuthority implements R8WindowsRuntimeTablesController.InstalledRuntimeAuthority {
         final R8WindowsStartupCoordinator.TargetScope scope;final R8NativeMemoryBootstrap.Result memory;final WorkerSeed workerSeed;final ActorSeed actorSeed;final Map<Allocation,Ref> views;final R8SymbolJson.Checkpoint check;
         TableAuthority(R8WindowsStartupCoordinator.TargetScope scope,R8NativeMemoryBootstrap.Result memory,WorkerSeed workerSeed,ActorSeed actorSeed,Map<Allocation,Ref> views,R8SymbolJson.Checkpoint check){this.scope=scope;this.memory=memory;this.workerSeed=workerSeed;this.actorSeed=actorSeed;this.views=views;this.check=check;}
-        private List<Region> observed(){live(scope,check);List<Region> result=new ArrayList<>(List.of(registryBacking));for(var backing:pre.runtime().backings()){var view=scope.runtimeTargets().get(backing.allocation());require(view!=null,"Actual Windows runtime target view absent");heap.verifyWindowsTargetView(heap.reservationFor(backing.allocation()),view.observed(),scope.gate().proof());result.add(backing.region());}if(memory!=null){result.add(memory.admission().directory());for(var table:memory.admission().tables())if(table.backing()!=null)result.add(table.backing());}var ledger=scope.local().ledger().result().admission();result.add(ledger.ledger());for(var table:List.of(ledger.counters(),ledger.depths(),ledger.denials())){result.add(table.descriptor());if(table.backing()!=null)result.add(table.backing());}return result;}
+        private List<Region> observed(){live(scope,check);List<Region> result=new ArrayList<>(List.of(registryBacking));for(var backing:pre.runtime().backings()){var view=scope.runtimeTargets().get(backing.allocation());require(view!=null,"Actual Windows runtime target view absent");heap.verifyWindowsTargetView(heap.reservationFor(backing.allocation()),view.observed(),scope.gate().proof());result.add(backing.region());}if(serviceBackings!=null){var common=pre.serviceTerminals().backing();Ref commonView=views==null?scope.serviceTerminalTarget().observed():views.get(common.allocation());heap.verifyWindowsTargetView(heap.reservationFor(common.allocation()),commonView,scope.gate().proof());result.add(common);for(var entry:serviceBackings.extents().entrySet()){Ref ref=serviceBackings.views().get(entry.getKey());require(ref!=null,"Actual Windows provider target view missing");heap.verifyWindowsTargetView(heap.reservationFor(entry.getKey()),ref,scope.gate().proof());result.add(entry.getValue());}}if(memory!=null){result.add(memory.admission().directory());for(var table:memory.admission().tables())if(table.backing()!=null)result.add(table.backing());}var ledger=scope.local().ledger().result().admission();result.add(ledger.ledger());for(var table:List.of(ledger.counters(),ledger.depths(),ledger.denials())){result.add(table.descriptor());if(table.backing()!=null)result.add(table.backing());}return result;}
         @Override public void identity(RecordImage row,Field field,BigInteger value){live(scope,check);long id=value.longValueExact();var run=binding.runtime();boolean known=registry.identities().contains(id)||List.of(run.runtimeInstance(),run.ledgerId(),run.generation(),run.authorityId(),worker.id(),worker.generation(),pre.memory().processScope(),pre.memory().domainGeneration()).contains(id)||heap.initialAccounting().allocations().stream().anyMatch(a->a.allocation()==id||a.charge()==id||a.generation()==id)||row.geometry().id().equals("TypeLayoutRecord")&&field.name().equals("type_index")&&initial.get("TypeLayoutRecord").contains(row);require(known,"Actual Windows startup identity unavailable: "+row.geometry().id()+"/"+field.name());}
         @Override public void reference(RecordImage row,Field field,String domain,BigInteger value){live(scope,check);var candidates=memory==null?initial.getOrDefault(domain,List.of()):memory.admission().tables().stream().filter(t->t.geometry().id().equals(domain)).flatMap(t->t.initial().stream()).toList();require(candidates.stream().anyMatch(r->r.word(r.geometry().fields().get(0).name()).equals(value)),"Actual Windows startup reference unavailable: "+domain);}
-        @Override public void pointer(RecordImage row,Field field,BigInteger address){require(observed().stream().anyMatch(r->address.compareTo(r.address())>=0&&address.compareTo(r.address().add(n(r.bytes())))<0),"Actual Windows startup pointer outside observed mappings");}
+        @Override public void pointer(RecordImage row,Field field,BigInteger address){require(registry.staticPointer(row,field,address)||observed().stream().anyMatch(r->address.compareTo(r.address())>=0&&address.compareTo(r.address().add(n(r.bytes())))<0),"Actual Windows startup pointer outside observed mappings");}
         @Override public void protectedExtent(BigInteger address,BigInteger extent,int alignment,BigInteger charge){require(extent.signum()>0&&alignment>0&&(alignment&(alignment-1))==0&&address.mod(n(alignment)).signum()==0&&observed().stream().anyMatch(r->charge.equals(n(r.charge()))&&address.compareTo(r.address())>=0&&address.add(extent).compareTo(r.address().add(n(r.bytes())))<=0),"Actual Windows startup extent outside observed mapping");}
         @Override public void processIdentity(BigInteger instance,BigInteger generation,BigInteger scopeId){live(scope,check);require(instance.equals(n(binding.runtime().runtimeInstance()))&&generation.equals(n(pre.memory().domainGeneration()))&&scopeId.equals(n(pre.memory().processScope())),"Actual Windows runtime process identity differs");}
         @Override public void commonLedger(BigInteger instance,BigInteger ledger,BigInteger generation,BigInteger authority){live(scope,check);var run=binding.runtime();require(instance.equals(n(run.runtimeInstance()))&&ledger.equals(n(run.ledgerId()))&&generation.equals(n(run.generation()))&&authority.equals(n(run.authorityId())),"Actual Windows runtime common ledger identity differs");}
@@ -178,7 +222,20 @@ final class R8WindowsInstalledStartupSource implements R8WindowsStartupCoordinat
         @Override public void verifyActor(Binding actual,ActorSeed seed){live(scope,check);require(binding.equals(actual)&&actorSeed.equals(seed),"Actual Windows initial actor changed");}
         @Override public void verifyEndpoint(Binding actual,Sources source,Endpoint endpoint){live(scope,check);require(binding.equals(actual)&&source.retained().equals(sources)&&views.containsKey(endpoint.backing().allocation()),"Actual Windows installed endpoint differs");supervisor.verifyControllerNativeProof(endpoint.nativePublication());supervisor.verifyControllerNativeProof(views.get(endpoint.backing().allocation()));}
         @Override public void verifyExistingOutcome(Binding actual,OutcomeRing ring){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual Windows startup has no preexisting outcome history");}
-        @Override public byte[] readPublished(Region region,long offset,int bytes){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual Windows opaque backing is outside installed product endpoints");}
+        @Override public byte[] readPublished(Region region,long offset,int bytes){
+            live(scope,check);
+            require(region!=null&&bytes>0&&offset>=0&&offset<=region.bytes()-bytes,"Actual Windows published read extent differs");
+            List<Region> admitted=observed().stream().filter(owner->owner.allocation().equals(region.allocation())
+                    &&region.address().compareTo(owner.address())>=0&&region.bytes()<=owner.bytes()
+                    &&region.address().subtract(owner.address()).compareTo(n(owner.bytes()-region.bytes()))<=0).toList();
+            require(admitted.size()==1,"Actual Windows published read is outside one uniquely observed allocation");
+            R8WindowsProtectedMapping mapping=pre.allocator().additional().get(region.allocation());
+            if(mapping==null&&scope.local().ledger().result().admission().ledger().allocation().equals(region.allocation()))
+                mapping=((R8NativeMappedLedgerFactory.WindowsView)pre.receiptBacking().ledger().localView()).actual();
+            require(mapping!=null,"Actual Windows published backing has no installed native mapping");
+            try{return mapping.readHeldPublished(heap,scope.gate(),scope.root(),region,offset,bytes,check);}
+            catch(R8ExecutionGuard.GuardFailure failure){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual Windows published backing readback unavailable");}
+        }
     }
     private final class RuntimeTransactions implements R8NativeManagedLedgerBacking.RuntimeTransactions {
         final R8WindowsStartupCoordinator.Local local;R8NativeLocalLedgerReservation.Result reservation;R8WindowsRootLedgerAccounting.Result accounting;

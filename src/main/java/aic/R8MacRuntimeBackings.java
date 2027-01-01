@@ -22,6 +22,7 @@ final class R8MacRuntimeBackings {
     private final Path privateRoot;
     private final Ref exclusiveRoot,approvedPins;
     private final R8NativeMappedLedgerFactory.Darwin inputs;
+    private final int pageBytes;
     private final Map<Allocation,Slot> slots=new LinkedHashMap<>();
     private final Map<Allocation,R8MacProtectedMapping.TargetView> fresh=new LinkedHashMap<>();
     private final Map<Claim,List<Allocation>> active=new LinkedHashMap<>();
@@ -32,11 +33,14 @@ final class R8MacRuntimeBackings {
     private boolean mapAttempted,unknown;
 
     R8MacRuntimeBackings(R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,R8HostProviders.Bound host,Path privateRoot,
-                         Ref exclusiveRoot,Ref approvedPins,R8NativeMappedLedgerFactory.Darwin inputs){
+                         Ref exclusiveRoot,Ref approvedPins,R8NativeMappedLedgerFactory.Darwin inputs,int pageBytes){
         this.heap=Objects.requireNonNull(heap);this.supervisor=Objects.requireNonNull(supervisor);this.host=Objects.requireNonNull(host);
         this.privateRoot=Objects.requireNonNull(privateRoot);this.exclusiveRoot=Objects.requireNonNull(exclusiveRoot);this.approvedPins=Objects.requireNonNull(approvedPins);this.inputs=Objects.requireNonNull(inputs);
-        require(heap.binding().grant()==host.grant&&host.grant.host()==R8Product.Host.MACOS,"Actual Darwin runtime backing host differs");
+        require(heap.binding().grant()==host.grant&&host.grant.host()==R8Product.Host.MACOS&&pageBytes>=4096&&(pageBytes&(pageBytes-1))==0,"Actual Darwin runtime backing host or page differs");this.pageBytes=pageBytes;
     }
+    long roundedCharge(long bytes){require(bytes>0,"Actual Darwin mapping extent unavailable");return Math.multiplyExact(Math.floorDiv(Math.addExact(bytes,pageBytes-1L),pageBytes),pageBytes);}
+    synchronized Region allocate(String role,long bytes,int alignment,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{return allocate(role,bytes,alignment,roundedCharge(Math.addExact(bytes,alignment-1L)),check);}
+    synchronized Region allocateReceipt(R8NativeReceiptBootstrap.Role role,long bytes,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{return allocateReceipt(role,bytes,roundedCharge(Math.addExact(bytes,7)),check);}
     synchronized Region allocate(String role,long bytes,int alignment,long maximumCharge,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         return allocate(role,bytes,alignment,maximumCharge,true,check);
     }
@@ -56,7 +60,8 @@ final class R8MacRuntimeBackings {
     }
     synchronized void mapTargets(R8MacGuard.NativeRootGate actual,R8ActorLedger.ActorRecord actor,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         require(!unknown&&!mapAttempted&&!slots.isEmpty()&&actual.proof().root().equals(actor),"Actual Darwin target runtime mapping unavailable");mapAttempted=true;gate=actual;root=actor;
-        try{for(var row:slots.entrySet()){check.check();fresh.put(row.getKey(),row.getValue().mapping().mapFreshTarget(gate,root,role(row.getValue().region()),check));}}
+        try{for(var row:slots.entrySet()){check.check();Slot slot=row.getValue();Ref role=role(slot.region());var target=slot.mapping().mapFreshTarget(gate,root,role,check);fresh.put(row.getKey(),target);
+            Map<String,Object> assignment=supervisor.readNativeAdmissionContent(role);gate.registerTerminalBacking(root,slot.mapping(),slot.region(),Json.text(assignment.get("role")),target);}}
         catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){holdFailure(failure,null);throw failure;}
     }
     synchronized Claim claim(Ref reservation,List<Region> regions,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
@@ -68,6 +73,16 @@ final class R8MacRuntimeBackings {
     synchronized byte[] read(Region region,long offset,int bytes,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         Slot s=slot(region);require(!unknown&&gate!=null&&fresh.containsKey(region.allocation()),"Actual Darwin runtime target read unavailable");return s.mapping().targetRead(region,offset,bytes,gate,root,check);
     }
+    synchronized void fence(Claim claim)throws R8ExecutionGuard.GuardFailure{
+        require(!unknown&&active.containsKey(claim),"Actual Darwin initialization fence outside admitted claim");gate.withGatedRoot(root,(task,proof)->{for(Allocation allocation:active.get(claim))slots.get(allocation).mapping().fence(claim);return null;});
+    }
+    synchronized R8MacProtectedMapping.TargetView freshTarget(Region region){slot(region);var target=fresh.get(region.allocation());require(!unknown&&target!=null,"Actual Darwin target backing unavailable");supervisor.verifyControllerNativeProof(target.observed());return target;}
+    synchronized Ref freshView(Region region){return freshTarget(region).observed();}
+    synchronized Ref sealInputBank(Region region,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        Slot slot=slot(region);require(completed.contains(region.allocation())&&"STARTUP_INPUT_BANK".equals(supervisor.readNativeAdmissionContent(role(region)).get("role")),"Actual Darwin only initialized startup input bank may be sealed");
+        var actual=slot.mapping().sealTargetReadOnly(gate,root,check);return supervisor.retainMetadata("darwin-native-startup-read-only-view",Json.obj("kind","ACTUAL_DARWIN_NATIVE_STARTUP_READ_ONLY_VIEW","identity",heap.binding().plan().identity(),"lease_id",heap.lease().leaseId(),"actual_root_gate_ref",gate.proof().evidence().wire(),"actual_target_view_ref",freshTarget(region).observed().wire(),"allocation_ref",region.allocation().receipt().wire(),"actual_mapping_identity",actual.backingIdentity(),"actual_target_base",actual.address().toString(),"actual_target_extent",Long.toString(actual.mappedBytes()),"actual_current_protection",Integer.toString(actual.protection()),"actual_maximum_protection",Integer.toString(actual.maximumProtection()),"actual_local_and_target_sha256",actual.localAndTargetSha256()));
+    }
+    synchronized void hold(){unknown=true;for(var slot:slots.values())try{slot.mapping().hold();}catch(R8ExecutionGuard.GuardFailure ignored){/* retention attempted by mapping */}}
     synchronized void write(Claim claim,Region region,long offset,byte[] bytes)throws R8ExecutionGuard.GuardFailure{
         Slot s=slot(region);require(!unknown&&active.getOrDefault(claim,List.of()).contains(region.allocation()),"Actual Darwin write outside current initialization claim");gate.withGatedRoot(root,(task,proof)->{s.mapping().write(claim,region,offset,bytes);return null;});
     }
@@ -100,6 +115,21 @@ final class R8MacRuntimeBackings {
         Region backing=admission.counters().backing();byte[] bytes=snapshot.read(backing.address(),Math.toIntExact(backing.bytes()),BigInteger.valueOf(backing.charge()));var row=R8NativeSidecars.decode("BudgetCounterRecord",bytes,Math.multiplyExact(index,R8NativeSidecars.stride("BudgetCounterRecord")));R8NativeSidecars.verifyBudgetCounter(row,snapshot);require(row.word("metric_code").longValueExact()==metric.code&&row.word("scope_identity").longValueExact()==ledger,"Actual Darwin root counter identity differs");return row.word("used").longValueExact();
     }
     synchronized Ref role(Region region){Slot s=slot(region);return s.role()==null?heap.bootstrapRoleAssignment(heap.reservationFor(region.allocation())):s.role();}
+    /** The resolver may use only a separately charged, mapped and virgin
+     * scratch stack supplied by this exact runtime backing owner. */
+    synchronized Ref loaderScratch(Region region,R8MacGuard.NativeRootGate actualGate,R8ActorLedger.ActorRecord actualRoot,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        Slot s=slot(region);require(gate==actualGate&&root.equals(actualRoot)&&s.region().equals(region)&&region.bytes()==65536,"Actual Darwin resolver scratch selection differs");
+        Ref actualRole=role(region);Map<String,Object> assigned=supervisor.readNativeAdmissionContent(actualRole);
+        require("LOADER_QUERY_STACK".equals(assigned.get("role")),"Actual Darwin resolver scratch role not admitted");
+        var mapped=fresh.get(region.allocation());require(mapped!=null,"Actual Darwin resolver scratch not mapped");
+        if(!completed.contains(region.allocation())){
+            Ref reservation=supervisor.retainMetadata("darwin-native-loader-query-scratch-reservation",Json.obj("kind","ACTUAL_DARWIN_LOADER_QUERY_SCRATCH_RESERVATION","identity",heap.binding().plan().identity(),"lease_id",heap.lease().leaseId(),"actual_root_gate_ref",gate.proof().evidence().wire(),"allocation_ref",region.allocation().receipt().wire(),"role_assignment_ref",actualRole.wire(),"actual_fresh_view_ref",mapped.observed().wire(),"scratch_bytes",Long.toString(region.bytes())));
+            Claim claim=claim(reservation,List.of(region),check);require(Arrays.equals(read(region,0,Math.toIntExact(region.bytes()),check),new byte[Math.toIntExact(region.bytes())]),"Actual Darwin resolver scratch not virgin before admission");
+            publish(claim,check);
+        }
+        byte[] readback=read(region,0,Math.toIntExact(region.bytes()),check);require(Arrays.equals(readback,new byte[readback.length]),"Actual Darwin resolver scratch not virgin");
+        return supervisor.retainMetadata("darwin-native-loader-query-scratch",Json.obj("kind","ACTUAL_DARWIN_LOADER_QUERY_SCRATCH","identity",heap.binding().plan().identity(),"lease_id",heap.lease().leaseId(),"actual_root_gate_ref",gate.proof().evidence().wire(),"allocation_ref",region.allocation().receipt().wire(),"actual_role_ref",actualRole.wire(),"actual_backing_ref",mapped.observed().wire(),"scratch_address",region.address().toString(),"scratch_bytes",Long.toString(region.bytes()),"actual_virgin_sha256",Archive.sha256(readback)));
+    }
     synchronized List<Region> regions(){return slots.values().stream().map(Slot::region).toList();}
     synchronized void retireAfterProcess(Ref history,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         require(!unknown&&active.isEmpty()&&fresh.size()==slots.size(),"Actual Darwin target runtime retirement unavailable");

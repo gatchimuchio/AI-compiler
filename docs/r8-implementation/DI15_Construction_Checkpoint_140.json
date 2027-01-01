@@ -1,0 +1,69 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-140",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "117d3cc217ffed7ed4de71393b98a437b4df3a48",
+  "source_commit": "eb31f1f71e2d0de0ba43b14de8a04db16c939b48",
+  "prior_checkpoint_sha256": "d22981c60cca29fe5cef0f6be17f6d00d27bbd5933f5921eaa0a62286c231157",
+  "design_refs": [
+    {
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl",
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalDesignClosure.json",
+      "sha256": "7cde3ce6b5034ba3041a43f83afbe3168bb4eafc73d7037125aef4e3a19012aa"
+    },
+    {
+      "path": "docs/r8-design/DP15_ServiceTerminalTransportSupplement.json",
+      "sha256": "f0c0214c05e9e129b52bde2243131faa6f940f446633b3008b912a0297a22aa7"
+    }
+  ],
+  "source_refs": [
+    { "path": "src/main/java/aic/R8LinuxServiceEffects.java", "sha256": "053c9811dda8c34cbe812cff9cf992b037cece3d82bb3fe01e626a14cb2868ee", "bytes": 79811 },
+    { "path": "src/main/java/aic/R8LinuxServiceCallback.java", "sha256": "b3b87b9175fc11545b81fe05fcc0cdfdb2f0cc067930d56f9e6e92162c164779", "bytes": 38840 },
+    { "path": "src/main/java/aic/R8LinuxServiceSourceAuthority.java", "sha256": "934dc5f0355a45624708f00cee95eb4e7f992f4db0b72b99625260dbfe68213e", "bytes": 140558 },
+    { "path": "src/main/java/aic/R8LinuxServiceTerminalPublisher.java", "sha256": "d72b04eab4273c6e357424a900c5c6b09bbf50f5016178a6de46d65c706fe063", "bytes": 121583 },
+    { "path": "src/main/java/aic/R8LinuxStreamServiceIssuer.java", "sha256": "b6bda26af2443fe1d5e255a9189e9a3b3e25792e7e67337934d40b978be1d508", "bytes": 79214 },
+    { "path": "src/main/java/aic/R8LinuxLinkMeter.java", "sha256": "0a1af22f836c918fb7d17a535100171601ea51bd4e388747f3f7583400f408d6", "bytes": 161592 },
+    { "path": "src/main/java/aic/R8WindowsRootedIdentity.java", "sha256": "c322029644e283c6bfe6f3ccf9905625d2a5daffb8107bacb4c29953cdc9a13e", "bytes": 19971 },
+    { "path": "src/main/java/aic/R8WindowsInstalledStartupSource.java", "sha256": "9a95e3a87107f6bb65fc21b3b41d5c2f26911be5200068c2bdfed33ffc5baf18", "bytes": 39041 },
+    { "path": "src/main/java/aic/R8WindowsInstalledNativeAuthority.java", "sha256": "32601be1a4b511b98a64f3013c16bf9c167f8d923f82a14d631552bc52cf0a94", "bytes": 9831 },
+    { "path": "src/main/java/aic/R8MacNative.java", "sha256": "71e2f6aac910596fac9fdbc6b6fda14763c8f95d48d4db46f28c35440e6f4ffa", "bytes": 62810 },
+    { "path": "src/main/java/aic/R8MacStartupAnchors.java", "sha256": "e09c446dc20a8d364eb7aa905e12a791b6be9ca212ad0de4301d9968ddeda503", "bytes": 41611 },
+    { "path": "src/main/java/aic/R8MacRuntimeBackings.java", "sha256": "ed1098a55bf2c59c2b2b5c083fa9922e7e349e4d6b3f3938c5e9235e30dd7f86", "bytes": 18219 },
+    { "path": "src/main/java/aic/R8MacGuard.java", "sha256": "e0e5e5899a8d9b0fa6d345d29754dd530d151542022ca4d275c2ad37c1f97378", "bytes": 88352 },
+    { "path": "src/main/java/aic/R8NativeLoaderRoot.java", "sha256": "70aab246e05c42a75693a9590905aa597e2a4313bd4ce350d99d2752b43363e7", "bytes": 38513 },
+    { "path": "src/main/java/aic/R8NativeManagedLedgerBacking.java", "sha256": "3a5722c81a464483d8e4ece0b7dd82c164c8d52516070a3adc6063915ad3345b", "bytes": 28410 }
+  ],
+  "construction": {
+    "state": "LINUX_DELETE_BRANCHES_WINDOWS_ROOTED_IDENTITY_AND_DARWIN_X64_TLV_CONSTRUCTED",
+    "findings": [
+      "T-LX/T-LA io.file.delete distinguishes observed removal, known no-action errors, observed partial removal and retirement, and UNKNOWN settlement without retrying uncertain effects.",
+      "T-WX/T-WA rooted file identity uses the adopted handle-relative NtCreateFile resolution, re-observes component identity, and is connected to installed startup selection. The protected callback terminal and typed result publisher remain unavailable, so the route does not claim completed service execution.",
+      "T-MX Darwin resolver call/return and worker anchor publication are constructed with bounded loader-query scratch and restoration of actual GPR/FP/vector state. Startup producer, terminal service path, shared/multi-worker cases, and T-MA control remain incomplete.",
+      "The full Java 17 construction build succeeded after these platform-specific source batches. Product execution, native link observation, and independent target quality remain NOT_RUN."
+    ],
+    "build": {
+      "command": "bash ./build.sh",
+      "jdk": "Microsoft OpenJDK 17.0.20.1",
+      "exit_code": 0,
+      "artifact": {
+        "path": "build/aic.jar",
+        "sha256": "c7be847a65ed2511c3f971e38606567a603c088173c35a51b3ec3ebd6710d967",
+        "bytes": 20221790
+      },
+      "diagnostic": "jdk.incubator.foreign module warning"
+    }
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Complete all 7 target × 4 artifact bindings, exact link/loader/relocation/ABI behaviors, and native consumer connections.",
+    "Complete target-specific runtime and memory/service paths, including T-LR provider qualification, Windows protected callback/typed terminal/effect adapter, Darwin startup/terminal and AArch64 control, shared artifacts, foreign calls, global initialization, full partial/UNKNOWN branches, and remaining service registry bindings.",
+    "Real target execution, native observation and independent quality remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

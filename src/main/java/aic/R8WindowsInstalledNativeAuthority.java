@@ -23,7 +23,8 @@ final class R8WindowsInstalledNativeAuthority implements R8NativeManagedAuthorit
     }
     private static void require(boolean valid,String message){if(!valid)throw new AicException("E_ENFORCEMENT_UNAVAILABLE",message);}
     static R8WindowsInstalledNativeAuthority install(R8Policy.Grant grant,R8HostProviders.Bound host,R8ProtectedActorAuthority actors,Supplier<R8GuardSupervisor> supervisor)throws IOException{
-        require(grant==host.grant&&grant.host()==R8Product.Host.WINDOWS&&grant.target()==R8Product.Target.T_WX&&host.prepared.install.facts().controlArchitecture()==R8HostProviders.Architecture.X86_64&&host.prepared.install.facts().nativeArchitecture()==R8HostProviders.Architecture.X86_64&&host.prepared.install.facilities() instanceof R8HostProviders.WindowsFacilities,"Actual Windows native target-compatible controller unavailable");
+        R8HostProviders.Architecture expected=switch(grant.target()){case T_WX->R8HostProviders.Architecture.X86_64;case T_WA->R8HostProviders.Architecture.AARCH64;default->null;};
+        require(expected!=null&&grant==host.grant&&grant.host()==R8Product.Host.WINDOWS&&host.prepared.install.facts().controlArchitecture()==expected&&host.prepared.install.facts().nativeArchitecture()==expected&&host.prepared.install.facilities() instanceof R8HostProviders.WindowsFacilities,"Actual Windows native target-compatible controller unavailable");
         require(host.adapters.windowsIsolation()!=null,"Actual independently authenticated Windows isolation controller unavailable");
         Path root=host.prepared.install.workingRoot();grant.require(R8Policy.Action.WRITE_STAGING);grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,root,true);
         return new R8WindowsInstalledNativeAuthority(host,actors,supervisor,root,observeRoot(root));
@@ -43,7 +44,7 @@ final class R8WindowsInstalledNativeAuthority implements R8NativeManagedAuthorit
         require(host.adapters.windowsIsolation()!=null,"Actual Windows isolated controller unavailable");
         try{require(initialRoot.equals(observeRoot(root)),"Actual Windows protected root changed since installation");}catch(IOException failure){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual Windows protected root observation unavailable");}
         Ref install=guard.retainMetadata("windows-native-controller-installation",readback());
-        Ref containment=guard.retainMetadata("windows-native-selection-containment",Json.obj("kind","WINDOWS_NATIVE_SELECTION_CONTAINMENT_REQUIREMENT","identity",plan.identity(),"action_plan_ref",plan.ref().wire(),"actual_installation_ref",install.wire(),"actual_launch_argv",launch.arguments(),"actual_launch_root",launch.approvedRoot().toString(),"actual_process_limit",Long.toString(launch.processLimit()),"actual_cpu_ms",Long.toString(launch.cpuMs()),"actual_rss_bytes",Long.toString(launch.rssBytes()),"actual_wall_ms",Long.toString(launch.wallMs()),"actual_effect_admission","INDEPENDENT_LEASE_PREFLIGHT_AND_ARM_REQUIRED","selected_effects",effects.keySet().stream().map(k->Json.obj("effect_id",k.effectId(),"service_id",k.serviceId(),"resource_id",k.resourceId())).toList()));
+        Ref containment=guard.retainMetadata("windows-native-selection-containment",Json.obj("kind","WINDOWS_NATIVE_SELECTION_CONTAINMENT_REQUIREMENT","identity",plan.identity(),"action_plan_ref",plan.ref().wire(),"actual_installation_ref",install.wire(),"actual_launch_argv",launch.arguments(),"actual_launch_root",launch.approvedRoot().toString(),"actual_process_limit",Long.toString(launch.processLimit()),"actual_cpu_ms",Long.toString(launch.cpuMs()),"actual_rss_bytes",Long.toString(launch.rssBytes()),"actual_wall_ms",Long.toString(launch.wallMs()),"actual_effect_admission","INDEPENDENT_LEASE_PREFLIGHT_AND_ARM_REQUIRED","selected_effects",effects.keySet().stream().map(k->Json.obj("effect_id",k.effectId(),"service_id",k.serviceId(),"resource_id",k.resourceId())).toList(),"actual_effect_bounds",effects.entrySet().stream().map(e->Json.obj("effect_id",e.getKey().effectId(),"service_id",e.getKey().serviceId(),"resource_id",e.getKey().resourceId(),"uses",Long.toString(e.getValue().uses()),"bytes",Long.toString(e.getValue().bytes()))).toList()));
         var selected=admission.admit(context,plan,launch,bounds,files,install,containment);
         return new R8NativeManagedAuthority.WindowsSelection(selected.binding(),(lease,binding,prior,actualFiles,until)->materialize(guard,lease,binding,selected.worker(),prior,actualFiles,files,containment,until));
     }
@@ -56,7 +57,7 @@ final class R8WindowsInstalledNativeAuthority implements R8NativeManagedAuthorit
         var provider=guard.readNativeAdmissionContent(guard.nativeAdmissionScope().providerProfile());Ref modules=null;
         for(Object value:Json.array(provider.get("source_evidence_refs"))){Ref ref=Ref.read(value);if(Set.of("host-proof-ISOLATION","host-proof-PRIVILEGE_SCOPE").contains(ref.artifactId())){var body=guard.readNativeAdmissionContent(ref);if(body.containsKey("windows_native_mapping_module_pins")){require(modules==null,"Actual approved Windows module pin source ambiguous");modules=ref;}}}
         var pins=R8WindowsBootstrapPins.observe(binding,lease,guard,host,modules,check);
-        var source=new R8WindowsInstalledStartupSource(binding,guard,worker,containment,actualFiles);
+        var source=new R8WindowsInstalledStartupSource(binding,guard,worker,containment,actualFiles,pins);
         return new R8NativeManagedAuthority.WindowsLeaseSourceMaterial(root,exclusive,pins.approvedPins(),pins.windows(),source,check);
     }
 }

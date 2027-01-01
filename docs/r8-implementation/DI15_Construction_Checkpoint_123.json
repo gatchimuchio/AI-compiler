@@ -1,0 +1,128 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-123",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "117d3cc217ffed7ed4de71393b98a437b4df3a48",
+  "source_commit": "eb31f1f71e2d0de0ba43b14de8a04db16c939b48",
+  "prior_checkpoint_sha256": "1a14e102dc97c6f968884762bf311daff76f0bf851e13843559f2aa0114b6d26",
+  "design_refs": [
+    {
+      "path": "docs/r8-design/DP15_FinalRuntimeServiceBindings.jsonl",
+      "sha256": "38b5edfaba7f376921b91466bd96e606070bec37047d7f3504f859bee9bb9ad3",
+      "bytes": 1222354
+    },
+    {
+      "path": "docs/r8-design/DP10_FinalServiceRegistry.jsonl",
+      "sha256": "67dddee33bc415bc0e54690b2045c0b899da3209a9f45c5395fb1a49bfd7df2e",
+      "bytes": 424584
+    },
+    {
+      "path": "docs/r8-design/DP10_FinalServiceErrorRegistry.jsonl",
+      "sha256": "4224964552d8917a95bec151f933c6b1f0be0abea006a1914b26486877aea48d",
+      "bytes": 20023
+    },
+    {
+      "path": "docs/r8-design/DP15_ServiceTerminalTransportSupplement.json",
+      "sha256": "f0c0214c05e9e129b52bde2243131faa6f940f446633b3008b912a0297a22aa7",
+      "bytes": 109212
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalDesignClosure_r2.json",
+      "sha256": "7cde3ce6b5034ba3041a43f83afbe3168bb4eafc73d7037125aef4e3a19012aa",
+      "bytes": 81939
+    }
+  ],
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8NativeFileBroker.java",
+      "sha256": "05026d44abb6c84e6a259b10043c546674808e4079cd2002c68ac3d167eb9169",
+      "bytes": 43473
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxStreamServiceIssuer.java",
+      "sha256": "2964b7e21451e62bb4897c3e9d9b65027a8477803e926a7391afab12b4e0883b",
+      "bytes": 78824
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxServiceCallback.java",
+      "sha256": "b6af52feac9a10e08da38bce9670592b9c3179861e69b8808c62432bfe9c6dc8",
+      "bytes": 38636
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxServiceTerminalPublisher.java",
+      "sha256": "b20ef88d52e9c567db962994b5dc47e332bd67770cf11261119597f293e8ad94",
+      "bytes": 113165
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxServiceSourceAuthority.java",
+      "sha256": "ae21dd37540f2126fe6f1561ff5ab7ac0754a9931fec11f96c169fa928aa2115",
+      "bytes": 134159
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxServiceEffects.java",
+      "sha256": "3ffa74196c29e15b0b8f53b03759b8c85e1daef5d5e18c4bf1ff7cd1b3362661",
+      "bytes": 71918
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsInstalledStartupSource.java",
+      "sha256": "e3cce55868695f787d744ee3ac875448d01eb1462319fd054eb93adff49b0573",
+      "bytes": 36602
+    }
+  ],
+  "construction": {
+    "target_population": "T-LX and T-LA io.file.open pre-start semantic rejection, io.file.delete semantic rejection, and file.identity.observe pre-start semantic rejection terminal paths",
+    "state": "REGISTERED_ROOTED_FILE_ERROR_MAPPING_AND_NO_HANDLE_TERMINAL_CONSTRUCTION",
+    "behavior": [
+      "Typed broker failures carry stable private callback tags and resolve only to DP10-registered io.file.delete ServiceError codes.",
+      "Before service start, the original live effect token is retained and the terminal is NOT_STARTED.",
+      "After service start but before native dispatch, the effect token is settled once and the terminal is KNOWN_ERROR.",
+      "Semantic errors carry no fabricated native status. The typed ServiceError and terminal evidence remain separate from optional native diagnostics.",
+      "T-LX/T-LA native delete success and native endpoint error paths remain on their existing controller-owned callback route.",
+      "The installed Linux controller callback entrance now admits the exact io.file.delete REJECT frame (positive ticket, cause identity and stable failure tag, start flag limited to 0 or 1, no publication bitmap); other service routes keep their prior phase/frame validation.",
+      "T-LX/T-LA file.identity.observe now uses the same DP10-registered semantic rejection path for pre-start failures only. Its callback entrance requires a zero start flag, and its original effect token remains live under the NOT_STARTED continuation. Post-start identity-observation failures keep their existing actual endpoint/error path.",
+      "T-LX/T-LA io.file.open pre-start semantic rejection now publishes its registered ServiceError, retains the original live token, proves no native dispatch, and records that no result handle was reserved or issued. The installed callback entrance accepts the exact REJECT frame. Post-start io.file.open semantic rejection remains outside this change."
+    ],
+    "windows_service_capacity_from_CP119": "Constructed from retained service sites and bounded step/thread/heap policy. Windows provider adapter and installed terminal connection remain NOT_CONNECTED."
+  },
+  "build": {
+    "command": "bash ./build.sh",
+    "jdk": "Microsoft OpenJDK 17.0.21.1",
+    "javac_path": "/home/ohira/.local/opt/aic-jdk17/bin/javac",
+    "exit_code": 0,
+    "artifact": "build/aic.jar",
+    "artifact_sha256": "359bf6597ffa97f7e38e65d1533f009432fc6004132812b9e690af24fe266930",
+    "artifact_bytes": 20154464,
+    "diagnostic": "Java 17 construction build and JAR packaging completed. Product execution, native linking, and product quality were not run."
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "No native execution or independent quality verification was performed for the rooted-file semantic rejection paths.",
+    "io.file.open post-start semantic cases and file.identity.observe post-start error paths remain unimplemented or unverified.",
+    "Windows terminal provider slots are selected but Windows serviceInputs, effect adapter, callback registration, and typed terminal publication remain disconnected.",
+    "T-LR, T-WX, T-WA, T-MX, and T-MA service providers and the remaining 59-entry/413-binding service population are not fully implemented.",
+    "Other file/stream services, complete partial and UNKNOWN branches, static/global initialization, ABI/runtime boundaries, and other DI15 target/artifact work remain incomplete.",
+    "ImplementationHandoff is NOT_CREATED and independent quality remains NOT_RUN."
+  ],
+  "git_close": {
+    "remote_main": "117d3cc217ffed7ed4de71393b98a437b4df3a48",
+    "local_head": "eb31f1f71e2d0de0ba43b14de8a04db16c939b48",
+    "ahead": 1,
+    "behind": 0,
+    "commit_or_push": "NOT_PERFORMED",
+    "dirty_sources": "PRESERVED",
+    "protected_untracked_attachments": "PRESERVED"
+  },
+  "asset_classification": {
+    "build/aic.jar": "ACTIVE_BUILD_OUTPUT_RETAINED",
+    "DI15 checkpoints 117, 118, and 119": "EXISTING_UNTRACKED_CHECKPOINTS_PRESERVED",
+    "DI15 checkpoint 120": "NEW_LOCAL_CHECKPOINT",
+    ".codex-attachments/": "PROTECTED_UNTOUCHED",
+    "cleanup": "NOT_PERFORMED",
+    "DI15 checkpoint 121": "NEW_LOCAL_CHECKPOINT",
+    "DI15 checkpoint 122": "NEW_LOCAL_CHECKPOINT",
+    "DI15 checkpoint 123": "NEW_LOCAL_CHECKPOINT"
+  }
+}

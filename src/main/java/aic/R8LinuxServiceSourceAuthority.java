@@ -12,6 +12,8 @@ import aic.R8LinuxServiceCallback.FileOpen;
 import aic.R8LinuxServiceCallback.OpenHandle;
 import aic.R8LinuxServiceCallback.CountedBuffer;
 import aic.R8LinuxServiceCallback.FileIdentityObservation;
+import aic.R8LinuxServiceCallback.FileDelete;
+import aic.R8LinuxServiceCallback.DeleteRefusal;
 import aic.R8LinuxServiceCallback.IdentityClaim;
 import aic.R8LinuxServiceCallback.ClaimBytes;
 import java.io.IOException;
@@ -53,10 +55,14 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
     private final Map<Long,PendingOpen> pendingOpen=new HashMap<>();
     private final Map<Long,IssuedFile> issuedFiles=new HashMap<>();
     private final Map<Long,IssuedFile> issuedByToken=new HashMap<>();
+    private final Map<R8LinuxServiceEffects.IdentityKey,IdentityClaim> publishedIdentityClaims=new HashMap<>();
+    private final Map<Long,Ref> deletedIdentityRetirements=new HashMap<>();
     private final Map<Long,Ref> refusedOpen=new HashMap<>();
     private final Map<Long,Ref> retiredHandles=new HashMap<>();
     private record DiagnosticReservation(long rowOrdinal,Row free,long arena,long arenaBase,long charge,long lower,long upper,Ref evidence){}
     private final Map<Long,DiagnosticReservation> diagnosticReservations=new HashMap<>();
+    private record CountedRemainder(long confirmed,String bytesHash,String initHash,String knownHash,String cellsHash,Ref proof){}
+    private final Map<Long,CountedRemainder> countedRemainders=new HashMap<>();
     private int nextSlot,nextCapability;
 
     R8LinuxServiceSourceAuthority(R8LinuxStartupCoordinator.Target target,R8EffectBroker.Lease lease,R8NativeServiceEvidenceRegistry registry,R8LinuxServiceEffects backend,
@@ -99,8 +105,8 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
 
     @Override public synchronized Source observe(Invocation call,CallbackAccess access)throws IOException{
         require(System.nanoTime()-deadline<0,"Actual service authority deadline reached");
-        var site=target.local().startupSources().services().get(call.sourceSite());require(site!=null&&Set.of("io.stream.seek","io.file.open","file.identity.observe","io.handle.close","io.stream.read","io.stream.write","io.stream.flush").contains(site.service()),"Actual retained service site is unavailable");
-        boolean fileOpen=site.service().equals("io.file.open"),observeIdentity=site.service().equals("file.identity.observe");
+        var site=target.local().startupSources().services().get(call.sourceSite());require(site!=null&&Set.of("io.stream.seek","io.file.open","io.file.delete","file.identity.observe","io.handle.close","io.stream.read","io.stream.write","io.stream.flush").contains(site.service()),"Actual retained service site is unavailable");
+        boolean fileOpen=site.service().equals("io.file.open"),observeIdentity=site.service().equals("file.identity.observe"),fileDelete=site.service().equals("io.file.delete");
         boolean close=site.service().equals("io.handle.close"),flush=site.service().equals("io.stream.flush");
         boolean countedRead=site.service().equals("io.stream.read"),countedWrite=site.service().equals("io.stream.write");
         boolean counted=countedRead||countedWrite;
@@ -119,8 +125,8 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         var handleDeclaration=Json.object(declarations.get(rootOrHandleType).get("definition"));var tokenDeclaration=Json.object(declarations.get(tokenType).get("definition"));
         var rights=R8ServiceRegistry.capabilityClass(Json.text(handleDeclaration.get("kind_id")),Json.text(handleDeclaration.get("rights_class")));
         require(rootOrHandleType.equals(rights.typeId())&&rights.kind().equals(binding.get("capability_kind"))&&rights.rightsClass().equals(binding.get("rights_class")),"Actual service authorization type differs from the selected binding");
-        Occurrence occurrence=occurrence(call.sourceSite(),access);long handleId=call.word(fileOpen||observeIdentity?"root":"handle");
-        Row handle=descriptor(access,handleId,"capability_handle",handleType,occurrence),token=descriptor(access,call.word("effect"),"effect_token",tokenTypeIndex,occurrence);
+        Occurrence occurrence=occurrence(call.sourceSite(),access);long handleId=call.word(fileOpen||observeIdentity||fileDelete?"root":"handle");
+        Row handle=fileDelete?deleteRootDescriptor(access,handleId,handleType,occurrence):descriptor(access,handleId,"capability_handle",handleType,occurrence),token=descriptor(access,call.word("effect"),"effect_token",tokenTypeIndex,occurrence);
         Row capability=payload(access,handle,"CAPABILITY_PAYLOAD",CAPABILITY),effectToken=payload(access,token,"EFFECT_TOKEN_PAYLOAD",TOKEN);
         require(capability.word("owner_actor")==occurrence.actor()&&capability.word("lifetime")>0&&capability.word("scope")>0,"Actual capability payload custody differs");
         var handleKey=new R8LinuxServiceEffects.HandleKey(n(capability.word("handle")),n(capability.word("generation")));
@@ -138,7 +144,7 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         }
         Map<String,Object> attrs=Json.object(Json.object(attributes.get("source_syntax")).get("attrs"));Map<String,Object> budget=Json.object(attrs.getOrDefault("declared_limit",attrs.get("budget_ref")));
         String effectId=Json.text(budget.get("effect_permission_ref"));
-        R8EffectBroker.EffectKey effect;FileOpen open=null;FileIdentityObservation identityObservation=null;CountedBuffer countedBuffer=null;Ref handleAdmission,handleOrigin,pathProof=null;
+        R8EffectBroker.EffectKey effect;FileOpen open=null;FileIdentityObservation identityObservation=null;FileDelete delete=null;CountedBuffer countedBuffer=null;Ref handleAdmission,handleOrigin,pathProof=null;
         Map<String,Object> operands;
         if(fileOpen){
             require(rights.kind().equals("ROOT")&&call.word("path_encoding")==0&&call.word("mode")>=0&&call.word("mode")<R8LinuxServiceEffects.OpenMode.values().length,"Actual POSIX rooted file open operands differ");
@@ -173,9 +179,60 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
             handleAdmission=admission.evidence();handleOrigin=initial.proof();
             pathProof=evidence("linux-service-identity-path-readback","ACTUAL_LINUX_SERVICE_PATH_READBACK","actual_descriptor_ref",retainBytes("linux-service-path-descriptor",path.descriptor().bytes()).wire(),"actual_view_ref",retainBytes("linux-service-path-view",path.view().bytes()).wire(),"actual_allocation_ref",retainBytes("linux-service-path-allocation",path.allocation().bytes()).wire(),"actual_path_ref",retainBytes("linux-service-path-bytes",path.bytes()).wire(),"actual_address",Long.toString(path.address()),"actual_extent",Long.toString(path.extent()),"actual_immutable_constant_registration_ref",path.immutableRegistration()==null?null:path.immutableRegistration().wire(),"actual_identity_admission_ref",handleAdmission.wire());
             operands=Json.obj("root_descriptor",Long.toString(handleId),"path_sha256",Archive.sha256(path.bytes()),"actual_path_ref",pathProof.wire());
+        }else if(fileDelete){
+            require(rights.kind().equals("ROOT")&&rights.rights().contains("DELETE"),"Actual rooted delete source lacks exact DELETE authority");
+            var initial=entry(handle.word("payload_ref"),"ROOT",occurrence,rootOrHandleType,handleType);
+            require(initial.handle()==capability.word("handle")&&initial.handleGeneration()==capability.word("generation")&&initial.resourceScope()==capability.word("scope")&&initial.lifetime()==capability.word("lifetime")&&initial.root()!=null,"Actual authorized delete root custody differs");
+            require(argumentLayoutContains(argumentLayout,R8ResultTypes.helperId("PathTarget",List.of())),"Actual delete PathTarget nominal type differs");
+            effect=new R8EffectBroker.EffectKey(effectId,site.service(),initial.resourceId());DeleteRefusal refusal=null;
+            Map<String,Object> coordinates=new LinkedHashMap<>();for(String field:List.of("path_encoding","path_descriptor","path_length","claim_observation_descriptor","claim_observation_length","claim_root_descriptor","claim_root_length","claim_digest_descriptor","claim_digest_length"))coordinates.put(field,Long.toUnsignedString(call.word(field)));
+            Ref argumentProof=evidence("linux-service-delete-argument-readback","ACTUAL_LINUX_DELETE_ARGUMENT_READBACK","actual_occurrence_ref",occurrence.proof().wire(),"actual_root_issuance_ref",initial.proof().wire(),"actual_root_descriptor_ref",retainBytes("linux-delete-root-descriptor-state",handle.bytes()).wire(),"actual_coordinates",coordinates,"actual_token",Long.toString(call.word("effect")));
+            if(handle.word("state")!=code("ENUM_VALUE_STATE","LIVE"))refusal=deleteInputRefusal(effect,R8NativeFileBroker.Failure.IDENTITY_CHANGED,argumentProof,"Actual retained ROOT descriptor generation is no longer live",Json.obj("actual_root_descriptor_state",Long.toString(handle.word("state"))));
+            else refusal=backend.deleteStartPermission(effect,deadline);
+            if(refusal==null){
+                String actualRoot=R8FileIdentity.identity(initial.root());
+                if(!initial.rootIdentity().equals(actualRoot))refusal=deleteInputRefusal(effect,R8NativeFileBroker.Failure.IDENTITY_CHANGED,argumentProof,"Actual issued root identity changed",Json.obj("actual_expected_root_identity",initial.rootIdentity(),"actual_observed_root_identity",actualRoot));
+                else if(call.word("path_encoding")!=0||call.word("path_length")==0)refusal=deleteInputRefusal(effect,R8NativeFileBroker.Failure.INVALID_PATH,argumentProof,"Actual PathBytes encoding or empty path is invalid",coordinates);
+                else if(Long.compareUnsigned(call.word("path_length"),4095)>0)refusal=deleteInputRefusal(effect,R8NativeFileBroker.Failure.RESOURCE_LIMIT,argumentProof,"Actual path extent exceeds the admitted Linux 4095 byte limit",coordinates);
+                else if(call.word("claim_observation_length")<=0||call.word("claim_observation_length")>128||call.word("claim_root_length")!=64||call.word("claim_digest_length")!=32)refusal=deleteInputRefusal(effect,R8NativeFileBroker.Failure.INVALID_IDENTITY,argumentProof,"Actual ExpectedFileIdentity claim has an invalid extent",coordinates);
+            }
+            PathRead path=null;byte[] observationBytes=null,rootBytes=null,digestBytes=null;R8LinuxServiceEffects.IdentityKey key=null;IdentityClaim claim=null;R8LinuxServiceEffects.OpenAdmission admission=null;Ref pathReadback=null;
+            if(refusal==null){
+                path=readPath(access,call,R8Budget.unsigned(indices.get("bytes")),occurrence);
+                pathReadback=evidence("linux-delete-path-material","ACTUAL_LINUX_DELETE_PATH_MATERIAL","actual_arguments_ref",argumentProof.wire(),"actual_descriptor_ref",retainBytes("linux-service-path-descriptor",path.descriptor().bytes()).wire(),"actual_view_ref",retainBytes("linux-service-path-view",path.view().bytes()).wire(),"actual_allocation_ref",retainBytes("linux-service-path-allocation",path.allocation().bytes()).wire(),"actual_path_ref",retainBytes("linux-service-path-bytes",path.bytes()).wire(),"actual_immutable_constant_registration_ref",path.immutableRegistration()==null?null:path.immutableRegistration().wire());
+                if(!validDeletePath(path.bytes()))refusal=deleteInputRefusal(effect,R8NativeFileBroker.Failure.INVALID_PATH,pathReadback,"Actual held pathname has an invalid root-relative component",Json.obj("actual_path_sha256",Archive.sha256(path.bytes())));
+                else if(!deleteSlotIssued(initial,path.bytes()))refusal=deleteInputRefusal(effect,R8NativeFileBroker.Failure.PERMISSION,pathReadback,"Actual path is outside the exact approved writable ROOT slot",Json.obj("actual_path_sha256",Archive.sha256(path.bytes()),"actual_root_issuance_ref",initial.proof().wire()));
+            }
+            if(refusal==null){
+                observationBytes=readClaimBytes(access,call.word("claim_observation_descriptor"),call.word("claim_observation_length"),"string",R8Budget.unsigned(indices.get("string")),occurrence);
+                rootBytes=readClaimBytes(access,call.word("claim_root_descriptor"),call.word("claim_root_length"),"string",R8Budget.unsigned(indices.get("string")),occurrence);
+                digestBytes=readClaimBytes(access,call.word("claim_digest_descriptor"),call.word("claim_digest_length"),"bytes",R8Budget.unsigned(indices.get("bytes")),occurrence);
+                String observationId=new String(observationBytes,StandardCharsets.UTF_8),rootId=new String(rootBytes,StandardCharsets.UTF_8),digest=HexFormat.of().formatHex(digestBytes);
+                Ref claims=evidence("linux-delete-claim-material","ACTUAL_LINUX_DELETE_CLAIM_MATERIAL","actual_arguments_ref",argumentProof.wire(),"actual_observation_sha256",Archive.sha256(observationBytes),"actual_root_sha256",Archive.sha256(rootBytes),"actual_identity_sha256",digest);
+                if(!Arrays.equals(observationBytes,observationId.getBytes(StandardCharsets.UTF_8))||!Arrays.equals(rootBytes,rootId.getBytes(StandardCharsets.UTF_8)))refusal=deleteInputRefusal(effect,R8NativeFileBroker.Failure.INVALID_IDENTITY,claims,"Actual identity claim text is not valid UTF-8",coordinates);
+                else{
+                    key=backend.identityForClaim(initial.root(),path.bytes(),observationId,rootId,digest);claim=key==null?null:publishedIdentityClaims.get(key);
+                    if(key!=null){require(claim!=null,"Actual retained identity lease has no published claim");supervisor.verifyControllerNativeProof(claim.proof());Map<String,Object> authority=supervisor.readNativeAdmissionContent(claim.proof());
+                        if(!Long.toString(occurrence.actor()).equals(authority.get("actual_actor"))||!Long.toString(occurrence.generation()).equals(authority.get("actual_actor_generation"))||!Long.toString(occurrence.scope()).equals(authority.get("actual_owner_scope"))){key=null;claim=null;}
+                        else require(Arrays.equals(observationBytes,access.read(claim.observation().address(),Math.toIntExact(claim.observation().length())))&&Arrays.equals(rootBytes,access.read(claim.root().address(),Math.toIntExact(claim.root().length())))&&Arrays.equals(digestBytes,access.read(claim.digest().address(),Math.toIntExact(claim.digest().length()))),"Actual ExpectedFileIdentity differs from retained claim bytes");
+                    }
+                    if(key==null)refusal=deleteInputRefusal(effect,R8NativeFileBroker.Failure.IDENTITY_CHANGED,claims,"Actual supplied claim has no live matching owner-scoped identity lease",Json.obj("actual_path_sha256",Archive.sha256(path.bytes())));
+                }
+            }
+            if(refusal==null){
+                var inspection=backend.inspectDelete(effect,initial.root(),path.bytes(),initial.rootAccess(),initial.rootIdentity(),deadline);refusal=inspection.refusal();admission=inspection.admission();
+                if(admission!=null){verifyRootSlot(initial,admission,path.bytes());
+                    if(admission.target()==null){refusal=deleteInputRefusal(effect,R8NativeFileBroker.Failure.NOT_FOUND,admission.evidence(),"Actual guarded target is absent before delete activation",Json.obj("actual_file_slot",admission.fileSlot(),"actual_path_sha256",admission.pathSha256()));admission=null;}
+                    else if(!admission.target().regular()){refusal=deleteInputRefusal(effect,R8NativeFileBroker.Failure.INVALID_PATH,admission.evidence(),"Actual target is not an admitted regular file",Json.obj("actual_file_slot",admission.fileSlot()));admission=null;}
+                }
+            }
+            delete=new FileDelete(initial.root(),path==null?new byte[0]:path.bytes(),admission,initial.handle(),initial.handleGeneration(),initial.resourceScope(),initial.lifetime(),path==null?0:path.address(),path==null?0:path.extent(),key,claim,refusal);
+            handleAdmission=refusal==null?admission.evidence():refusal.evidence();handleOrigin=initial.proof();
+            pathProof=evidence("linux-service-delete-path-readback","ACTUAL_LINUX_SERVICE_DELETE_PATH_READBACK","actual_arguments_ref",argumentProof.wire(),"actual_path_material_ref",pathReadback==null?null:pathReadback.wire(),"actual_expected_identity_claim_ref",claim==null?null:claim.proof().wire(),"actual_identity_observation_ref",key==null?null:key.observation().wire(),"actual_claim_observation_sha256",observationBytes==null?null:Archive.sha256(observationBytes),"actual_claim_root_sha256",rootBytes==null?null:Archive.sha256(rootBytes),"actual_claim_identity_sha256",digestBytes==null?null:HexFormat.of().formatHex(digestBytes),"actual_live_identity_claim_matched",key!=null,"actual_delete_admission_ref",admission==null?null:admission.evidence().wire(),"actual_delete_prestart_refusal_ref",refusal==null?null:refusal.evidence().wire());
+            operands=Json.obj("root_descriptor",Long.toString(handleId),"actual_coordinates",coordinates,"path_sha256",path==null?null:Archive.sha256(path.bytes()),"actual_path_ref",pathProof.wire(),"actual_expected_identity_claim_ref",claim==null?null:claim.proof().wire());
         }else{
             String right=close?"CLOSE":flush?"FLUSH":countedRead?"READ":countedWrite?"WRITE":"SEEK";
-            require(rights.rights().contains(right),"Actual file capability lacks selected service right");
+            require(rights.rights().contains(right)||countedWrite&&rights.rights().contains("APPEND"),"Actual file capability lacks selected service right");
             IssuedFile actual=issuedFiles.get(handle.word("payload_ref"));require(actual!=null&&actual.actor()==occurrence.actor()&&actual.type()==handleType&&actual.handle().equals(handleKey)&&actual.scope()==capability.word("scope")&&actual.lifetime()==capability.word("lifetime"),"Actual held seek capability has no retained file issuance");
             supervisor.verifyControllerNativeProof(actual.evidence());handleOrigin=actual.evidence();require(!retiredHandles.containsKey(actual.payload()),"Actual file handle already retired");
             if(close){effect=backend.closeEffect(handleKey,effectId);handleAdmission=backend.inspectClose(handleKey,effect,deadline).evidence();operands=Json.obj("handle_descriptor",Long.toString(handleId),"handle",capability.word("handle"),"handle_generation",capability.word("generation"));}
@@ -194,11 +251,11 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
             }else{effect=backend.seekEffect(handleKey,effectId);var origin=R8LinuxServiceEffects.Origin.values()[Math.toIntExact(call.word("origin"))];var admitted=backend.inspectSeek(handleKey,effect,origin,deadline);
             handleAdmission=admitted.evidence();operands=Json.obj("handle_descriptor",Long.toString(handleId),"handle",capability.word("handle"),"handle_generation",capability.word("generation"),"offset",Long.toString(call.word("offset")),"origin",origin.name());}
         }
-        target.local().binding().grant().requireEffect(effect.effectId(),effect.serviceId(),lease.plan.operationId(),effect.resourceId());
+        if(delete==null||delete.refusal()==null)target.local().binding().grant().requireEffect(effect.effectId(),effect.serviceId(),lease.plan.operationId(),effect.resourceId());
         Ref physical=evidence("linux-service-source-readback","ACTUAL_LINUX_SERVICE_SOURCE_READBACK","actual_occurrence_ref",occurrence.proof().wire(),"actual_handle_descriptor_ref",retainBytes("linux-service-handle-descriptor",handle.bytes()).wire(),"actual_capability_payload_ref",retainBytes("linux-service-handle-payload",capability.bytes()).wire(),"actual_token_descriptor_ref",retainBytes("linux-service-token-descriptor",token.bytes()).wire(),"actual_token_payload_ref",retainBytes("linux-service-token-payload",effectToken.bytes()).wire(),"actual_predecessor_ref",predecessorRef==null?null:predecessorRef.wire(),"actual_entry_token_ref",entryTokenRef==null?null:entryTokenRef.wire(),"actual_handle_issuance_ref",handleOrigin.wire(), "actual_path_ref",pathProof==null?null:pathProof.wire(),"actual_counted_buffer_ref",countedBuffer==null?null:countedBuffer.evidence().wire(),"actual_handle_admission_ref",handleAdmission.wire());
         Ref values=evidence("linux-service-input-values","ACTUAL_LINUX_SERVICE_INPUT_VALUES","actual_source_ref",physical.wire(),"actual_operands",operands,"effect_token",canonical);
         Ref authority=evidence("linux-service-input-authority","ACTUAL_LINUX_SERVICE_INPUT_AUTHORITY","actual_source_ref",physical.wire(),"actual_service_binding_ref",service.wire(),"actual_effect_id",effect.effectId(),"actual_effect_resource_id",effect.resourceId(),"actual_handle_admission_ref",handleAdmission.wire(),"actual_authorization_ref",lease.plan.authorization().wire());
-        return new Source(physical,typed,identity,effect,fileOpen||observeIdentity?null:handleKey,handleId,occurrence.actor(),occurrence.generation(),occurrence.scope(),occurrence.worker(),occurrence.workerGeneration(),occurrence.sequence(),occurrence.ordinal(),occurrence.reservation(),occurrence.outcomeSequence(),call.word("effect"),tokenPayload,domainId,sequence,predecessor,canonical,values,authority,predecessorRef,open,countedBuffer,identityObservation);
+        return new Source(physical,typed,identity,effect,fileOpen||observeIdentity||fileDelete?null:handleKey,handleId,occurrence.actor(),occurrence.generation(),occurrence.scope(),occurrence.worker(),occurrence.workerGeneration(),occurrence.sequence(),occurrence.ordinal(),occurrence.reservation(),occurrence.outcomeSequence(),call.word("effect"),tokenPayload,domainId,sequence,predecessor,canonical,values,authority,predecessorRef,open,countedBuffer,identityObservation,delete);
     }
 
     private static Ref reference(Map<String,Object> source,String key){var ref=R8EvidenceStore.ContentRef.read(source.get(key));require(ref.present(),"Actual native source reference unavailable: "+key);return new Ref(ref.artifactId(),ref.sha256(),ref.sizeBytes(),ref.mediaType(),ref.location());}
@@ -209,6 +266,23 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
     private R8LinuxEntryIssuance.Issued entry(long payload,String kind,Occurrence source,String type,long typeIndex){
         var candidates=issued.stream().filter(value->value.payloadId()==payload&&kind.equals(String.valueOf(value.kind()))).toList();require(candidates.size()==1,"Actual trusted entry issuance was not retained: "+kind);
         var actual=candidates.get(0);require(actual.actor()==source.actor()&&actual.generation()==source.generation()&&actual.typeId().equals(type)&&actual.typeIndex()==typeIndex,"Actual trusted entry issuance type/actor differs");supervisor.verifyControllerNativeProof(actual.proof());return actual;
+    }
+    private DeleteRefusal deleteInputRefusal(R8EffectBroker.EffectKey effect,R8NativeFileBroker.Failure failure,Ref source,String reason,Map<String,Object> facts){
+        supervisor.verifyControllerNativeProof(source);long tag=R8NativeFileBroker.serviceFailureTag(failure);
+        Ref proof=evidence("linux-delete-source-prestart-refusal","ACTUAL_LINUX_DELETE_PRESTART_REFUSAL","actual_effect_id",effect.effectId(),"actual_service_id",effect.serviceId(),"actual_resource_id",effect.resourceId(),"actual_failure_tag",Long.toString(tag),"registered_code",R8NativeFileBroker.serviceFailureCode(tag),"actual_source_ref",source.wire(),"reason",reason,"actual_decision",facts,"actual_native_dispatch_started",false,"actual_delete_endpoint_started",false);
+        return new DeleteRefusal(failure,proof);
+    }
+    private static boolean validDeletePath(byte[] bytes){
+        int start=0;for(int i=0;i<=bytes.length;i++){
+            if(i<bytes.length&&bytes[i]==0)return false;
+            if(i==bytes.length||bytes[i]=='/'){int size=i-start;if(size==0||size==1&&bytes[start]=='.'||size==2&&bytes[start]=='.'&&bytes[start+1]=='.')return false;start=i+1;}
+        }
+        return true;
+    }
+    private boolean deleteSlotIssued(R8LinuxEntryIssuance.Issued initial,byte[] path){
+        if(initial.rootAccess()!=R8Policy.RootAccess.CREATE_PRIVATE)return false;
+        var proof=supervisor.readNativeAdmissionContent(initial.proof());var issued=Json.array(proof.get("actual_file_slots")).stream().map(Json::object).toList();
+        return lease.reservation.files().stream().anyMatch(file->!file.writeSlot()&&file.access()==R8Policy.RootAccess.CREATE_PRIVATE&&file.path().startsWith(initial.root())&&Arrays.equals(initial.root().relativize(file.path()).toString().getBytes(StandardCharsets.UTF_8),path)&&issued.stream().anyMatch(slot->file.slotId().equals(slot.get("slot_id"))&&file.path().toString().equals(slot.get("path"))&&file.access().name().equals(slot.get("access"))&&Boolean.valueOf(file.existing()).equals(slot.get("existing"))&&initial.rootIdentity().equals(slot.get("root_identity"))));
     }
     private void verifyRootSlot(R8LinuxEntryIssuance.Issued initial,R8LinuxServiceEffects.OpenAdmission admission,byte[] relative){
         Map<String,Object> proof=supervisor.readNativeAdmissionContent(initial.proof());
@@ -236,6 +310,17 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         if(descriptor.word("scope_id")!=occurrence.scope())immutableRegistration=verifyImmutablePath(access,call,occurrence,descriptor,view,allocation,type,bytes);
         return new PathRead(descriptor,view,allocation,address,size-offset,bytes,immutableRegistration);
     }
+    private byte[] readClaimBytes(CallbackAccess access,long descriptorId,long length,String kind,long type,Occurrence occurrence)throws IOException{
+        require(length>0&&length<=4096,"Actual file identity claim extent exceeds its bound");Row descriptor=descriptor(access,descriptorId,kind,type,occurrence);
+        Row view=payload(access,descriptor,"IMMUTABLE_VIEW_PAYLOAD","ImmutableViewPayload"),allocation=find(access,table(access,"AllocationHeader"),view.word("allocation_id"));
+        long offset=view.word("offset"),size=allocation.word("size_bytes");require(view.word("length")==length&&allocation.word("generation")==view.word("generation")&&allocation.word("state")==code("ENUM_ALLOC_STATE","LIVE")&&offset>=0&&length<=size-offset,"Actual file identity claim storage extent differs");
+        long address=Math.addExact(allocation.word("physical_base"),offset),charge=allocation.word("charge_id");require(target.local().runtimeBackings().regions().stream().anyMatch(r->r.charge()==charge&&address>=r.address().longValueExact()&&address-r.address().longValueExact()<=r.bytes()-length),"Actual file identity claim is outside protected backing");
+        Row init=find(access,table(access,"InitMapRecord"),allocation.word("init_bitmap_ref"));require(init.word("byte_size")==size,"Actual file identity claim initialization map extent differs");long first=offset/8,last=(Math.addExact(offset,length)-1)/8;
+        byte[] known=null;if(init.word("evidence")==code("ENUM_INIT_EVIDENCE","PARTIAL"))known=pathBits(access,init.word("known_bits"),size,first,last);else require(init.word("evidence")==code("ENUM_INIT_EVIDENCE","KNOWN"),"Actual file identity claim initialization evidence differs");
+        byte[] initialized=pathBits(access,init.word("initialized_bits"),size,first,last);for(long bit=offset;bit<offset+length;bit++){int index=Math.toIntExact(bit/8-first),mask=1<<(bit%8);require((initialized[index]&mask)!=0&&(known==null||(known[index]&mask)!=0),"Actual file identity claim contains an uninitialized or unknown byte");}
+        byte[] bytes=access.read(address,Math.toIntExact(length));require(bytes.length==length&&Arrays.equals(bytes,access.read(address,bytes.length)),"Actual file identity claim readback changed");return bytes;
+    }
+    private static String utf8(byte[] bytes){String text=new String(bytes,StandardCharsets.UTF_8);require(Arrays.equals(text.getBytes(StandardCharsets.UTF_8),bytes),"Actual file identity claim is not UTF-8");return text;}
     /** A module's literal is admissible only through the independently retained
      * startup registration and fresh stopped native backing readback. Ordinary
      * handles, tokens and scope-owned paths keep their original custody checks. */
@@ -402,20 +487,81 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         require(actual.reference().word("allocation_id")==buffer.allocation()&&actual.reference().word("generation")==buffer.generation()
                 &&actual.address()==buffer.address()&&actual.offset()==buffer.offset()&&actual.allocation().word("charge_id")==buffer.backingCharge(),"Actual counted buffer admission changed");return actual;
     }
+    private static java.security.MessageDigest countedDigest(){try{return java.security.MessageDigest.getInstance("SHA-256");}catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}}
+    private CountedRemainder countedRemainder(Source source,CallbackAccess a,CountedPin pin,long count,Ref prior)throws IOException{
+        var buffer=source.counted();long remaining=buffer.requested()-count,start=pin.offset()+count,size=pin.allocation().word("size_bytes");
+        require(count>=0&&remaining>=0&&start>=0&&remaining<=size-start,"Actual receive remainder outside admitted extent");
+        java.security.MessageDigest raw=countedDigest(),initHash=countedDigest(),knownHash=countedDigest(),cellsHash=countedDigest();
+        long at=pin.address()+count;
+        for(long read=0;read<remaining;){int chunk=Math.toIntExact(Math.min(65536,remaining-read));byte[] bytes=a.read(Math.addExact(at,read),chunk);require(bytes.length==chunk,"Actual untouched receive suffix read extent differs");raw.update(bytes);read+=chunk;}
+        Row map=find(a,table(a,"InitMapRecord"),pin.allocation().word("init_bitmap_ref"));require(map.word("byte_size")==size,"Actual receive suffix initialization map differs");
+        long initState=map.word("evidence");require(Set.of(code("ENUM_INIT_EVIDENCE","KNOWN"),code("ENUM_INIT_EVIDENCE","PARTIAL")).contains(initState),"Actual untouched receive suffix initialization evidence unresolved");
+        for(long index=start;index<start+remaining;){long end=Math.min(start+remaining,index+65536);long first=index/8,last=(end-1)/8;
+            byte[] initialized=pathBits(a,map.word("initialized_bits"),size,first,last),known=initState==code("ENUM_INIT_EVIDENCE","PARTIAL")?pathBits(a,map.word("known_bits"),size,first,last):null;
+            for(long bit=index;bit<end;bit++){int i=Math.toIntExact(bit/8-first),mask=1<<(bit%8);initHash.update((byte)((initialized[i]&mask)==0?0:1));knownHash.update((byte)(known==null||(known[i]&mask)!=0?1:0));}index=end;
+        }
+        Table cells=table(a,"TypedCellRecord");long confirmedEnd=pin.offset()+count;
+        // A cell intersecting the written prefix can legitimately be invalidated
+        // as a whole. Every disjoint cell retains its exact protected row.
+        for(long id:ids(a,pin.allocation().word("cell_table_ref"))){Row cell=find(a,cells,id);
+            require(cell.word("allocation_id")==buffer.allocation()&&cell.word("generation")==buffer.generation()&&cell.word("lower")<=cell.word("upper")&&cell.word("upper")<=size,"Actual receive cell identity or bounds differs");
+            if(count==0||cell.word("lower")>=confirmedEnd||cell.word("upper")<=pin.offset())cellsHash.update(cell.bytes());
+        }
+        String rawDigest=HexFormat.of().formatHex(raw.digest()),initDigest=HexFormat.of().formatHex(initHash.digest()),knownDigest=HexFormat.of().formatHex(knownHash.digest()),cellDigest=HexFormat.of().formatHex(cellsHash.digest());
+        Ref proof=evidence("linux-counted-receive-remainder","ACTUAL_LINUX_COUNTED_RECEIVE_REMAINDER_READBACK","actual_source_ref",source.evidence().wire(),"actual_buffer_ref",buffer.evidence().wire(),"actual_prior_remainder_ref",prior==null?null:prior.wire(),"actual_confirmed_prefix_boundary",Long.toString(count),"actual_remainder_length",Long.toString(remaining),"actual_remainder_bytes_sha256",rawDigest,"actual_remainder_init_sha256",initDigest,"actual_remainder_known_sha256",knownDigest,"actual_disjoint_cells_sha256",cellDigest);
+        return new CountedRemainder(count,rawDigest,initDigest,knownDigest,cellDigest,proof);
+    }
+    @Override public synchronized Ref captureCountedRemainder(Source source,CallbackAccess a,long count)throws IOException{
+        require(source.counted()!=null&&source.counted().receiving()&&!countedRemainders.containsKey(source.token()),"Actual receive remainder baseline already exists or is inapplicable");
+        Occurrence current=countedOccurrence(source,a);var pin=reobserveCounted(source,a,current,false);var actual=countedRemainder(source,a,pin,count,null);
+        countedRemainders.put(source.token(),actual);return actual.proof();
+    }
+    @Override public synchronized Ref holdUnknownCounted(Source source,CallbackAccess a,Ref observation,Ref backendHold,boolean holdHandle)throws IOException{
+        require(source.counted()!=null,"Actual counted UNKNOWN source differs");supervisor.verifyControllerNativeProof(observation);supervisor.verifyControllerNativeProof(backendHold);Occurrence current=countedOccurrence(source,a);
+        Table descriptors=table(a,DESCRIPTOR);Row token=find(a,descriptors,source.token());
+        require(token.word("payload_ref")==source.tokenPayload()&&token.word("owner_actor_id")==source.actor()&&token.word("scope_id")==source.scope(),"Actual counted original token differs during unknown custody");
+        var reserved=pending.get(source.token());var closed=settled.get(source.token());Map<String,Object> tokenFacts=new LinkedHashMap<>();
+        if(reserved!=null){require(closed==null&&token.word("state")==code("ENUM_VALUE_STATE","UNKNOWN")&&Arrays.equals(a.read(reserved.slot().address(),24),new byte[24]),"Actual unresolved counted successor was published");
+            for(long i=0;i<descriptors.used();i++)require(rowAt(a,descriptors,i).word("descriptor_id")!=reserved.replacement(),"Actual counted unknown successor descriptor already exists");
+            tokenFacts.put("actual_held_successor_payload_ref",retainBytes("linux-counted-unknown-successor-payload",a.read(reserved.slot().address(),24)).wire());
+        }else{
+            Row live=closed==null?token:find(a,descriptors,closed.token());long expectedPayload=closed==null?source.tokenPayload():closed.tokenPayload();
+            require(live.word("payload_ref")==expectedPayload&&live.word("owner_actor_id")==source.actor()&&live.word("scope_id")==source.scope(),"Actual counted token quarantine coordinates differ");
+            long state=live.word("state");require(state==code("ENUM_VALUE_STATE","LIVE")||state==code("ENUM_VALUE_STATE","UNKNOWN"),"Actual executable token disposition is unresolved");
+            if(state==code("ENUM_VALUE_STATE","LIVE"))locked(a,()->a.compareAndWrite(live.address()+24,word(state),word(code("ENUM_VALUE_STATE","UNKNOWN"))));
+            tokenFacts.put("actual_quarantined_token_ref",retainBytes("linux-counted-unknown-quarantined-token",a.read(live.address(),live.bytes().length)).wire());
+            if(closed!=null)tokenFacts.put("actual_prior_token_settlement_ref",closed.evidence().wire());
+        }
+        Row handle=find(a,descriptors,source.handleDescriptor()),cap=payload(a,handle,"CAPABILITY_PAYLOAD",CAPABILITY);require(cap.word("handle")==source.handle().id().longValueExact()&&cap.word("generation")==source.handle().generation().longValueExact()&&cap.word("owner_actor")==source.actor(),"Actual counted unknown handle identity differs");
+        List<Object> handleRows=new ArrayList<>();for(long i=0;i<descriptors.used();i++){Row candidate=rowAt(a,descriptors,i);if(candidate.word("value_kind")!=code("TYPE_KIND_CODE","capability_handle")||candidate.word("payload_ref")!=handle.word("payload_ref"))continue;
+            long state=candidate.word("state");if(holdHandle&&state==code("ENUM_VALUE_STATE","LIVE"))locked(a,()->a.compareAndWrite(candidate.address()+24,word(state),word(code("ENUM_VALUE_STATE","UNKNOWN"))));
+            handleRows.add(retainBytes("linux-counted-unknown-handle-row",a.read(candidate.address(),candidate.bytes().length)).wire());
+        }
+        var buffer=source.counted();Map<String,Object> pinFacts=new LinkedHashMap<>();
+        if(buffer.requested()>0){
+            Row allocation=find(a,table(a,"AllocationHeader"),buffer.allocation()),pin=find(a,table(a,"LeaseRecord"),buffer.pinLease());
+            require(allocation.word("generation")==buffer.generation()&&allocation.word("charge_id")==buffer.backingCharge()&&pin.word("allocation_id")==buffer.allocation()&&pin.word("generation")==buffer.generation()&&pin.word("holder_scope")==source.scope()&&pin.word("lower")==buffer.offset()&&pin.word("upper")==buffer.offset()+buffer.requested(),"Actual unknown counted pin coordinates differ");
+            pinFacts.put("actual_pin_row_ref",retainBytes("linux-counted-unknown-pin-row",pin.bytes()).wire());pinFacts.put("actual_allocation_row_ref",retainBytes("linux-counted-unknown-allocation-row",allocation.bytes()).wire());pinFacts.put("actual_pin_state",Long.toString(pin.word("state")));pinFacts.put("actual_pin_count",Long.toString(pin.word("pin_count")));pinFacts.put("actual_allocation_state",Long.toString(allocation.word("state")));pinFacts.put("actual_controller_released_pin",false);
+        }
+        token=find(a,table(a,DESCRIPTOR),source.token());tokenFacts.put("actual_original_token_ref",retainBytes("linux-counted-unknown-original-token",token.bytes()).wire());
+        return evidence("linux-counted-unknown-custody","ACTUAL_LINUX_COUNTED_UNKNOWN_CUSTODY","actual_source_ref",source.evidence().wire(),"actual_occurrence_ref",current.proof().wire(),"actual_controller_observation_ref",observation.wire(),"actual_backend_hold_ref",backendHold.wire(),"actual_token_custody",tokenFacts,"actual_handle_descriptors",handleRows,"actual_handle_quarantined",holdHandle,"actual_pin_custody",pinFacts,"actual_executable_continuation_published",false);
+    }
     @Override public synchronized Ref verifyCountedPrefix(Source source,CallbackAccess access,byte[] expected,long count)throws IOException{
         CountedBuffer buffer=Objects.requireNonNull(source.counted());Occurrence current=countedOccurrence(source,access);
         require(buffer.requested()>0&&count>=0&&count<=buffer.requested()&&expected.length==count,"Actual counted prefix differs from admitted bound");
         var actual=reobserveCounted(source,access,current,false);countedPinEvent(access,current,buffer.sourceSite(),actual,buffer.pinObservation(),false);
-        verifyCountedInit(access,actual,count);if(buffer.receiving())verifyCountedCells(access,actual,count,true);
+        verifyCountedInit(access,actual,buffer.receiving()?count:buffer.requested());if(buffer.receiving())verifyCountedCells(access,actual,count,true);
         if(count>0)require(Arrays.equals(access.read(actual.address(),expected.length),expected),"Actual counted buffer prefix differs from confirmed OS bytes");
+        CountedRemainder prior=countedRemainders.get(source.token()),remainder=null;
+        if(buffer.receiving()&&prior!=null){remainder=countedRemainder(source,access,actual,count,prior.proof());require(prior.confirmed()==count&&prior.bytesHash().equals(remainder.bytesHash())&&prior.initHash().equals(remainder.initHash())&&prior.knownHash().equals(remainder.knownHash())&&prior.cellsHash().equals(remainder.cellsHash()),"Actual receive untouched remainder or disjoint typed cells changed");}
         return evidence("linux-counted-prefix-verification","ACTUAL_LINUX_COUNTED_PREFIX_VERIFICATION","actual_buffer_ref",buffer.evidence().wire(),
-                "actual_occurrence_ref",current.proof().wire(),"confirmed_count",Long.toString(count),"actual_prefix_sha256",Archive.sha256(expected),"actual_init_prefix_confirmed",true,"actual_cells_invalidated",buffer.receiving());
+                "actual_occurrence_ref",current.proof().wire(),"confirmed_count",Long.toString(count),"actual_prefix_sha256",Archive.sha256(expected),"actual_init_prefix_confirmed",true,"actual_cells_invalidated",buffer.receiving(),"actual_untouched_remainder_ref",remainder==null?null:remainder.proof().wire());
     }
     @Override public synchronized Ref verifyCountedRelease(Source source,CallbackAccess access)throws IOException{
         CountedBuffer buffer=Objects.requireNonNull(source.counted());Occurrence current=countedOccurrence(source,access);
         if(buffer.requested()==0)return evidence("linux-counted-zero-pin-settlement","ACTUAL_LINUX_COUNTED_PIN_SETTLEMENT","actual_buffer_ref",buffer.evidence().wire(),"actual_occurrence_ref",current.proof().wire(),"no_pin",true);
         var actual=reobserveCounted(source,access,current,true);
-        byte[] release=countedPinEvent(access,current,buffer.sourceSite(),actual,0,true);
+        byte[] release=countedPinEvent(access,current,buffer.sourceSite(),actual,0,true);countedRemainders.remove(source.token());
         return evidence("linux-counted-pin-settlement","ACTUAL_LINUX_COUNTED_PIN_SETTLEMENT","actual_buffer_ref",buffer.evidence().wire(),
                 "actual_occurrence_ref",current.proof().wire(),"actual_released_lease_ref",retainBytes("linux-counted-released-lease",actual.lease().bytes()).wire(),
                 "actual_release_event_ref",retainBytes("linux-counted-release-event",release).wire(),"release_observation",Long.toString(eventWord(release,0)));
@@ -427,13 +573,25 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
     @Override public synchronized Successor rejectCounted(Source source,R8LinuxServiceEffects.Result refusal,CallbackAccess access)throws IOException{
         supervisor.verifyControllerNativeProof(refusal.evidence());require(source.counted()!=null&&refusal.start()==R8EffectRuntime.Start.NOT_STARTED&&refusal.kind()==R8EffectRuntime.Kind.NOT_STARTED&&refusal.nativeError()==0&&"RESOURCE.LIMIT".equals(refusal.facts().get("registered_code"))&&Boolean.FALSE.equals(refusal.facts().get("actual_dispatch_started")),"Actual prestart refusal reason unavailable");return transferOriginal(source,refusal.evidence(),access);
     }
+    @Override public synchronized Successor rejectUnstarted(Source source,R8LinuxServiceEffects.Result refusal,CallbackAccess access)throws IOException{
+        supervisor.verifyControllerNativeProof(refusal.evidence());String service=source.effect().serviceId(),registered=String.valueOf(refusal.facts().get("registered_code"));
+        boolean rootedFile=source.open()!=null&&"io.file.open".equals(service)||source.delete()!=null&&"io.file.delete".equals(service)||source.identityObservation()!=null&&"file.identity.observe".equals(service);
+        require(rootedFile&&refusal.start()==R8EffectRuntime.Start.NOT_STARTED&&refusal.kind()==R8EffectRuntime.Kind.NOT_STARTED&&(refusal.nativeError()==0||nativeDeleteRefusal(source,refusal))&&Boolean.FALSE.equals(refusal.facts().get("actual_dispatch_started"))&&Boolean.TRUE.equals(refusal.facts().get("actual_semantic_rejection"))&&R8Product.current().linesAsset("DP10_FinalServiceErrorRegistry.jsonl").stream().anyMatch(row->registered.equals(row.get("code"))&&Json.array(row.get("permitted_service_ids")).contains(service)),"Actual unstarted rooted-file rejection evidence differs");
+        return transferOriginal(source,refusal.evidence(),access);
+    }
+    private boolean nativeDeleteRefusal(Source source,R8LinuxServiceEffects.Result terminal){
+        if(source.delete()==null||source.delete().refusal()==null||terminal.nativeError()<=0)return false;
+        DeleteRefusal refusal=source.delete().refusal();if(refusal.nativeErrno()!=terminal.nativeError()||!refusal.evidence().wire().equals(terminal.facts().get("actual_delete_refusal_ref")))return false;
+        supervisor.verifyControllerNativeProof(refusal.evidence());var observed=supervisor.readNativeAdmissionContent(refusal.evidence());var actual=Json.object(observed.get("actual_decision"));
+        return "ACTUAL_LINUX_DELETE_PRESTART_REFUSAL".equals(observed.get("kind"))&&Boolean.FALSE.equals(observed.get("actual_delete_endpoint_started"))&&Boolean.TRUE.equals(actual.get("actual_guard_cleanup_known"))&&Integer.toString(terminal.nativeError()).equals(actual.get("actual_prestart_native_errno"))&&Set.of("open","openat2").contains(actual.get("actual_prestart_native_endpoint"));
+    }
     private Successor transferOriginal(Source source,Ref refusal,CallbackAccess access)throws IOException{
         require(!pending.containsKey(source.token())&&!settled.containsKey(source.token()),"Actual unstarted token custody differs");
-        countedOccurrence(source,access);Table descriptors=table(access,DESCRIPTOR);Row original=find(access,descriptors,source.token());
+        Occurrence current=occurrence(sourceSite(source),access);require(current.actor()==source.actor()&&current.generation()==source.actorGeneration()&&current.scope()==source.scope()&&current.sequence()==source.semanticSequence()&&current.ordinal()==source.ordinal()&&current.reservation()==source.outcomeReservation(),"Actual unstarted service source occurrence changed");Table descriptors=table(access,DESCRIPTOR);Row original=find(access,descriptors,source.token());
         require(original.word("state")==code("ENUM_VALUE_STATE","LIVE")&&original.word("payload_ref")==source.tokenPayload()&&original.word("owner_actor_id")==source.actor()&&original.word("scope_id")==source.scope(),"Actual zero-count original token differs");
         Row token=payload(access,original,"EFFECT_TOKEN_PAYLOAD",TOKEN);
         require(token.word("sequence")==source.sequence()&&token.word("domain")==source.domain()&&token.word("predecessor")==source.predecessor(),"Actual zero-count token chain changed");
-        Ref proof=evidence("linux-counted-unstarted-token","ACTUAL_LINUX_COUNTED_UNSTARTED_TOKEN_TRANSFER","actual_source_ref",source.evidence().wire(),"actual_original_descriptor_ref",retainBytes("linux-counted-zero-token-descriptor",original.bytes()).wire(),"actual_original_payload_ref",retainBytes("linux-counted-zero-token-payload",token.bytes()).wire(),"actual_external_dispatch",false,"actual_refusal_ref",refusal==null?null:refusal.wire());
+        Ref proof=evidence("linux-unstarted-token","ACTUAL_LINUX_UNSTARTED_TOKEN_TRANSFER","actual_source_ref",source.evidence().wire(),"actual_original_descriptor_ref",retainBytes("linux-unstarted-token-descriptor",original.bytes()).wire(),"actual_original_payload_ref",retainBytes("linux-unstarted-token-payload",token.bytes()).wire(),"actual_external_dispatch",false,"actual_refusal_ref",refusal==null?null:refusal.wire());
         var successor=new Successor(source.token(),source.tokenPayload(),code("ENUM_VALUE_STATE","LIVE"),proof,source.canonicalToken());settled.put(source.token(),successor);originalContinuations.add(source.token());return successor;
     }
 
@@ -453,10 +611,24 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         pending.put(source.token(),new Pending(successor,slot,prior,prior.word("type_registry_index"),prior.word("scope_id")));nextSlot++;
         return evidence("linux-service-token-start","ACTUAL_LINUX_SERVICE_TOKEN_START_RESERVATION","actual_source_ref",source.evidence().wire(),"original_token",Long.toString(source.token()),"reserved_successor",Long.toString(successor),"actual_payload_slice",Long.toString(slot.id()),"actual_original_state","UNKNOWN");
     }
-    @Override public synchronized Ref reserveDiagnostic(Source source,CallbackAccess access)throws IOException{
+    @Override public synchronized DeleteRefusal deleteStartCapacity(Source source,CallbackAccess a)throws IOException{
+        require(source.delete()!=null&&!pending.containsKey(source.token())&&!settled.containsKey(source.token()),"Actual delete capacity cannot be assessed after token start");
+        Map<String,Object> shortages=new LinkedHashMap<>();
+        if(nextSlot>=pool.slots().size())shortages.put("successor_slots",Json.obj("actual_used",Integer.toString(nextSlot),"actual_capacity",Integer.toString(pool.slots().size())));
+        for(var demand:Map.of(DESCRIPTOR,3L,"AllocationHeader",2L,"InitMapRecord",2L,SLICE,8L,"FreeIntervalRecord",2L).entrySet()){Table t=table(a,demand.getKey());long remaining=t.grant().capacity()-t.used();if(remaining<demand.getValue())shortages.put(demand.getKey(),Json.obj("actual_used",Long.toString(t.used()),"actual_capacity",Long.toString(t.grant().capacity()),"actual_required",Long.toString(demand.getValue())));}
+        ServiceArena arena=serviceArena(source,a);Table free=table(a,"FreeIntervalRecord");long maximum=0;
+        for(long i=0;i<free.used();i++){Row row=rowAt(a,free,i);if(row.word("arena_id")==arena.id()&&row.word("state")==code("ENUM_ALLOC_STATE","LIVE")){long lower=row.word("lower"),upper=row.word("upper"),aligned=Math.addExact(lower,(-Math.addExact(arena.base(),lower))&7);require(lower>=0&&upper>lower&&upper<=arena.extent(),"Actual delete capacity free interval differs");maximum=Math.max(maximum,upper-aligned);}}
+        if(maximum<192)shortages.put("diagnostic_heap",Json.obj("actual_largest_aligned_extent",Long.toString(maximum),"actual_required","192"));
+        return shortages.isEmpty()?null:deleteInputRefusal(source.effect(),R8NativeFileBroker.Failure.RESOURCE_LIMIT,source.evidence(),"Actual successor or terminal-diagnostic backing unavailable before activation",shortages);
+    }
+    @Override public synchronized Ref reserveDeleteRefusalDiagnostic(Source source,DeleteRefusal refusal,CallbackAccess a)throws IOException{return reserveDiagnostic(source,a,Objects.requireNonNull(refusal));}
+    @Override public synchronized Ref reserveDiagnostic(Source source,CallbackAccess access)throws IOException{return reserveDiagnostic(source,access,null);}
+    private Ref reserveDiagnostic(Source source,CallbackAccess access,DeleteRefusal refusal)throws IOException{
         require(!diagnosticReservations.containsKey(source.token()),"Actual diagnostic reservation already exists");
-        boolean identity=source.identityObservation()!=null;long reserveBytes=identity?512:192;
-        for(var demand:Map.of(DESCRIPTOR,identity?4:source.open()==null?3:4,"AllocationHeader",identity?3:2,"InitMapRecord",identity?3:2,SLICE,identity?12:8,"FreeIntervalRecord",2).entrySet()){
+        boolean identity=source.identityObservation()!=null,refusedDelete=refusal!=null;long reserveBytes=identity?512:192;
+        int errorStrings=refusedDelete&&refusal.nativeErrno()==0?1:2;
+        if(refusedDelete){String code=R8NativeFileBroker.serviceFailureCode(R8NativeFileBroker.serviceFailureTag(refusal.failure()));reserveBytes=immutableTextExtent(code.getBytes(StandardCharsets.UTF_8).length);if(errorStrings==2)reserveBytes=Math.addExact(reserveBytes,immutableTextExtent(Integer.toUnsignedString(refusal.nativeErrno()).length()));}
+        for(var demand:Map.of(DESCRIPTOR,refusedDelete?errorStrings:identity?4:source.open()==null?3:4,"AllocationHeader",refusedDelete?errorStrings:identity?3:2,"InitMapRecord",refusedDelete?errorStrings:identity?3:2,SLICE,refusedDelete?4*errorStrings:identity?12:8,"FreeIntervalRecord",refusedDelete?errorStrings:2).entrySet()){
             var t=table(access,demand.getKey());require(t.grant().capacity()-t.used()>=demand.getValue(),"Actual terminal diagnostic metadata capacity unavailable: "+demand.getKey());
         }
         ServiceArena selected=serviceArena(source,access);long id=selected.id(),base=selected.base(),extent=selected.extent(),charge=selected.charge();byte[] arena=selected.image();
@@ -530,8 +702,9 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         return R8Product.current().linesAsset("DP10_FinalServiceErrorRegistry.jsonl").stream().anyMatch(row->selected.equals(row.get("code"))&&Json.array(row.get("permitted_service_ids")).contains(service))?selected:"NATIVE.UNCLASSIFIED";
     }
     private record DiagnosticText(long descriptor,long allocation,long payload,long bitmap,long cells,long leases,long init,long lower,long upper,byte[] bytes){}
+    private static long immutableTextExtent(long bytes){return Math.addExact(Math.addExact(Math.addExact((bytes+7)&~7L,32),Math.addExact(bytes,7)/8),7)&~7L;}
     private DiagnosticText diagnosticText(CallbackAccess a,long lower,byte[] bytes)throws IOException{
-        long total=(Math.addExact(Math.addExact(Math.addExact((bytes.length+7L)&~7L,32),Math.addExact(bytes.length,7)/8),7))&~7L;
+        long total=immutableTextExtent(bytes.length);
         return new DiagnosticText(identity(a),identity(a),identity(a),identity(a),identity(a),identity(a),identity(a),lower,Math.addExact(lower,total),bytes);
     }
     private void appendDiagnosticRow(CallbackAccess a,String kind,byte[] bytes)throws IOException{
@@ -575,7 +748,15 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         long row=identity(a),expiry=identity(a),evidenceId=identity(a);
         ClaimBytes observation=claimBytes(a,reservation,first),root=claimBytes(a,reservation,second),hash=claimBytes(a,reservation,third);
         Ref proof=evidence("linux-service-file-identity-claim","ACTUAL_LINUX_FILE_IDENTITY_CLAIM","actual_source_ref",source.evidence().wire(),"actual_terminal_ref",terminal.evidence().wire(),"actual_reservation_ref",reservation.evidence().wire(),"actual_lease",held.lease().id().toString(),"actual_generation",held.lease().generation().toString(),"actual_lease_registry_entry",Long.toString(row),"actual_expiry_evidence",Long.toString(expiry),"actual_grant_expiry",target.local().binding().grant().expiry().toString(),"actual_identity_evidence",Long.toString(evidenceId),"actual_actor",Long.toString(source.actor()),"actual_actor_generation",Long.toString(source.actorGeneration()),"actual_owner_scope",Long.toString(source.scope()),"actual_root_id",held.rootIdentity(),"actual_observation_id",held.observation().artifactId(),"actual_digest",held.identitySha256(),"actual_claim_descriptors",List.of(Long.toString(observation.descriptor()),Long.toString(root.descriptor()),Long.toString(hash.descriptor())));
-        diagnosticReservations.remove(source.token());return new IdentityClaim(observation,root,hash,held.lease().id().longValueExact(),held.lease().generation().longValueExact(),row,expiry,reservation.charge(),evidenceId,proof);
+        diagnosticReservations.remove(source.token());IdentityClaim claim=new IdentityClaim(observation,root,hash,held.lease().id().longValueExact(),held.lease().generation().longValueExact(),row,expiry,reservation.charge(),evidenceId,proof);
+        require(publishedIdentityClaims.putIfAbsent(held,claim)==null,"Actual file identity claim was published twice");return claim;
+    }
+    @Override public synchronized Ref retireDeletedIdentity(Source source,R8LinuxServiceEffects.Result terminal,long retirementId,CallbackAccess a)throws IOException{
+        require(source.delete()!=null&&retirementId>0&&Set.of(R8EffectRuntime.Kind.COMPLETED,R8EffectRuntime.Kind.PARTIAL).contains(terminal.kind())&&Boolean.TRUE.equals(terminal.facts().get("removed"))&&Boolean.TRUE.equals(terminal.facts().get("actual_identity_fd_retired"))&&Boolean.TRUE.equals(terminal.facts().get("actual_name_absence_observed")),"Actual deleted file retirement source differs");
+        FileDelete deleted=source.delete();IdentityClaim claim=deleted.identityClaim();supervisor.verifyControllerNativeProof(claim.proof());Map<String,Object> actualLease=Json.object(terminal.facts().get("actual_identity_lease"));
+        require(deleted.identityKey().lease().id().toString().equals(actualLease.get("id"))&&deleted.identityKey().lease().generation().toString().equals(actualLease.get("generation"))&&publishedIdentityClaims.get(deleted.identityKey())==claim,"Actual delete terminal identity lease differs from published claim");backend.verifyIdentityRetired(deleted.identityKey());
+        Ref proof=evidence("linux-service-file-identity-retirement","ACTUAL_LINUX_FILE_IDENTITY_RETIREMENT","actual_source_ref",source.evidence().wire(),"actual_terminal_ref",terminal.evidence().wire(),"actual_expected_identity_claim_ref",claim.proof().wire(),"actual_identity_lease",actualLease,"actual_retirement_id",Long.toString(retirementId),"actual_path_sha256",Archive.sha256(deleted.relative()));
+        require(publishedIdentityClaims.remove(deleted.identityKey())==claim&&deletedIdentityRetirements.putIfAbsent(source.token(),proof)==null,"Actual deleted identity claim retirement changed");return proof;
     }
     private ClaimBytes claimBytes(CallbackAccess a,DiagnosticReservation r,DiagnosticText text)throws IOException{
         long at=Math.addExact(r.arenaBase(),text.lower());require(Arrays.equals(a.read(at,text.bytes().length),text.bytes()),"Actual identity claim immutable bytes changed");
@@ -584,19 +765,42 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         return new ClaimBytes(text.descriptor(),at,text.bytes().length,text.bytes().length,r.charge(),identity(a));
     }
     @Override public synchronized R8LinuxServiceCallback.Diagnostic diagnostic(Source source,R8LinuxServiceEffects.Result terminal,CallbackAccess a)throws IOException{
-        supervisor.verifyControllerNativeProof(terminal.evidence());boolean unstarted=terminal.start()==R8EffectRuntime.Start.NOT_STARTED&&terminal.kind()==R8EffectRuntime.Kind.NOT_STARTED&&terminal.nativeError()==0&&"RESOURCE.LIMIT".equals(terminal.facts().get("registered_code"))&&Boolean.FALSE.equals(terminal.facts().get("actual_dispatch_started"));require((unstarted||terminal.start()==R8EffectRuntime.Start.STARTED&&terminal.kind()==R8EffectRuntime.Kind.KNOWN_ERROR&&terminal.nativeError()>0)&&settled.containsKey(source.token()),"Actual known diagnostic source or token settlement differs");
-        var reservation=Objects.requireNonNull(diagnosticReservations.get(source.token()),"Actual diagnostic reservation unavailable");String service=source.effect().serviceId(),codeValue=unstarted?"RESOURCE.LIMIT":nativeErrorCode(service,terminal.nativeError()),nativeCode=unstarted?"":Integer.toUnsignedString(terminal.nativeError());
+        supervisor.verifyControllerNativeProof(terminal.evidence());String service=source.effect().serviceId(),registered=terminal.facts().get("registered_code") instanceof String value?value:null;
+        boolean registeredNoDispatch=terminal.nativeError()==0&&registered!=null&&Boolean.FALSE.equals(terminal.facts().get("actual_dispatch_started"))&&R8Product.current().linesAsset("DP10_FinalServiceErrorRegistry.jsonl").stream().anyMatch(row->registered.equals(row.get("code"))&&Json.array(row.get("permitted_service_ids")).contains(service));
+        boolean unstartedNative=terminal.start()==R8EffectRuntime.Start.NOT_STARTED&&terminal.kind()==R8EffectRuntime.Kind.NOT_STARTED&&nativeDeleteRefusal(source,terminal);
+        boolean unstarted=terminal.start()==R8EffectRuntime.Start.NOT_STARTED&&terminal.kind()==R8EffectRuntime.Kind.NOT_STARTED&&(registeredNoDispatch||unstartedNative);
+        boolean startedSemantic=terminal.start()==R8EffectRuntime.Start.STARTED&&terminal.kind()==R8EffectRuntime.Kind.KNOWN_ERROR&&registeredNoDispatch;
+        boolean partialCountedFailure=source.counted()!=null&&terminal.start()==R8EffectRuntime.Start.STARTED&&terminal.kind()==R8EffectRuntime.Kind.PARTIAL&&terminal.nativeError()>0&&Boolean.TRUE.equals(terminal.facts().get("actual_count_known"))&&Boolean.TRUE.equals(terminal.facts().get("actual_cursor_confirmed"))&&Boolean.TRUE.equals(terminal.facts().get("actual_prefix_counter_observed"))&&R8Budget.unsigned(terminal.facts().get("count"))>0;
+        boolean partialDeleteFailure=source.delete()!=null&&terminal.start()==R8EffectRuntime.Start.STARTED&&terminal.kind()==R8EffectRuntime.Kind.PARTIAL&&terminal.nativeError()>0&&Boolean.TRUE.equals(terminal.facts().get("removed"))&&Boolean.TRUE.equals(terminal.facts().get("actual_identity_fd_retired"))&&Boolean.TRUE.equals(terminal.facts().get("actual_name_absence_observed"));
+        boolean changedDelete=source.delete()!=null&&terminal.start()==R8EffectRuntime.Start.STARTED&&terminal.kind()==R8EffectRuntime.Kind.KNOWN_ERROR&&terminal.nativeError()==0&&"INVALIDATED.HANDLE_OR_GENERATION".equals(registered)&&Boolean.FALSE.equals(terminal.facts().get("actual_delete_endpoint_started"))&&Boolean.TRUE.equals(terminal.facts().get("actual_delete_identity_changed"))&&Boolean.TRUE.equals(terminal.facts().get("actual_identity_lease_still_held"));
+        boolean partialOpenFailure=source.open()!=null&&terminal.start()==R8EffectRuntime.Start.STARTED&&terminal.kind()==R8EffectRuntime.Kind.PARTIAL&&terminal.nativeError()>0&&(Boolean.TRUE.equals(terminal.facts().get("created"))||Boolean.TRUE.equals(terminal.facts().get("truncated")))&&Boolean.FALSE.equals(terminal.facts().get("handle_issued"))&&Boolean.TRUE.equals(terminal.facts().get("actual_mutation_confirmed"))&&Boolean.TRUE.equals(terminal.facts().get("actual_name_identity_confirmed"))&&Boolean.TRUE.equals(terminal.facts().get("actual_opened_fd_retired"))&&terminal.facts().get("actual_file_identity") instanceof Map<?,?>;
+        boolean nativeKnown=unstartedNative||terminal.start()==R8EffectRuntime.Start.STARTED&&(terminal.kind()==R8EffectRuntime.Kind.KNOWN_ERROR||partialOpenFailure||partialDeleteFailure||partialCountedFailure)&&terminal.nativeError()>0;
+        require((unstarted||startedSemantic||nativeKnown||changedDelete)&&settled.containsKey(source.token()),"Actual known diagnostic source or token settlement differs");
+        var reservation=Objects.requireNonNull(diagnosticReservations.get(source.token()),"Actual diagnostic reservation unavailable");String codeValue=nativeKnown&&!unstartedNative?nativeErrorCode(service,terminal.nativeError()):registered,nativeCode=nativeKnown?Integer.toUnsignedString(terminal.nativeError()):"";
         var error=R8Product.current().linesAsset("DP10_FinalServiceErrorRegistry.jsonl").stream().filter(row->codeValue.equals(row.get("code"))&&Json.array(row.get("permitted_service_ids")).contains(service)).findFirst().orElseThrow();String category=Json.text(error.get("category"));
         var categoryType=R8Product.current().linesAsset("DP07_ResultTypeRegistry.jsonl").stream().filter(row->"FailureCategory".equals(row.get("id"))).findFirst().orElseThrow();long tag=R8Budget.unsigned(Json.array(Json.object(categoryType.get("definition_template")).get("alternatives")).stream().map(Json::object).filter(row->category.equals(row.get("id"))).findFirst().orElseThrow().get("tag_value"));
         var module=target.local().startupSources().modules().stream().filter(m->source.typedIr().equals(m.inputs().get("typed_ir_ref"))).findFirst().orElseThrow();long type=R8Budget.unsigned(Json.object(supervisor.readNativeAdmissionContent(module.inputs().get("native_registry_ref")).get("type_indices")).get("string"));
-        long life=find(a,table(a,OWNER),source.scope()).word("lifetime_id");var first=diagnosticText(a,reservation.lower(),codeValue.getBytes(StandardCharsets.UTF_8));long secondLower=first.upper()+((-Math.addExact(reservation.arenaBase(),first.upper()))&7);var second=unstarted?null:diagnosticText(a,secondLower,nativeCode.getBytes(StandardCharsets.UTF_8));long end=second==null?first.upper():second.upper();
+        long life=find(a,table(a,OWNER),source.scope()).word("lifetime_id");var first=diagnosticText(a,reservation.lower(),codeValue.getBytes(StandardCharsets.UTF_8));long secondLower=first.upper()+((-Math.addExact(reservation.arenaBase(),first.upper()))&7);var second=nativeKnown?diagnosticText(a,secondLower,nativeCode.getBytes(StandardCharsets.UTF_8)):null;long end=second==null?first.upper():second.upper();
         require(end-reservation.lower()<=192&&end<=reservation.upper(),"Actual diagnostic exceeds pre-dispatch reserved extent");
         Table free=table(a,"FreeIntervalRecord");Row current=rowAt(a,free,reservation.rowOrdinal());require(Arrays.equals(current.bytes(),reservation.free().bytes()),"Actual reserved diagnostic free interval changed before settlement");
         List<byte[]> replacements=new ArrayList<>();long priorId=current.word("interval_id");for(long[] range:List.of(new long[]{current.word("lower"),first.lower()},new long[]{first.upper(),second==null?first.upper():second.lower()},new long[]{end,current.word("upper")}))if(range[0]<range[1]){long id=replacements.isEmpty()?priorId:identity(a);replacements.add(words(id,reservation.arena(),range[0],range[1],current.word("charge_id"),code("ENUM_ALLOC_STATE","LIVE")));}
         long nextUsed=free.used()-1+replacements.size();require(nextUsed<=free.grant().capacity(),"Actual diagnostic free interval split exceeds reserved capacity");List<byte[]> tail=new ArrayList<>(replacements);for(long i=reservation.rowOrdinal()+1;i<free.used();i++)tail.add(rowAt(a,free,i).bytes());
         locked(a,()->{long cursor=reservation.rowOrdinal();for(byte[] bytes:tail){long at=free.grant().backing().address().longValueExact()+cursor*bytes.length;a.compareAndWrite(at,a.read(at,bytes.length),bytes);cursor++;}a.compareAndWrite(free.header()+24,word(free.used()),word(nextUsed));publishDiagnosticText(a,source,reservation,first,type,life);if(second!=null)publishDiagnosticText(a,source,reservation,second,type,life);});
         var observed=evidence("linux-service-diagnostic","ACTUAL_LINUX_SERVICE_TYPED_DIAGNOSTIC","actual_kernel_terminal_ref",terminal.evidence().wire(),"actual_reservation_ref",reservation.evidence().wire(),"code",codeValue,"category",category,"native_code",nativeCode,"actual_code_descriptor",Long.toString(first.descriptor()),"actual_native_descriptor",second==null?"0":Long.toString(second.descriptor()),"actual_code_bytes_ref",retainBytes("linux-diagnostic-code",a.read(reservation.arenaBase()+first.lower(),first.bytes().length)).wire(),"actual_native_code_bytes_ref",second==null?null:retainBytes("linux-diagnostic-native-code",a.read(reservation.arenaBase()+second.lower(),second.bytes().length)).wire());diagnosticReservations.remove(source.token());
-        if(source.open()!=null){var pendingHandle=Objects.requireNonNull(pendingOpen.get(source.token()),"Actual failed open lacks its retained capability reservation");require(Boolean.TRUE.equals(terminal.facts().get("actual_final_openat2_failure"))&&Boolean.TRUE.equals(terminal.facts().get("actual_name_unchanged"))&&Boolean.FALSE.equals(terminal.facts().get("handle_issued"))&&Arrays.equals(a.read(pendingHandle.payload().address(),R8NativeSidecars.stride(CAPABILITY)),new byte[R8NativeSidecars.stride(CAPABILITY)]),"Actual failed open result capability reservation changed");Ref proof=evidence("linux-service-open-unissued-capability","ACTUAL_LINUX_OPEN_UNISSUED_CAPABILITY","actual_reservation_ref",pendingHandle.proof().wire(),"actual_terminal_ref",terminal.evidence().wire(),"actual_diagnostic_ref",observed.wire(),"actual_descriptor_id",Long.toString(pendingHandle.descriptor()),"actual_payload_slot_unused",true);pendingOpen.remove(source.token());refusedOpen.put(source.token(),proof);}
+        if(source.open()!=null){
+            if(unstarted){
+                require(!pendingOpen.containsKey(source.token())&&!refusedOpen.containsKey(source.token())&&Boolean.TRUE.equals(terminal.facts().get("actual_semantic_rejection"))&&Boolean.FALSE.equals(terminal.facts().get("handle_issued")),"Actual unstarted open issued or reserved a result handle");
+                Ref proof=evidence("linux-service-open-unissued-capability","ACTUAL_LINUX_OPEN_UNISSUED_CAPABILITY","actual_source_ref",source.evidence().wire(),"actual_terminal_ref",terminal.evidence().wire(),"actual_diagnostic_ref",observed.wire(),"actual_start_observed",false,"actual_handle_reservation_created",false,"actual_handle_issued",false);supervisor.verifyControllerNativeProof(proof);refusedOpen.put(source.token(),proof);
+            }else if(partialOpenFailure){
+                var pendingHandle=Objects.requireNonNull(pendingOpen.get(source.token()),"Actual partial open lacks its retained capability reservation");boolean created=Boolean.TRUE.equals(terminal.facts().get("created")),truncated=Boolean.TRUE.equals(terminal.facts().get("truncated"));
+                require((created||truncated)&&!(created&&truncated)&&(!created||source.open().mode()==R8LinuxServiceEffects.OpenMode.CREATE_NEW_RW)&&(!truncated||source.open().mode()==R8LinuxServiceEffects.OpenMode.TRUNCATE_EXISTING_W)&&Arrays.equals(a.read(pendingHandle.payload().address(),R8NativeSidecars.stride(CAPABILITY)),new byte[R8NativeSidecars.stride(CAPABILITY)]),"Actual partial open capability reservation or changed-state evidence differs");
+                Ref proof=evidence("linux-service-open-unissued-capability","ACTUAL_LINUX_OPEN_UNISSUED_CAPABILITY","actual_reservation_ref",pendingHandle.proof().wire(),"actual_terminal_ref",terminal.evidence().wire(),"actual_diagnostic_ref",observed.wire(),"actual_descriptor_id",Long.toString(pendingHandle.descriptor()),"actual_created",created,"actual_truncated",truncated,"actual_handle_issued",false,"actual_partial_identity_observed",true);pendingOpen.remove(source.token());refusedOpen.put(source.token(),proof);
+            }else{
+                var pendingHandle=Objects.requireNonNull(pendingOpen.get(source.token()),"Actual failed open lacks its retained capability reservation");boolean finalNativeFailure=Boolean.TRUE.equals(terminal.facts().get("actual_final_openat2_failure"))||Boolean.TRUE.equals(terminal.facts().get("actual_opened_fd_retired"))&&Boolean.TRUE.equals(terminal.facts().get("actual_name_identity_confirmed"));boolean semanticNoDispatch=Boolean.TRUE.equals(terminal.facts().get("actual_semantic_rejection"))&&Boolean.FALSE.equals(terminal.facts().get("actual_dispatch_started"));
+                require((finalNativeFailure||semanticNoDispatch)&&Boolean.TRUE.equals(terminal.facts().get("actual_name_unchanged"))&&Boolean.FALSE.equals(terminal.facts().get("handle_issued"))&&Arrays.equals(a.read(pendingHandle.payload().address(),R8NativeSidecars.stride(CAPABILITY)),new byte[R8NativeSidecars.stride(CAPABILITY)]),"Actual failed open result capability reservation changed");
+                Ref proof=evidence("linux-service-open-unissued-capability","ACTUAL_LINUX_OPEN_UNISSUED_CAPABILITY","actual_reservation_ref",pendingHandle.proof().wire(),"actual_terminal_ref",terminal.evidence().wire(),"actual_diagnostic_ref",observed.wire(),"actual_descriptor_id",Long.toString(pendingHandle.descriptor()),"actual_payload_slot_unused",true);pendingOpen.remove(source.token());refusedOpen.put(source.token(),proof);
+            }
+        }
         return new R8LinuxServiceCallback.Diagnostic(codeValue,category,tag,nativeCode,first.descriptor(),second==null?0:second.descriptor(),observed);
     }
     @Override public synchronized void reserveOpenHandle(Source source,CallbackAccess access)throws IOException{
@@ -650,15 +854,55 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         Successor successor=new Successor(reserved.replacement(),reserved.slot().id(),code("ENUM_VALUE_STATE","MOVED"),proof,canonical);pending.remove(source.token());settled.put(source.token(),successor);return successor;
     }
     @Override public synchronized Ref retireClosedHandle(Source source,R8LinuxServiceEffects.Result terminal,CallbackAccess access)throws IOException{
-        supervisor.verifyControllerNativeProof(terminal.evidence());require("io.handle.close".equals(source.effect().serviceId())&&terminal.kind()==R8EffectRuntime.Kind.COMPLETED&&Boolean.TRUE.equals(terminal.facts().get("actual_handle_closed")),"Actual file close was not confirmed");
-        var key=Json.object(terminal.facts().get("owned_handle"));require(source.handle().id().toString().equals(key.get("id"))&&source.handle().generation().toString().equals(key.get("generation")),"Actual closed handle differs from source generation");
+        supervisor.verifyControllerNativeProof(terminal.evidence());require("io.handle.close".equals(source.effect().serviceId())&&Set.of(R8EffectRuntime.Kind.COMPLETED,R8EffectRuntime.Kind.KNOWN_ERROR,R8EffectRuntime.Kind.PARTIAL).contains(terminal.kind())&&Boolean.TRUE.equals(terminal.facts().get("actual_close_state_known"))&&Boolean.TRUE.equals(terminal.facts().get("actual_handle_closed")),"Actual file close was not confirmed");
+        backend.verifyClosed(source.handle(),source.effect(),terminal);var key=Json.object(terminal.facts().get("owned_handle"));require(source.handle().id().toString().equals(key.get("id"))&&source.handle().generation().toString().equals(key.get("generation")),"Actual closed handle differs from source generation");
         Table descriptors=table(access,DESCRIPTOR);Row current=find(access,descriptors,source.handleDescriptor());long payloadId=current.word("payload_ref");
         var issued=issuedFiles.get(payloadId);require(issued!=null&&issued.handle().equals(source.handle())&&current.word("state")==code("ENUM_VALUE_STATE","LIVE")&&!retiredHandles.containsKey(payloadId),"Actual close descriptor custody differs");
-        List<Row> aliases=new ArrayList<>();for(long i=0;i<descriptors.used();i++){Row candidate=rowAt(access,descriptors,i);if(candidate.word("value_kind")==code("TYPE_KIND_CODE","capability_handle")&&candidate.word("payload_ref")==payloadId&&candidate.word("state")==code("ENUM_VALUE_STATE","LIVE"))aliases.add(candidate);}
-        require(aliases.size()==1&&aliases.get(0).address()==current.address(),"Actual owning file generation has competing live aliases");
-        locked(access,()->access.compareAndWrite(Math.addExact(current.address(),24),word(code("ENUM_VALUE_STATE","LIVE")),word(code("ENUM_VALUE_STATE","CLOSED"))));
-        Row closed=find(access,table(access,DESCRIPTOR),source.handleDescriptor());require(closed.word("state")==code("ENUM_VALUE_STATE","CLOSED"),"Actual file descriptor retirement readback differs");
-        Ref proof=evidence("linux-service-file-capability-retirement","ACTUAL_LINUX_SERVICE_FILE_CAPABILITY_RETIREMENT","actual_source_ref",source.evidence().wire(),"actual_issuance_ref",issued.evidence().wire(),"actual_kernel_terminal_ref",terminal.evidence().wire(),"actual_retired_descriptor_ref",retainBytes("linux-service-closed-capability-descriptor",closed.bytes()).wire(),"actual_payload_slice",Long.toString(payloadId),"actual_handle",source.handle().id().toString(),"actual_generation",source.handle().generation().toString());retiredHandles.put(payloadId,proof);return proof;
+        List<Row> aliases=new ArrayList<>();for(long i=0;i<descriptors.used();i++){Row candidate=rowAt(access,descriptors,i);if(candidate.word("value_kind")==code("TYPE_KIND_CODE","capability_handle")&&candidate.word("payload_ref")==payloadId&&candidate.word("state")==code("ENUM_VALUE_STATE","LIVE")){require(candidate.word("owner_actor_id")==source.actor()&&candidate.word("type_registry_index")==issued.type(),"Actual live file alias owner or type differs");aliases.add(candidate);}}
+        require(aliases.stream().anyMatch(row->row.address()==current.address()),"Actual owning file generation absent from retirement population");
+        locked(access,()->{for(Row alias:aliases)access.compareAndWrite(alias.address()+24,word(code("ENUM_VALUE_STATE","LIVE")),word(code("ENUM_VALUE_STATE",alias.address()==current.address()?"CLOSED":"INVALIDATED")));});
+        List<Object> retired=new ArrayList<>();for(Row alias:aliases){Row actual=find(access,table(access,DESCRIPTOR),alias.word("descriptor_id"));require(actual.word("state")==code("ENUM_VALUE_STATE",alias.address()==current.address()?"CLOSED":"INVALIDATED"),"Actual file alias retirement readback differs");retired.add(retainBytes("linux-service-closed-capability-descriptor",actual.bytes()).wire());}
+        Ref proof=evidence("linux-service-file-capability-retirement","ACTUAL_LINUX_SERVICE_FILE_CAPABILITY_RETIREMENT","actual_source_ref",source.evidence().wire(),"actual_issuance_ref",issued.evidence().wire(),"actual_kernel_terminal_ref",terminal.evidence().wire(),"actual_retired_descriptor_refs",retired,"actual_payload_slice",Long.toString(payloadId),"actual_handle",source.handle().id().toString(),"actual_generation",source.handle().generation().toString());retiredHandles.put(payloadId,proof);return proof;
+    }
+    @Override public synchronized Ref holdUnknownClose(Source source,long sourceSite,Ref observation,Ref backendHold,CallbackAccess a)throws IOException{
+        require("io.handle.close".equals(source.effect().serviceId()),"Actual UNKNOWN close source differs");supervisor.verifyControllerNativeProof(observation);supervisor.verifyControllerNativeProof(backendHold);
+        Occurrence now=occurrence(sourceSite,a);require(now.actor()==source.actor()&&now.generation()==source.actorGeneration()&&now.scope()==source.scope()&&now.sequence()==source.semanticSequence()&&now.ordinal()==source.ordinal()&&now.reservation()==source.outcomeReservation(),"Actual UNKNOWN close occurrence changed");
+        Table descriptors=table(a,DESCRIPTOR);Row token=find(a,descriptors,source.token()),handle=find(a,descriptors,source.handleDescriptor()),value=payload(a,handle,"CAPABILITY_PAYLOAD",CAPABILITY);long payloadId=handle.word("payload_ref");
+        require(token.word("payload_ref")==source.tokenPayload()&&token.word("owner_actor_id")==source.actor()&&token.word("scope_id")==source.scope()&&value.word("handle")==source.handle().id().longValueExact()&&value.word("generation")==source.handle().generation().longValueExact()&&value.word("owner_actor")==source.actor(),"Actual UNKNOWN close token or handle coordinates differ");
+        var reserved=pending.get(source.token());var completed=settled.get(source.token());long successor=reserved!=null?reserved.replacement():completed==null?0:completed.token(),successorPayload=reserved!=null?reserved.slot().id():completed==null?0:completed.tokenPayload();
+        List<Object> held=new ArrayList<>();for(long i=0;i<descriptors.used();i++){
+            Row row=rowAt(a,descriptors,i);long id=row.word("descriptor_id"),payload=row.word("payload_ref");boolean tokenRow=id==source.token()||id==successor,alias=row.word("value_kind")==code("TYPE_KIND_CODE","capability_handle")&&payload==payloadId;if(!tokenRow&&!alias)continue;
+            require(row.word("owner_actor_id")==source.actor()&&(!tokenRow||row.word("scope_id")==source.scope())&&(id!=successor||payload==successorPayload),"Actual UNKNOWN close affected descriptor identity differs");
+            long state=row.word("state");if(state==code("ENUM_VALUE_STATE","LIVE"))locked(a,()->a.compareAndWrite(row.address()+24,word(state),word(code("ENUM_VALUE_STATE","UNKNOWN"))));
+            held.add(Json.obj("descriptor_id",Long.toString(id),"actual_prior_state",Long.toString(state),"actual_held_descriptor_ref",retainBytes("linux-close-unknown-descriptor",a.read(row.address(),row.bytes().length)).wire()));
+        }
+        Ref retirement=retiredHandles.get(payloadId);return evidence("linux-close-unknown-custody","ACTUAL_LINUX_CLOSE_UNKNOWN_CUSTODY","actual_source_ref",source.evidence().wire(),"actual_occurrence_ref",now.proof().wire(),"actual_controller_observation_ref",observation.wire(),"actual_backend_hold_ref",backendHold.wire(),"actual_held_descriptors",held,"actual_held_successor_payload_ref",reserved==null?null:retainBytes("linux-close-unknown-successor",a.read(reserved.slot().address(),24)).wire(),"actual_prior_token_settlement_ref",completed==null?null:completed.evidence().wire(),"actual_prior_handle_retirement_ref",retirement==null?null:retirement.wire(),"actual_normal_result_publication",false);
+    }
+    @Override public synchronized Ref holdUnknownOpen(Source source,long sourceSite,Ref observation,Ref backendHold,CallbackAccess a)throws IOException{
+        require(source.open()!=null,"Actual UNKNOWN open source differs");supervisor.verifyControllerNativeProof(observation);supervisor.verifyControllerNativeProof(backendHold);
+        Occurrence now=occurrence(sourceSite,a);require(now.actor()==source.actor()&&now.generation()==source.actorGeneration()&&now.scope()==source.scope()&&now.sequence()==source.semanticSequence()&&now.ordinal()==source.ordinal()&&now.reservation()==source.outcomeReservation(),"Actual UNKNOWN open occurrence changed");
+        Table descriptors=table(a,DESCRIPTOR);Row token=find(a,descriptors,source.token());require(token.word("payload_ref")==source.tokenPayload()&&token.word("owner_actor_id")==source.actor()&&token.word("scope_id")==source.scope(),"Actual UNKNOWN open token coordinates differ");
+        var reserved=pending.get(source.token());var completed=settled.get(source.token());var handle=pendingOpen.get(source.token());var issued=issuedByToken.get(source.token());
+        long successorId=reserved!=null?reserved.replacement():completed==null?0:completed.token(),successorPayload=reserved!=null?reserved.slot().id():completed==null?0:completed.tokenPayload();
+        long resultId=handle!=null?handle.descriptor():issued==null?0:issued.descriptor(),resultPayload=handle!=null?handle.payload().id():issued==null?0:issued.payload();
+        var root=source.open();Row rootRow=find(a,descriptors,source.handleDescriptor()),rootValue=payload(a,rootRow,"CAPABILITY_PAYLOAD",CAPABILITY);require(rootValue.word("handle")==root.rootHandle()&&rootValue.word("generation")==root.rootGeneration()&&rootValue.word("scope")==root.rootScope(),"Actual UNKNOWN open rooted scope custody differs");
+        List<Object> rows=new ArrayList<>();for(long i=0;i<descriptors.used();i++){
+            Row row=rowAt(a,descriptors,i);long id=row.word("descriptor_id"),payloadId=row.word("payload_ref");boolean affected=id==source.token()||id==successorId||id==resultId||row.word("value_kind")==code("TYPE_KIND_CODE","capability_handle")&&(payloadId==rootRow.word("payload_ref")||resultPayload>0&&payloadId==resultPayload);
+            if(!affected)continue;
+            require(row.word("owner_actor_id")==source.actor()&&row.word("scope_id")==source.scope(),"Actual UNKNOWN open affected descriptor scope differs");
+            if(id==successorId)require(payloadId==successorPayload,"Actual UNKNOWN successor payload changed");if(id==resultId)require(payloadId==resultPayload,"Actual UNKNOWN opened handle payload changed");
+            long state=row.word("state");if(state==code("ENUM_VALUE_STATE","LIVE"))locked(a,()->a.compareAndWrite(row.address()+24,word(state),word(code("ENUM_VALUE_STATE","UNKNOWN"))));
+            rows.add(Json.obj("descriptor_id",Long.toString(id),"actual_prior_state",Long.toString(state),"actual_held_descriptor_ref",retainBytes("linux-open-unknown-descriptor",a.read(row.address(),row.bytes().length)).wire()));
+        }
+        return evidence("linux-open-unknown-custody","ACTUAL_LINUX_OPEN_UNKNOWN_CUSTODY","actual_source_ref",source.evidence().wire(),"actual_occurrence_ref",now.proof().wire(),"actual_controller_observation_ref",observation.wire(),"actual_backend_hold_ref",backendHold.wire(),"actual_held_descriptors",rows,"actual_held_successor_payload_ref",reserved==null?null:retainBytes("linux-open-unknown-token-slot",a.read(reserved.slot().address(),24)).wire(),"actual_held_capability_payload_ref",handle==null?null:retainBytes("linux-open-unknown-capability-slot",a.read(handle.payload().address(),R8NativeSidecars.stride(CAPABILITY))).wire(),"actual_capability_reservation_ref",handle==null?null:handle.proof().wire(),"actual_prior_token_settlement_ref",completed==null?null:completed.evidence().wire(),"actual_prior_handle_issuance_ref",issued==null?null:issued.evidence().wire(),"actual_normal_result_publication",false);
+    }
+    @Override public synchronized Ref holdUnknownDelete(Source source,R8LinuxServiceEffects.Result terminal,CallbackAccess a)throws IOException{
+        require(source.delete()!=null&&terminal.kind()==R8EffectRuntime.Kind.UNKNOWN&&!settled.containsKey(source.token()),"Actual UNKNOWN rooted delete cannot produce a successor");
+        supervisor.verifyControllerNativeProof(terminal.evidence());var reserved=Objects.requireNonNull(pending.get(source.token()),"Actual UNKNOWN delete token reservation missing");Table descriptorTable=table(a,DESCRIPTOR);
+        Row original=find(a,descriptorTable,source.token());require(original.word("state")==code("ENUM_VALUE_STATE","UNKNOWN")&&original.word("payload_ref")==source.tokenPayload()&&Arrays.equals(a.read(reserved.slot().address(),24),new byte[24]),"Actual UNKNOWN delete token or successor reservation changed");
+        for(long i=0;i<descriptorTable.used();i++)require(rowAt(a,descriptorTable,i).word("descriptor_id")!=reserved.replacement(),"Actual UNKNOWN delete already published a successor");
+        var claim=source.delete().identityClaim();require(claim!=null,"Actual external delete started without a live identity claim");
+        return evidence("linux-delete-unknown-custody","ACTUAL_LINUX_DELETE_UNKNOWN_CUSTODY","actual_source_ref",source.evidence().wire(),"actual_kernel_terminal_ref",terminal.evidence().wire(),"actual_original_token_ref",retainBytes("linux-delete-unknown-original-token",original.bytes()).wire(),"actual_unpublished_successor",Long.toString(reserved.replacement()),"actual_held_successor_payload_ref",retainBytes("linux-delete-unknown-successor-slot",a.read(reserved.slot().address(),24)).wire(),"actual_identity_claim_ref",claim.proof().wire(),"actual_original_token_unknown",true,"actual_successor_published",false);
     }
     @Override public synchronized Ref verifyPublication(Source source,Invocation call,CallbackAccess access)throws IOException{
         var successor=Objects.requireNonNull(settled.get(source.token()),"Actual settled successor unavailable");Occurrence actual=occurrence(call.sourceSite(),access);
@@ -671,7 +915,16 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         if(zeroCounted){settled.remove(source.token());originalContinuations.remove(source.token());}diagnosticReservations.remove(source.token());
         Ref handleProof=null;
         if(source.open()!=null){var issued=issuedByToken.get(source.token());if(issued==null){handleProof=Objects.requireNonNull(refusedOpen.get(source.token()),"Actual file result capability or known no-issuance proof unavailable");supervisor.verifyControllerNativeProof(handleProof);}else{Row handle=descriptor(access,issued.descriptor(),"capability_handle",issued.type(),actual),value=payload(access,handle,"CAPABILITY_PAYLOAD",CAPABILITY);require(handle.word("payload_ref")==issued.payload()&&value.word("handle")==issued.handle().id().longValueExact()&&value.word("generation")==issued.handle().generation().longValueExact()&&value.word("owner_actor")==source.actor()&&value.word("scope")==issued.scope()&&value.word("lifetime")==issued.lifetime(),"Actual file result capability changed before publication");handleProof=issued.evidence();}}
-        else if(source.effect().serviceId().equals("io.handle.close")){Row closed=find(access,table,source.handleDescriptor());handleProof=retiredHandles.get(closed.word("payload_ref"));require(closed.word("state")==code("ENUM_VALUE_STATE","CLOSED")&&handleProof!=null,"Actual closed file capability retirement changed before publication");}
+        else if(source.delete()!=null){
+            var deleted=source.delete();Ref retirement=deletedIdentityRetirements.get(source.token());
+            if(retirement!=null){
+                require(deleted.identityKey()!=null&&!publishedIdentityClaims.containsKey(deleted.identityKey()),"Actual deleted identity claim remains active at publication");
+                backend.verifyIdentityRetired(deleted.identityKey());supervisor.verifyControllerNativeProof(retirement);handleProof=retirement;
+            }else if(deleted.identityKey()!=null){
+                require(publishedIdentityClaims.get(deleted.identityKey())==deleted.identityClaim(),"Actual known delete failure changed identity claim custody");backend.verifyIdentityHeld(deleted.identityKey());handleProof=deleted.identityClaim().proof();
+            }else handleProof=source.evidence();
+        }
+        else if(source.effect().serviceId().equals("io.handle.close")){Row closed=find(access,table,source.handleDescriptor());handleProof=retiredHandles.get(closed.word("payload_ref"));require(closed.word("state")==code("ENUM_VALUE_STATE","CLOSED")&&handleProof!=null,"Actual closed file capability retirement changed before publication");for(long i=0;i<table.used();i++){Row alias=rowAt(access,table,i);require(alias.word("payload_ref")!=closed.word("payload_ref")||alias.word("value_kind")!=code("TYPE_KIND_CODE","capability_handle")||alias.word("state")!=code("ENUM_VALUE_STATE","LIVE"),"Actual closed handle alias remains live at publication");}}
         return evidence("linux-service-publication-custody","ACTUAL_LINUX_SERVICE_PUBLICATION_CUSTODY","actual_source_ref",source.evidence().wire(),"actual_successor_ref",successor.evidence().wire(),"actual_occurrence_ref",actual.proof().wire(),"actual_file_capability_ref",handleProof==null?null:handleProof.wire());
     }
 
@@ -697,6 +950,12 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         require(actorWord(outcome,outKind,"outcome_id")==reserved&&actorWord(outcome,outKind,"sequence")==outSequence&&actorWord(outcome,outKind,"evidence_state")==1&&actorWord(outcome,outKind,"actor_id")==actorId&&actorWord(outcome,outKind,"actor_generation")==generation&&actorWord(outcome,outKind,"worker_id")==root.worker().id()&&actorWord(outcome,outKind,"worker_generation")==root.worker().generation()&&actorWord(outcome,outKind,"semantic_site")==site&&actorWord(outcome,outKind,"semantic_sequence")==sequence&&actorWord(outcome,outKind,"admission_ordinal")==0&&actorWord(outcome,outKind,"occurrence_slot_id")==step.word("slot_id").longValueExact()&&actorWord(outcome,outKind,"occurrence_charge_id")==declared.occurrences().charge()&&actorWord(outcome,outKind,"ring_charge_id")==ring.rows().charge()&&actorWord(outcome,outKind,"ledger_generation")==target.local().binding().runtime().generation(),"Actual semantic outcome reservation differs");
         Ref proof=evidence("linux-service-active-occurrence","ACTUAL_LINUX_NATIVE_SERVICE_OCCURRENCE","source_site",Long.toString(site),"actual_worker_ref",retainBytes("linux-service-worker",worker).wire(),"actual_actor_ref",retainBytes("linux-service-actor",actor).wire(),"actual_owner_ref",retainBytes("linux-service-owner",owner.bytes()).wire(),"actual_depth_ref",retainBytes("linux-service-depth",depth.bytes()).wire(),"actual_occurrence_ref",retainBytes("linux-service-occurrence",raw).wire(),"actual_outcome_ref",retainBytes("linux-service-outcome",outcome).wire());
         return new Occurrence(actorId,generation,scope,root.worker().id(),root.worker().generation(),sequence,admissionOrdinal,reserved,outSequence,proof);
+    }
+    private Row deleteRootDescriptor(CallbackAccess a,long id,long type,Occurrence source)throws IOException{
+        Row actual=find(a,table(a,DESCRIPTOR),id);long state=actual.word("state");
+        require(actual.word("value_kind")==code("TYPE_KIND_CODE","capability_handle")&&actual.word("type_registry_index")==type&&actual.word("owner_actor_id")==source.actor()&&actual.word("scope_id")==source.scope(),"Actual delete ROOT descriptor type or owner custody differs");
+        require(state==code("ENUM_VALUE_STATE","LIVE")||state==code("ENUM_VALUE_STATE","MOVED")||state==code("ENUM_VALUE_STATE","CLOSED")||state==code("ENUM_VALUE_STATE","INVALIDATED"),"Actual delete ROOT descriptor state unresolved");
+        return actual;
     }
     private Row descriptor(CallbackAccess a,long id,String kind,long type,Occurrence source)throws IOException{
         Row value=find(a,table(a,DESCRIPTOR),id);require(value.word("value_kind")==code("TYPE_KIND_CODE",kind)&&value.word("type_registry_index")==type&&value.word("state")==code("ENUM_VALUE_STATE","LIVE")&&value.word("owner_actor_id")==source.actor()&&value.word("scope_id")==source.scope(),"Actual service descriptor type/state/custody differs");return value;

@@ -94,7 +94,7 @@ final class R8LinuxNativeReturnWitness {
                             R8LinuxNativeCallSnapshot before,R8LinuxNativeCallSnapshot after){
         Map<String,Object> p=read(supervisor,abiPlan);
         same("ACTUAL_NATIVE_CONSUMER_WITNESS_PLAN",p.get("kind"),"Exact independent native caller return plan unavailable");
-        require(Set.of("T-LX","T-LA").contains(p.get("target_id")),"Actual Linux return target unavailable");
+        require(Set.of("T-LX","T-LA","T-LR").contains(p.get("target_id")),"Actual Linux return target unavailable");
         require(before!=null&&after!=null&&!before.evidence().equals(after.evidence()),"Actual independent before/after return stops unavailable");
         same("BEFORE",before.phase(),"Actual before-call occurrence differs");same("AFTER",after.phase(),"Actual after-call occurrence differs");
         require(before.programCounter()==before.callAddress()&&after.programCounter()==before.continuation()&&before.callAddress()==after.callAddress()&&

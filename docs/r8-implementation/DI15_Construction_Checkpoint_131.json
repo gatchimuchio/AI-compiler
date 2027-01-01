@@ -1,0 +1,134 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-131",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "117d3cc217ffed7ed4de71393b98a437b4df3a48",
+  "source_commit": "eb31f1f71e2d0de0ba43b14de8a04db16c939b48",
+  "prior_checkpoint_sha256": "f81116d3bacf791dc6009403448a0b1e507d4b14c1776f78082d7df86e103e48",
+  "design_refs": [
+    {
+      "path": "docs/r8/01_AICompiler_R8_要求仕様.jsonl",
+      "sha256": "c4e191de0f0affd7c897842853fb19eadc169c187a634fc7644bb87df85cd0d3"
+    },
+    {
+      "path": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f"
+    },
+    {
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl",
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalDesignClosure_r2.json",
+      "sha256": "7cde3ce6b5034ba3041a43f83afbe3168bb4eafc73d7037125aef4e3a19012aa",
+      "bytes": 81939
+    }
+  ],
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8HostProviders.java",
+      "sha256": "1986534d0433d459a5a41cb0820f8bf0a7fdf5a31601984b768a295bd88f2746",
+      "bytes": 42345
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsGuard.java",
+      "sha256": "0284aca14c6ef7f7658105f8e241b9cc1c9c6617546252e64fff2cc6762db88c",
+      "bytes": 155669
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsSupervisorPeer.java",
+      "sha256": "12328d2fad38cb7a3385c83ae2d52e738faf12b061909bdd43cb04d44f15e92c",
+      "bytes": 44752
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsProtectedMapping.java",
+      "sha256": "94609ee3d5f7a407ad4257f105a26c1911629ff28887c88b7252d488d38e3e6d",
+      "bytes": 90592
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsBootstrapPins.java",
+      "sha256": "200df2c69358f35fb869046b509090ad5e52c95613bfd80f4977875f40d82534",
+      "bytes": 11521
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsInstalledNativeAuthority.java",
+      "sha256": "927a8a9718a5b019e0f3e592da3eab0eeff8e60f70542f16b30778242edfabba",
+      "bytes": 9554
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsLoaderPlan.java",
+      "sha256": "382e8d5a1a4e76db067cf93bd379e6a8a961824d0c57073e00917d2112d5b143",
+      "bytes": 13169
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsGlobalStorage.java",
+      "sha256": "cf8ad5ecc08caa9c9b3d1d634935ed62bd7bed0b3c09059d4ff9ba1c853a6c33",
+      "bytes": 8315
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsInstalledStartupSource.java",
+      "sha256": "62e9e45be99c95d8a0692faf30a06d421ffdd7fb972c671dec0cdb6358c7e47d",
+      "bytes": 37020
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsWorkerAccess.java",
+      "sha256": "051cc5b0f263aba90bec1c4cf6f9314ddd266b57228be5846c45b21a7c52c1f3",
+      "bytes": 15219
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsFileIdentity.java",
+      "sha256": "b47316b6c517ecca4cede85fadedf0185ab7fa69c7ee8ccff17fa63cc615c1a9",
+      "bytes": 16798
+    }
+  ],
+  "construction": {
+    "state": "WINDOWS_NATIVE_TARGET_ADMISSION_EXTENDED_TO_T_WA",
+    "findings": [
+      "Removed x86-64-only implementation gates from the Windows host provider, supervisor peer, and native execution guard. Native execution requires the selected T-WX or T-WA to match the actual native Java supervisor and Windows machine identity.",
+      "Added the ARM64 PE loader-stop context layout and context access path alongside the existing x64 path. The ARM64 CONTEXT size and control, stack pointer, instruction pointer, and debug-register offsets match the installed Windows SDK 10.0.26100.0 winnt.h definition.",
+      "The adopted target population remains unchanged. No design requirement was added for a specific Java class, offset, register, or breakpoint implementation.",
+      "Construction package build succeeded with the repository build script using Java 17. This is a construction result only.",
+      "Preserved cross-target compiler and linker worker execution on the actual Windows host architecture. Only the NATIVE execution domain requires target architecture to equal the physical host; the COMPILER domain requires the worker to match its native supervisor."
+    ],
+    "sdk_context_source": "Windows SDK 10.0.26100.0 um/winnt.h and minwinbase.h",
+    "build": {
+      "command": "git diff --check; bash ./build.sh",
+      "status": "PASS",
+      "java_version": [
+        "openjdk version \"17.0.20.1\" 2026-08-18 LTS",
+        "OpenJDK Runtime Environment Microsoft-14940689 (build 17.0.20.1+1-LTS)",
+        "OpenJDK 64-Bit Server VM Microsoft-14940689 (build 17.0.20.1+1-LTS, mixed mode, sharing)"
+      ],
+      "jar_path": "build/aic.jar",
+      "jar_bytes": 20174098,
+      "jar_sha256": "4b2660551b0684f040962b32a2408655374d419de21e467ea12ed08628cdcd4f"
+    }
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "t_wa_native_execution": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "DI15 remains IN_PROGRESS. Windows selected service provider, callback and endpoint effect adapter, typed terminal settlement, and runtime consumer connection remain disconnected.",
+    "The open DI15 artifact, ABI, runtime, service, host, and target obligations recorded in DI15_Construction_Checkpoint_130 remain open and are not converted to completion by this change.",
+    "No Windows ARM64 runtime or native-control execution was available on this x64 host. No T-WA quality claim is made."
+  ],
+  "git_close": {
+    "remote_main": "117d3cc217ffed7ed4de71393b98a437b4df3a48",
+    "local_head": "eb31f1f71e2d0de0ba43b14de8a04db16c939b48",
+    "ahead": 1,
+    "behind": 0,
+    "commit_or_push": "NOT_PERFORMED",
+    "dirty_sources": "PRESERVED",
+    "protected_untracked_attachments": "PRESERVED"
+  },
+  "asset_classification": {
+    "build/aic.jar": "CURRENT_LOCAL_CONSTRUCTION_OUTPUT_RETAINED",
+    "checkpoint_131": "NEW_LOCAL_DI15_CONSTRUCTION_CHECKPOINT",
+    "ImplementationLedger.jsonl": "ACTIVE_DI15_LEDGER_UPDATED",
+    "existing_source_and_checkpoints": "PRESERVED",
+    ".codex-attachments/": "PROTECTED_UNTOUCHED",
+    "cleanup": "NOT_PERFORMED"
+  }
+}

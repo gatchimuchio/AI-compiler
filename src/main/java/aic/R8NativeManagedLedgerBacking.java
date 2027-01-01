@@ -13,7 +13,11 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
     /** Actual installed Darwin bootstrap must supply and finish the other mapped runtime roots. */
     interface DarwinBootstrap extends Bootstrap {
         R8MacRuntimeBackings runtimeBackings();
-        Ref completeTarget(Prepared prepared,LeaseIdentity lease,R8NativeLocalLedgerReservation.Result reservation,R8MacProtectedMapping.TargetView originalLedger,R8MacRootLedgerAccounting.Result rootAccounting,R8MacGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
+        DarwinLoaderMaterial initializeTarget(Prepared prepared,LeaseIdentity lease,R8NativeLocalLedgerReservation.Result reservation,R8MacProtectedMapping.TargetView originalLedger,R8MacRootLedgerAccounting.Result rootAccounting,R8MacGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
+        Ref completeTarget(Prepared prepared,LeaseIdentity lease,R8NativeLocalLedgerReservation.Result reservation,R8MacProtectedMapping.TargetView originalLedger,R8MacRootLedgerAccounting.Result rootAccounting,R8MacGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,DarwinLoaderMaterial material,Ref actualAnchorPublication,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
+    }
+    record DarwinLoaderMaterial(R8NativeStartupSources.Retained sources,R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,R8NativeLedgerBootstrap.Region scratch,long stackGrant,long stackObservation,Ref inputMapping,Map<String,R8MacGuard.NativeRootGate.LoaderIds> loaderIds){
+        DarwinLoaderMaterial{Objects.requireNonNull(sources);Objects.requireNonNull(memory);Objects.requireNonNull(runtime);Objects.requireNonNull(scratch);loaderIds=Map.copyOf(loaderIds);}
     }
     interface LinuxBootstrap extends Bootstrap {
         R8LinuxStartupBank inputBank();
@@ -108,8 +112,12 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
             var accounting=R8MacRootLedgerAccounting.consume(binding,prepared.heap(),prepared.supervisor(),prepared.ledger(),mapping,local,mac,root,launchCheck);
             DarwinBootstrap darwin=(DarwinBootstrap)bootstrap;R8MacRuntimeBackings physical=Objects.requireNonNull(darwin.runtimeBackings());physical.mapTargets(mac,root,launchCheck);
             Ref loaderStop=mac.advanceLoader(root,launchCheck);
-            Ref endpoint=Objects.requireNonNull(darwin.completeTarget(prepared,actual,local,target,accounting,mac,root,launchCheck));
-            launchCheck.check();prepared.supervisor().verifyControllerNativeProof(endpoint);Map<String,Object> publication=prepared.supervisor().readNativeAdmissionContent(endpoint);require(loaderStop.wire().equals(publication.get("actual_loader_stop_ref"))&&physical.custody().wire().equals(publication.get("actual_ledger_custody_ref"))&&physical.meterBinding().wire().equals(publication.get("actual_actor_meter_binding_ref"))&&physical.meterPrior().wire().equals(publication.get("actual_actor_meter_prior_ref")),"Actual Darwin startup endpoint omitted loader stop, complete runtime mapping custody or actor meter");authority.verifyNativeGate(actual.operationId(),gate);authority.registerDarwinStartup(gate,endpoint);return endpoint;
+            DarwinLoaderMaterial material=Objects.requireNonNull(darwin.initializeTarget(prepared,actual,local,target,accounting,mac,root,launchCheck));
+            Ref actualAnchors=mac.publishWorkerAnchors(root,binding,actual,physical,material.sources(),material.memory(),material.runtime(),material.scratch(),material.stackGrant(),material.stackObservation(),material.inputMapping(),material.loaderIds(),launchCheck);
+            Ref endpoint=Objects.requireNonNull(darwin.completeTarget(prepared,actual,local,target,accounting,mac,root,material,actualAnchors,launchCheck));
+            launchCheck.check();prepared.supervisor().verifyControllerNativeProof(endpoint);Map<String,Object> publication=prepared.supervisor().readNativeAdmissionContent(endpoint);Ref anchors=mac.actualLoaderAnchorPublication();
+            require(anchors!=null&&loaderStop.wire().equals(publication.get("actual_loader_stop_ref"))&&anchors.wire().equals(publication.get("actual_loader_anchor_publication_ref"))&&physical.custody().wire().equals(publication.get("actual_ledger_custody_ref"))&&physical.meterBinding().wire().equals(publication.get("actual_actor_meter_binding_ref"))&&physical.meterPrior().wire().equals(publication.get("actual_actor_meter_prior_ref")),"Actual Darwin startup endpoint omitted loader stop, physical TLV anchor publication, complete runtime mapping custody or actor meter");
+            prepared.supervisor().verifyControllerNativeProof(anchors);authority.verifyNativeGate(actual.operationId(),gate);authority.registerDarwinStartup(gate,endpoint);return endpoint;
         }catch(RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){uncertain=true;throw failure;}
     }
     synchronized R8NativeBootstrapHeap.RootAccountingResult observedRootAccounting(LeaseIdentity actual){

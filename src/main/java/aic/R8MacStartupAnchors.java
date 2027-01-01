@@ -43,9 +43,10 @@ final class R8MacStartupAnchors {
         require("NATIVE_LINK_CONTRIBUTION_OBSERVATION".equals(contribution.get("kind"))&&"OBSERVED".equals(contribution.get("state"))&&linked.original().wire().equals(contribution.get("image_ref")),"Actual Mach linker contribution differs");
         Map<String,Object> closure=read.apply(linked.dependencyClosure());
         require("NativeDependencyClosure".equals(closure.get("kind"))&&grant.target().id.equals(closure.get("target"))&&linked.original().wire().equals(closure.get("root_image_ref")),"Actual Mach loader dependency closure differs");
-        long preferred=R8Budget.unsigned(rootImage.get("linked_image_base")),base=R8Budget.unsigned(rootImage.get("actual_image_base")),slide=Math.subtractExact(base,preferred);
+        var text=Json.array(structure.get("regions")).stream().map(Json::object).filter(r->"__TEXT".equals(r.get("id"))).toList();require(text.size()==1,"Actual retained Mach text region differs");
+        long preferred=number(text.get(0).get("address")),base=rootImage==null?preferred:R8Budget.unsigned(rootImage.get("actual_image_base")),slide=Math.subtractExact(base,preferred);
         long entry=Math.addExact(number(structure.get("entry")),slide);
-        require(entry==number(rootImage.get("actual_entry_address")),"Actual Mach root entry coordinate differs");
+        if(rootImage!=null)require(preferred==number(rootImage.get("linked_image_base"))&&entry==number(rootImage.get("actual_entry_address")),"Actual Mach root entry coordinate differs");
         var symbols=Json.array(contribution.get("symbols")).stream().map(Json::object).toList();
         var relocations=Json.array(contribution.get("relocations")).stream().map(Json::object).toList();
         List<Anchor> anchors=new ArrayList<>();Set<String> names=new HashSet<>();Set<Long> slots=new HashSet<>();
@@ -82,8 +83,92 @@ final class R8MacStartupAnchors {
         require(!anchors.isEmpty(),"Actual Mach runtime loader anchor population unavailable");
         return new R8MacStartupAnchors(executable,linked.contribution(),path,R8FileIdentity.identity(path),preferred,base,entry,file,structure,closure,anchors);
     }
+    Map<String,Object> selectedSource(R8ExecutionGuard.Spec spec,R8Policy.Grant grant,R8MacBootstrapPins.Selection sdk,R8MacBootstrapPins.Debugger debugger,R8SymbolJson.Checkpoint check)throws Exception{
+        require(anchors.stream().allMatch(anchor->anchor.resolver()!=null),"Actual approved Darwin TLV resolver source unavailable before native creation");
+        var linked=prepareAdvance(spec,grant,sdk,debugger,null,check);require(linked.barriers().size()==1,"Actual Darwin generated initializer startup route not constructed");
+        return Json.obj("kind","ACTUAL_DARWIN_LINKED_STARTUP_SOURCE_ADMISSION","actual_executable_ref",executable.wire(),"actual_contribution_ref",contribution.wire(),"actual_executable_identity",identity,"linked_image_base",Long.toString(preferred),"linked_entry",Long.toString(entry-slide),"actual_sdk_source_sha256",sdk.source().sha256(),"actual_approved_system_dependencies",linked.evidence().get("actual_approved_system_dependencies"),"actual_linked_loader_anchors",anchors.stream().map(a->Json.obj("object_id",a.row().get("object_id"),"symbol_id",a.row().get("symbol_id"),"linked_address",Long.toString(a.address()),"linked_descriptor",Long.toString(a.descriptor()),"linked_template",Long.toString(a.template()),"linked_template_offset",Long.toString(a.offset()),"actual_locked_resolver_image_ref",a.resolver().image().wire(),"actual_locked_resolver_provider",a.resolver().provider(),"linked_resolver_symbol",Long.toString(a.resolver().address()))).toList(),"actual_target_image_observed",false);
+    }
     record AdvancePlan(List<Long> barriers,Map<String,Object> evidence){
         AdvancePlan{barriers=List.copyOf(barriers);evidence=Map.copyOf(evidence);}
+    }
+    record ResolvableAnchor(String key,Map<String,Object> source,long address,long descriptor,long thunk,Map<String,Object> actualBinding){
+        ResolvableAnchor{source=Collections.unmodifiableMap(new LinkedHashMap<>(source));actualBinding=Collections.unmodifiableMap(new LinkedHashMap<>(actualBinding));}
+    }
+    record StartupCall(ContentRef abi,ContentRef entry,ContentRef plan,long callAddress,long continuation,long callee,long planAddress,byte[] code,byte[] planBytes,Map<String,Object> observation){
+        StartupCall{code=code.clone();planBytes=planBytes.clone();observation=Collections.unmodifiableMap(new LinkedHashMap<>(observation));}
+    }
+    /** Physical CallPlan source is resolved only from the exact independently
+     * linked root image. A raw address supplied by a receipt is never authority. */
+    Map<String,Object> observePrivateCallPlan(R8GuardSupervisor supervisor,R8MacNative.TargetTask task,R8MacBootstrapPins.Selection sdk,long address,byte[] bytes,R8SymbolJson.Checkpoint check)throws Exception{
+        require(bytes.length==R8NativeHelperPlans.CALL_PLAN_BYTES&&identity.equals(R8FileIdentity.identity(path)),"Actual Darwin immutable CallPlan source extent differs");
+        Map<String,Object> linked=supervisor.readNativeAdmissionContent(ref(contribution));List<Map<String,Object>> selected=Json.array(linked.get("immutable_private_call_plans")).stream().map(Json::object).filter(r->"READ_ONLY_BYTES_OBSERVED".equals(r.get("state"))&&actual(number(r.get("linked_address")))==address).toList();
+        require(selected.size()==1,"Actual Darwin immutable CallPlan lacks exact linked source");var row=selected.get(0);ContentRef source=ContentRef.read(row.get("plan_bytes_ref")),callPlan=ContentRef.read(row.get("call_plan_ref"));long virtual=number(row.get("linked_address"));
+        require(source.present()&&source.sizeBytes()==bytes.length&&source.sha256().equals(row.get("actual_linked_sha256"))&&Arrays.equals(bytes,supervisor.readNativeAdmissionBytes(ref(source)))&&Arrays.equals(bytes,linkedBytes(file,structure,virtual,bytes.length)),"Actual Darwin CallPlan bytes differ from locked image or plan");
+        var region=Json.array(structure.get("regions")).stream().map(Json::object).filter(r->{long base=number(r.get("address")),extent=number(r.get("file_bytes"));return virtual>=base&&virtual-base<=extent&&bytes.length<=extent-(virtual-base);}).toList();
+        require(region.size()==1&&Math.addExact(number(region.get(0).get("file_offset")),virtual-number(region.get(0).get("address")))==number(row.get("file_offset")),"Actual Darwin immutable CallPlan file coordinate differs");
+        var physical=task.nextRegion(address,sdk);require(physical!=null&&physical.includes(address,bytes.length)&&(physical.protection()&3)==1&&Arrays.equals(bytes,read(task,sdk,address,bytes.length,1,2,check)),"Actual held Darwin immutable CallPlan readback differs");
+        var plan=supervisor.readNativeAdmissionContent(ref(callPlan));require("AIC.PrivateFunctionCallPlan/1".equals(plan.get("schema"))&&source.equals(ContentRef.read(plan.get("plan_bytes_ref")))&&R8Budget.unsigned(plan.get("function_registry_index"))==word(bytes,16),"Actual Darwin immutable CallPlan function identity differs");
+        return Json.obj("actual_pinned_image_ref",executable.wire(),"actual_link_contribution_ref",contribution.wire(),"actual_call_plan_ref",callPlan.wire(),"actual_call_plan_bytes_ref",ref(source).wire(),"object_id",row.get("object_id"),"symbol_id",row.get("symbol_id"),"actual_image_slide",Long.toString(slide),"actual_linked_address",Long.toString(virtual),"actual_file_offset",row.get("file_offset"),"actual_mapping_address",Long.toString(physical.address()),"actual_mapping_protection",Integer.toString(physical.protection()),"actual_target_sha256",Archive.sha256(bytes));
+    }
+    StartupCall startupCall(R8ExecutionGuard.Spec spec,R8Policy.Grant grant,R8GuardSupervisor supervisor,R8MacNative.TargetTask task,R8MacBootstrapPins.Selection sdk,R8SymbolJson.Checkpoint check)throws Exception{
+        require(grant.target()==R8Product.Target.T_MX&&task.primaryThreadState(sdk,grant.target()).pc()==entry,"Actual held Darwin EXE startup-call barrier differs");
+        var lease=(R8EffectBroker.Lease)spec.control().get("actualNativeEffectLease");var request=supervisor.readNativeAdmissionContent(lease.plan.payload());var runner=supervisor.readNativeAdmissionContent(ref(ContentRef.read(request.get("runner_ref"))));
+        ContentRef abi=ContentRef.read(runner.get("abi_witness_plan_ref"));var witness=supervisor.readNativeAdmissionContent(ref(abi));require("NATIVE_ABI_WITNESS_PLAN".equals(witness.get("kind"))&&grant.target().id.equals(witness.get("target_id"))&&executable.wire().equals(request.get("artifact_ref")),"Actual Darwin executable ABI witness source differs");
+        ContentRef selectedEntry=ContentRef.read(witness.get("actual_entry_ref"));var linked=supervisor.readNativeAdmissionContent(ref(contribution));List<Map<String,Object>> symbols=Json.array(linked.get("symbols")).stream().map(Json::object).toList();
+        List<Map<String,Object>> marks=symbols.stream().filter(r->r.get("actual_startup_call_marker") instanceof Map<?,?>&&selectedEntry.wire().equals(Json.object(r.get("actual_startup_call_marker")).get("actual_startup_entry_ref"))).toList();
+        require(marks.size()==2,"Actual Darwin startup call marker population unavailable");var before=marker(marks,"BEFORE");var after=marker(marks,"AFTER");var authority=Json.object(before.get("actual_startup_call_marker"));var afterAuthority=Json.object(after.get("actual_startup_call_marker"));String object=Json.text(before.get("object_id"));
+        for(String key:List.of("actual_startup_entry_ref","actual_startup_call_plan_ref","actual_startup_callee_symbol_id","actual_startup_main_symbol_id"))require(Objects.equals(authority.get(key),afterAuthority.get(key)),"Actual Darwin startup paired call marker source differs");require(object.equals(after.get("object_id")),"Actual Darwin startup markers use different objects");
+        String calleeId=Json.text(authority.get("actual_startup_callee_symbol_id")),mainId=Json.text(authority.get("actual_startup_main_symbol_id"));var callee=linkedSymbol(symbols,object,calleeId);var main=linkedSymbol(symbols,object,mainId);
+        long lower=number(before.get("linked_address")),upper=number(after.get("linked_address")),mainAddress=number(main.get("linked_address")),mainBytes=number(main.get("size_bytes")),target=number(callee.get("linked_address"));
+        require(Set.of("main","_main").contains(main.get("native_name"))&&actual(mainAddress)==entry&&lower>=mainAddress&&upper>lower&&upper<=mainAddress+mainBytes,"Actual Darwin startup call marker escapes selected LC_MAIN");
+        List<Map<String,Object>> branches=Json.array(linked.get("relocations")).stream().map(Json::object).filter(r->object.equals(r.get("object_id"))&&calleeId.equals(r.get("target_id"))&&"STATIC_FIELD_OBSERVED".equals(r.get("state"))&&r.get("linked_field_address")!=null&&number(r.get("linked_field_address"))>=lower&&number(r.get("linked_field_address"))<upper).toList();
+        require(branches.size()==1&&"X86_64_RELOC_BRANCH".equals(branches.get(0).get("kind"))&&number(branches.get(0).get("actual_target_address"))==target,"Actual Darwin startup private call relocation binding differs");
+        long virtual=number(branches.get(0).get("linked_field_address"))-1,callAddress=actual(virtual),continuation=Math.addExact(callAddress,5),entryAddress=actual(target);byte[] callCode=linkedBytes(file,structure,virtual,5);
+        require(virtual>=lower&&virtual+5<=upper&&Byte.toUnsignedInt(callCode[0])==0xe8&&Math.addExact(continuation,ByteBuffer.wrap(callCode,1,4).order(ByteOrder.LITTLE_ENDIAN).getInt())==entryAddress&&Arrays.equals(callCode,read(task,sdk,callAddress,5,5,2,check)),"Actual Darwin native startup call bytes or branch target differs");
+        byte[] continuationByte=read(task,sdk,continuation,1,5,2,check),entryByte=read(task,sdk,entryAddress,1,5,2,check);require(Arrays.equals(continuationByte,linkedBytes(file,structure,virtual+5,1))&&Arrays.equals(entryByte,linkedBytes(file,structure,target,1)),"Actual Darwin native call continuation or callee entry differs");
+        ContentRef planRef=ContentRef.read(authority.get("actual_startup_call_plan_ref"));var plan=supervisor.readNativeAdmissionContent(ref(planRef));require(selectedEntry.wire().equals(plan.get("entry_ref"))&&Objects.equals(witness.get("signature_ref"),plan.get("signature_ref")),"Actual Darwin private startup CallPlan signature differs");
+        var plans=Json.array(linked.get("immutable_private_call_plans")).stream().map(Json::object).filter(r->object.equals(r.get("object_id"))&&planRef.wire().equals(r.get("call_plan_ref"))&&"READ_ONLY_BYTES_OBSERVED".equals(r.get("state"))).toList();require(plans.size()==1,"Actual Darwin linked startup CallPlan unavailable");
+        long planAddress=actual(number(plans.get(0).get("linked_address")));byte[] planBytes=read(task,sdk,planAddress,R8NativeHelperPlans.CALL_PLAN_BYTES,1,2,check);var actualPlan=observePrivateCallPlan(supervisor,task,sdk,planAddress,planBytes,check);require(planRef.wire().equals(actualPlan.get("actual_call_plan_ref")),"Actual Darwin startup CallPlan substituted");
+        Map<String,Object> evidence=Json.obj("actual_abi_witness_plan_ref",abi.wire(),"actual_entry_ref",selectedEntry.wire(),"actual_pinned_image_ref",executable.wire(),"actual_link_contribution_ref",contribution.wire(),"actual_private_call_plan",actualPlan,"actual_call_address",Long.toString(callAddress),"actual_call_instruction_sha256",Archive.sha256(callCode),"actual_continuation_address",Long.toString(continuation),"actual_continuation_instruction_sha256",Archive.sha256(continuationByte),"actual_callee_address",Long.toString(entryAddress),"actual_callee_instruction_sha256",Archive.sha256(entryByte),"actual_main_address",Long.toString(entry),"actual_call_executed",false);
+        return new StartupCall(abi,selectedEntry,planRef,callAddress,continuation,entryAddress,planAddress,callCode,planBytes,evidence);
+    }
+    private static Map<String,Object> marker(List<Map<String,Object>> symbols,String phase){var selected=symbols.stream().filter(r->phase.equals(Json.object(r.get("actual_startup_call_marker")).get("native_startup_call_marker"))).toList();require(selected.size()==1&&Set.of("MAP_BYTES_OBSERVED","SYMBOL_BYTES_CORRELATED").contains(selected.get(0).get("state")),"Actual Darwin call marker placement unresolved");return selected.get(0);}
+    private static Map<String,Object> linkedSymbol(List<Map<String,Object>> symbols,String object,String id){var selected=symbols.stream().filter(r->object.equals(r.get("object_id"))&&id.equals(r.get("symbol_id"))&&Set.of("MAP_BYTES_OBSERVED","SYMBOL_BYTES_CORRELATED").contains(r.get("state"))).toList();require(selected.size()==1,"Actual Darwin linked call symbol absent or ambiguous");return selected.get(0);}
+    /** The live descriptor's actual thunk and key must match the independently
+     * locked provider before invoking it on the owning stopped worker. */
+    List<ResolvableAnchor> resolvable(R8MacNative.TargetTask task,R8MacBootstrapPins.Selection sdk,R8Policy.Grant grant,long thread,long stopped,AdvancePlan plan,R8SymbolJson.Checkpoint check)throws Exception{
+        require(stopped==entry&&plan.barriers().size()==1,"Actual Darwin TLV acquisition requires a main entry without pending generated initializer callbacks");
+        Map<String,Object> applied=observeApplied(task,sdk,grant,thread,stopped,plan,check);
+        List<ResolvableAnchor> result=new ArrayList<>();for(Object raw:Json.array(applied.get("actual_anchors"))){
+            var actual=Json.object(raw);String object=Json.text(actual.get("object_id")),symbol=Json.text(actual.get("symbol_id"));
+            Anchor anchor=anchors.stream().filter(a->object.equals(a.row().get("object_id"))&&symbol.equals(a.row().get("symbol_id"))).findFirst().orElseThrow();
+            require(Boolean.TRUE.equals(actual.get("actual_resolver_identity_proved"))&&actual.get("actual_resolver_observation") instanceof Map<?,?>,"Actual Darwin TLV resolver provider not independently established");
+            long descriptor=number(actual.get("actual_tlv_descriptor_address")),thunk=number(actual.get("actual_tlv_thunk_address"));
+            require(descriptor==actual(anchor.descriptor())&&thunk==number(Json.object(actual.get("actual_resolver_observation")).get("actual_resolver_address")),"Actual Darwin TLV thunk binding differs");
+            result.add(new ResolvableAnchor(object+"/"+symbol,anchor.row(),actual(anchor.address()),descriptor,thunk,actual));
+        }
+        require(result.size()==anchors.size(),"Actual Darwin resolvable anchor population incomplete");return List.copyOf(result);
+    }
+    Map<String,Object> publish(R8MacNative.TargetTask task,R8MacBootstrapPins.Selection sdk,ResolvableAnchor anchor,byte[] directory,R8SymbolJson.Checkpoint check)throws Exception{
+        require(directory.length==R8NativeLoaderRoot.BYTES&&identity.equals(R8FileIdentity.identity(path)),"Actual Darwin loader directory or root identity differs");
+        long address=anchor.address();require(Arrays.equals(new byte[directory.length],read(task,sdk,address,directory.length,1,2,check)),"Actual Darwin runtime anchor no longer virgin");
+        int page=task.pageBytes();long first=address&-page,last=Math.addExact(Math.addExact(address,directory.length),page-1L)&-page;
+        List<Map<String,Object>> pages=new ArrayList<>();
+        for(long at=first;at<last;at+=page){
+            check.check();var mapping=task.nextRegion(at,sdk);require(mapping!=null&&mapping.includes(at,page)&&(mapping.protection()&3)==1&&(mapping.maximum()&6)!=6&&Path.of(task.mappedFile(at)).toRealPath().equals(path.toRealPath()),"Actual Darwin immutable anchor page identity differs");
+            int start=Math.toIntExact(Math.max(address,at)-at),end=Math.toIntExact(Math.min(address+directory.length,at+page)-at);
+            byte[] previous=task.remoteBytes(at,page),expected=previous.clone();System.arraycopy(directory,Math.toIntExact(at+start-address),expected,start,end-start);
+            task.protectRemote(at,page,false,1|2|16);var writable=task.nextRegion(at,sdk);
+            require(writable!=null&&writable.includes(at,page)&&(writable.protection()&7)==3,"Actual Darwin copy-on-write anchor protection unavailable");
+            task.writeRemote(at+start,Arrays.copyOfRange(expected,start,end));
+            task.protectRemote(at,page,false,mapping.protection());var restored=task.nextRegion(at,sdk);
+            require(restored!=null&&restored.includes(at,page)&&restored.protection()==mapping.protection(),"Actual Darwin anchor read-only protection failed to restore");
+            if(restored.maximum()!=mapping.maximum()){task.protectRemote(at,page,true,mapping.maximum());restored=task.nextRegion(at,sdk);}
+            require(restored!=null&&restored.includes(at,page)&&restored.protection()==mapping.protection()&&restored.maximum()==mapping.maximum()&&Arrays.equals(expected,task.remoteBytes(at,page)),"Actual Darwin anchor page preservation or maximum protection differs");
+            pages.add(Json.obj("actual_page",Long.toString(at),"actual_prior_sha256",Archive.sha256(previous),"actual_after_sha256",Archive.sha256(expected),"actual_current_protection",Integer.toString(restored.protection()),"actual_maximum_protection",Integer.toString(restored.maximum())));
+        }
+        byte[] actual=task.remoteBytes(address,directory.length);require(Arrays.equals(directory,actual),"Actual Darwin sealed loader directory readback differs");
+        return Json.obj("actual_object_id",anchor.source().get("object_id"),"symbol_id",anchor.source().get("symbol_id"),"actual_address",Long.toString(address),"actual_sha256",Archive.sha256(actual),"actual_page_preservation",pages);
     }
     /** The installed debugger may run only the approved OS loader/system
      * images before trapping every possible generated loader entry.
@@ -143,11 +228,11 @@ final class R8MacStartupAnchors {
         List<Map<String,Object>> points=new ArrayList<>();
         for(long address:barriers){
             byte[] expected=linkedBytes(file,structure,Math.subtractExact(address,slide),1);
-            require(Arrays.equals(expected,read(task,sdk,address,1,5,2,check)),"Actual stopped generated Mach entry bytes differ");
-            points.add(Json.obj("actual_address",Long.toString(address),"actual_first_instruction_byte",HexFormat.of().formatHex(expected)));
+            if(task!=null)require(Arrays.equals(expected,read(task,sdk,address,1,5,2,check)),"Actual stopped generated Mach entry bytes differ");
+            points.add(Json.obj(task==null?"linked_address":"actual_address",Long.toString(task==null?Math.subtractExact(address,slide):address),task==null?"linked_first_instruction_byte":"actual_first_instruction_byte",HexFormat.of().formatHex(expected)));
         }
-        return new AdvancePlan(List.copyOf(barriers),Json.obj("kind","ACTUAL_DARWIN_X64_LOADER_ADVANCE_ADMISSION","source_image_ref",executable.wire(),"actual_approved_system_dependencies",dependencies,
-                "actual_all_generated_loader_entries",points,"actual_tls_origin_anchor_count",Integer.toString(anchors.size()),"actual_generated_export_resolvers_absent",true,"actual_loader_environment_no_override",true));
+        return new AdvancePlan(List.copyOf(barriers),Json.obj("kind",task==null?"ACTUAL_DARWIN_X64_LINKED_ADVANCE_SOURCE":"ACTUAL_DARWIN_X64_LOADER_ADVANCE_ADMISSION","source_image_ref",executable.wire(),"actual_approved_system_dependencies",dependencies,
+                task==null?"linked_all_generated_loader_entries":"actual_all_generated_loader_entries",points,"actual_tls_origin_anchor_count",Integer.toString(anchors.size()),"actual_generated_export_resolvers_absent",true,"actual_loader_environment_no_override",true));
     }
     Map<String,Object> observeLoadedPopulation(R8MacNative.TargetTask task,R8MacBootstrapPins.Selection sdk,R8MacBootstrapPins.Debugger debugger,R8Policy.Grant grant,
                                                Map<String,Object> initialLoader,long stopped,AdvancePlan plan,R8SymbolJson.Checkpoint check)throws Exception{

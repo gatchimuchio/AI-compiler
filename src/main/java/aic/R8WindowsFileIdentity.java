@@ -8,7 +8,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import jdk.incubator.foreign.CLinker;
 import jdk.incubator.foreign.FunctionDescriptor;
 import jdk.incubator.foreign.MemoryAccess;
@@ -26,33 +28,48 @@ final class R8WindowsFileIdentity {
     private static final MemoryAddress NULL = MemoryAddress.NULL;
     private final Path kernel;
     private final String kernelHash;
-    private final MethodHandle createFile, information, closeHandle, readFile, lastError, finalPath;
+    private final MethodHandle processId, createFile, information, closeHandle, readFile, lastError, finalPath;
 
     R8WindowsFileIdentity(Path kernel, String expectedHash) {
         this.kernel = kernel;
         this.kernelHash = expectedHash;
         verifyKernel(kernel,expectedHash);
-        String arch=System.getProperty("os.arch","");
-        if (!(arch.equals("amd64") || arch.equals("x86_64"))) {
-            throw new AicException("E_ENFORCEMENT_UNAVAILABLE", "Qualified Win64 JDK17 linker required for file identity");
+        String arch=System.getProperty("os.arch","").toLowerCase(Locale.ROOT);
+        if (!Set.of("amd64","x86_64","aarch64","arm64").contains(arch)) {
+            throw new AicException("E_ENFORCEMENT_UNAVAILABLE", "Qualified Windows x64/ARM64 JDK17 linker required for file identity");
         }
-        System.load(kernel.toString());
-        CLinker linker=CLinker.getInstance();
-        createFile=linker.downcallHandle(symbol("CreateFileW"),
-                MethodType.methodType(MemoryAddress.class,MemoryAddress.class,int.class,int.class,MemoryAddress.class,int.class,int.class,MemoryAddress.class),
-                FunctionDescriptor.of(CLinker.C_POINTER,CLinker.C_POINTER,CLinker.C_INT,CLinker.C_INT,CLinker.C_POINTER,CLinker.C_INT,CLinker.C_INT,CLinker.C_POINTER));
-        information=linker.downcallHandle(symbol("GetFileInformationByHandleEx"),
-                MethodType.methodType(int.class,MemoryAddress.class,int.class,MemoryAddress.class,int.class),
-                FunctionDescriptor.of(CLinker.C_INT,CLinker.C_POINTER,CLinker.C_INT,CLinker.C_POINTER,CLinker.C_INT));
-        closeHandle=linker.downcallHandle(symbol("CloseHandle"),MethodType.methodType(int.class,MemoryAddress.class),
-                FunctionDescriptor.of(CLinker.C_INT,CLinker.C_POINTER));
-        readFile=linker.downcallHandle(symbol("ReadFile"),
-                MethodType.methodType(int.class,MemoryAddress.class,MemoryAddress.class,int.class,MemoryAddress.class,MemoryAddress.class),
-                FunctionDescriptor.of(CLinker.C_INT,CLinker.C_POINTER,CLinker.C_POINTER,CLinker.C_INT,CLinker.C_POINTER,CLinker.C_POINTER));
-        lastError=linker.downcallHandle(symbol("GetLastError"),MethodType.methodType(int.class),FunctionDescriptor.of(CLinker.C_INT));
-        finalPath=linker.downcallHandle(symbol("GetFinalPathNameByHandleW"),
-                MethodType.methodType(int.class,MemoryAddress.class,MemoryAddress.class,int.class,int.class),
-                FunctionDescriptor.of(CLinker.C_INT,CLinker.C_POINTER,CLinker.C_POINTER,CLinker.C_INT,CLinker.C_INT));
+        try {
+            System.load(kernel.toString());
+            CLinker linker=CLinker.getInstance();
+            if(CLinker.C_INT.byteSize()!=4||CLinker.C_LONG.byteSize()!=4||CLinker.C_POINTER.byteSize()!=8||CLinker.C_DOUBLE.byteSize()!=8)
+                throw new AicException("E_ENFORCEMENT_UNAVAILABLE", "Actual Windows LLP64 ABI geometry differs");
+            processId=linker.downcallHandle(symbol("GetCurrentProcessId"),MethodType.methodType(int.class),FunctionDescriptor.of(CLinker.C_INT));
+            createFile=linker.downcallHandle(symbol("CreateFileW"),
+                    MethodType.methodType(MemoryAddress.class,MemoryAddress.class,int.class,int.class,MemoryAddress.class,int.class,int.class,MemoryAddress.class),
+                    FunctionDescriptor.of(CLinker.C_POINTER,CLinker.C_POINTER,CLinker.C_INT,CLinker.C_INT,CLinker.C_POINTER,CLinker.C_INT,CLinker.C_INT,CLinker.C_POINTER));
+            information=linker.downcallHandle(symbol("GetFileInformationByHandleEx"),
+                    MethodType.methodType(int.class,MemoryAddress.class,int.class,MemoryAddress.class,int.class),
+                    FunctionDescriptor.of(CLinker.C_INT,CLinker.C_POINTER,CLinker.C_INT,CLinker.C_POINTER,CLinker.C_INT));
+            closeHandle=linker.downcallHandle(symbol("CloseHandle"),MethodType.methodType(int.class,MemoryAddress.class),
+                    FunctionDescriptor.of(CLinker.C_INT,CLinker.C_POINTER));
+            readFile=linker.downcallHandle(symbol("ReadFile"),
+                    MethodType.methodType(int.class,MemoryAddress.class,MemoryAddress.class,int.class,MemoryAddress.class,MemoryAddress.class),
+                    FunctionDescriptor.of(CLinker.C_INT,CLinker.C_POINTER,CLinker.C_POINTER,CLinker.C_INT,CLinker.C_POINTER,CLinker.C_POINTER));
+            lastError=linker.downcallHandle(symbol("GetLastError"),MethodType.methodType(int.class),FunctionDescriptor.of(CLinker.C_INT));
+            finalPath=linker.downcallHandle(symbol("GetFinalPathNameByHandleW"),
+                    MethodType.methodType(int.class,MemoryAddress.class,MemoryAddress.class,int.class,int.class),
+                    FunctionDescriptor.of(CLinker.C_INT,CLinker.C_POINTER,CLinker.C_POINTER,CLinker.C_INT,CLinker.C_INT));
+        } catch (LinkageError | RuntimeException failure) {
+            if (failure instanceof AicException known) throw known;
+            AicException unavailable=new AicException("E_ENFORCEMENT_UNAVAILABLE", "Pinned Win32 filesystem identity bindings unavailable");
+            unavailable.addSuppressed(failure);
+            throw unavailable;
+        }
+        try {
+            long actual=Integer.toUnsignedLong((int)processId.invokeExact());
+            if(actual!=ProcessHandle.current().pid())throw new AicException("E_ENFORCEMENT_UNAVAILABLE", "Actual Windows system ABI process identity differs");
+        } catch(AicException failure){throw failure;}
+        catch(Throwable failure){throw new AicException("E_ENFORCEMENT_UNAVAILABLE", "Actual Windows system ABI call unavailable: "+failure.getClass().getSimpleName());}
         verifyKernel(kernel,expectedHash);
     }
 

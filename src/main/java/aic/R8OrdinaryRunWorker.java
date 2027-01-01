@@ -172,7 +172,7 @@ final class R8OrdinaryRunWorker {
                 }
             }
             require(nativeRuns.size()==oracle.bank().entries().size(),"E_ENFORCEMENT_UNAVAILABLE","The fixed independent input bank did not complete all native observations");
-            if(oracle.mode()==R8RequestOracle.Mode.VERIFY_WITHIN_SCOPE)return refuseKnownStage(R8Product.Stage.VERIFY,prefix+"-verification",fixed.requestEnvelope(),buildProfiles,oracle.mode(),plan.emittedKind(),"Actual D16 independent verdict assembly unavailable");
+            if(oracle.mode()==R8RequestOracle.Mode.VERIFY_WITHIN_SCOPE)return inconclusiveVerification(attemptId,prefix+"-verification",fixed.requestEnvelope(),buildProfiles,oracle.mode(),plan.emittedKind(),nativeRuns,"The required D16 verdict evidence was not produced");
             skip(R8Product.Stage.VERIFY,prefix+"-execute-no-verify",plan.intentPlan(),"Confirmed execute-unverified scope");
         }
         return new Result(Status.PASS,"NONE","Actual requested native build and applicable execution retained",fixed.requestEnvelope(),built.artifact(),buildProfiles,oracle.mode(),plan.emittedKind(),nativeRuns,validated.revision(),validated.terminal());
@@ -391,6 +391,21 @@ final class R8OrdinaryRunWorker {
     private Result refuseKnownStage(R8Product.Stage stage,String id,ContentRef request,List<ContentRef> profiles,R8RequestOracle.Mode mode,R8Product.ArtifactKind kind,String detail){
         Operation op=journal.open(stage,null,id,refs(request),List.of());var diagnostic=R8StageJournal.Diagnostic.simple(stage,"E_ENFORCEMENT_UNAVAILABLE","ACTUAL_OPERATION_UNAVAILABLE",R8StageJournal.Severity.ERROR,detail,request,R8StageJournal.Effects.NO_EFFECT);
         journal.refuse(op,Status.BLOCKED,List.of(diagnostic),admission);return failure(op,request,profiles,mode,kind,List.of());
+    }
+    private Result inconclusiveVerification(String attemptId,String id,ContentRef request,List<ContentRef> profiles,R8RequestOracle.Mode mode,R8Product.ArtifactKind kind,
+            List<R8NativeRunCoordinator.Result> executions,String detail){
+        List<ContentRef> inputs=new ArrayList<>(refs(request));List<Dependency> predecessors=new ArrayList<>();
+        for(R8NativeRunCoordinator.Result execution:executions){
+            if(execution.stageRecord().present()){
+                inputs.add(execution.stageRecord());
+                predecessors.add(journal.dependency(execution.operation(),DependencyUse.PRIOR_STAGE,execution.stageRecord()));
+            }
+        }
+        Operation op=journal.open(R8Product.Stage.VERIFY,attemptId,id,refs(inputs),predecessors);
+        var diagnostic=R8StageJournal.Diagnostic.simple(R8Product.Stage.VERIFY,"E_ENFORCEMENT_UNAVAILABLE","INCONCLUSIVE",R8StageJournal.Severity.ERROR,
+                detail,request,R8StageJournal.Effects.NO_EFFECT);
+        journal.refuse(op,Status.INCONCLUSIVE,List.of(diagnostic),admission);
+        return failure(op,request,profiles,mode,kind,executions);
     }
     private void finishFailure(Operation op,AicException failure,ContentRef resource){var diagnostic=R8StageJournal.Diagnostic.simple(op.stage(),failure.code(),"RUN_STAGE",R8StageJournal.Severity.ERROR,failure.getMessage(),resource,R8StageJournal.Effects.NO_EFFECT);
         journal.finishWithBindings(op,R8RequestIntake.status(failure),List.of(),List.of(diagnostic),resource);}

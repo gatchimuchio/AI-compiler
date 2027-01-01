@@ -17,7 +17,8 @@ import java.util.function.BiConsumer;
 /** Linux protected, physically populated terminal tables and registered adapter
  * frames. Executable callback installation remains an actual loader-gate action. */
 final class R8LinuxServiceTerminalBootstrap {
-    record Installation(Site site,Ref physicalRegistration,Region providerRow,long directoryGeneration,long directoryGate,byte[] providerImage){
+    record Installation(Site site,Ref physicalRegistration,Region providerRow,long directoryGeneration,long directoryGate,byte[] providerImage)
+            implements R8NativeServiceTerminalInstallation {
         Installation{providerImage=providerImage.clone();}
         @Override public byte[] providerImage(){return providerImage.clone();}
         R8NativeRetainedServicePlan.Callback callback(){return site.source().plan().callback();}
@@ -40,7 +41,7 @@ final class R8LinuxServiceTerminalBootstrap {
 
     static void verifySelected(Binding binding,R8NativeStartupSources.Retained sources){
         for(var selected:sources.services().values()){
-            require(Set.of(R8Product.Target.T_LX,R8Product.Target.T_LA).contains(binding.grant().target())&&SUPPORTED.contains(selected.service())&&selected.plan().callback()!=null,"Actual emitted and registered Linux file/stream callback unavailable: "+selected.service());
+            require(Set.of(R8Product.Target.T_LX,R8Product.Target.T_LA,R8Product.Target.T_LR).contains(binding.grant().target())&&SUPPORTED.contains(selected.service())&&selected.plan().callback()!=null,"Actual emitted and registered Linux file/stream callback unavailable: "+selected.service());
         }
     }
     R8LinuxServiceTerminalBootstrap(Binding binding,R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,R8LinuxRuntimeBackings physical,

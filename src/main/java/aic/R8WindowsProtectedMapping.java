@@ -158,7 +158,10 @@ final class R8WindowsProtectedMapping {
         try{
             R8Policy.Grant grant=request.binding().grant();require(grant.host()==R8Product.Host.WINDOWS&&(request.action()==R8Policy.Action.EXECUTE||request.action()==R8Policy.Action.VERIFY),"Actual Windows native runtime authorization required");grant.require(request.action());grant.require(R8Policy.Action.WRITE_STAGING);
             grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,request.approvedRoot(),true);require(request.maximumCharge()<=grant.profile().cap("native_heap"),"Actual Windows mapping exceeds selected native heap cap");
-            require(System.getProperty("os.name","").startsWith("Windows")&&Set.of("amd64","x86_64").contains(System.getProperty("os.arch","").toLowerCase(Locale.ROOT))&&request.hostFacts().controlArchitecture()==R8HostProviders.Architecture.X86_64,"Actual Win64 control ABI unavailable");
+            R8Product.Target target=grant.target();R8HostProviders.Architecture expected=switch(target){case T_WX->R8HostProviders.Architecture.X86_64;case T_WA->R8HostProviders.Architecture.AARCH64;default->null;};
+            String arch=System.getProperty("os.arch","").toLowerCase(Locale.ROOT);
+            boolean nativeControl=expected==R8HostProviders.Architecture.X86_64?Set.of("amd64","x86_64").contains(arch):expected==R8HostProviders.Architecture.AARCH64&&Set.of("aarch64","arm64").contains(arch);
+            require(expected!=null&&System.getProperty("os.name","").startsWith("Windows")&&nativeControl&&request.hostFacts().controlArchitecture()==expected&&request.hostFacts().nativeArchitecture()==expected,"Actual Windows native control ABI differs from the admitted target");
             api=new Native(request);host=host(request,api,check);authority.verifyHost(request,host.observation());
             rounded=round(request.bytes(),host.observation().pageBytes());require(rounded<=request.maximumCharge(),"Actual page-rounded Windows mapping exceeds reservation ceiling");
         }catch(IOException|RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){var error=unavailable("Actual qualified Windows mapping preflight unavailable",false);error.addSuppressed(failure);throw error;}
@@ -240,8 +243,19 @@ final class R8WindowsProtectedMapping {
 
     private void verifyLiveViewSelection(R8NativeBootstrapHeap heap,Region exact,Ref role,Ref view,R8ProtectedActorAuthority.LiveWindowsRoot live){
         require(heap.binding().equals(request.binding())&&exact.allocation().equals(allocation)&&peer==PeerState.MAPPED&&peerRoot.equals(live.root().birth().identity())
-                &&peerGate.equals(live.gate().evidence())&&freshRole!=null&&freshRole.equals(role)&&peerView!=null
-                &&((state==State.ALLOCATED&&initializedPeer==null&&peerView.observed().equals(view))||(state==State.LOCALLY_PUBLISHED&&initializedPeer!=null&&initializedPeer.observed().equals(view))),"Actual shared Windows live DATA mapping differs or is retired");
+                &&peerGate.equals(live.gate().evidence())&&peerView!=null
+                &&((freshRole!=null&&freshRole.equals(role)&&((state==State.ALLOCATED&&initializedPeer==null&&peerView.observed().equals(view))||(state==State.LOCALLY_PUBLISHED&&initializedPeer!=null&&initializedPeer.observed().equals(view))))
+                ||(freshRole==null&&state==State.LOCALLY_PUBLISHED&&localPublication!=null&&rootAccountingTransaction!=null&&Objects.equals(rootAccountingTarget,view)&&heap.bootstrapRoleAssignment(heap.reservationFor(allocation)).equals(role))),"Actual shared Windows live DATA mapping differs or is retired");
+    }
+
+    /** Source admission reads only the original charged target section, within the requested extent. */
+    synchronized Ref retainIdentitySourceContinuity(R8NativeBootstrapHeap heap,R8GuardSupervisor guard,Region exact,
+                 R8ProtectedActorAuthority.LiveWindowsRoot live,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        require(exact.allocation().equals(allocation)&&exact.address().add(BigInteger.valueOf(exact.bytes())).compareTo(allocation.base().add(BigInteger.valueOf(request.bytes())))<=0,"Actual identity source exceeds original requested protected backing");
+        Ref role=heap.bootstrapRoleAssignment(heap.reservationFor(allocation));
+        Ref view=freshRole==null?rootAccountingTarget:initializedPeer==null?null:initializedPeer.observed();
+        require(view!=null,"Actual initialized identity source target view unavailable");
+        return retainLiveContinuity(heap,guard,exact,role,view,live,check);
     }
 
     /** Pin only a known, still-delegated bootstrap DATA view. The source proves live custody again after release. */
@@ -711,8 +725,8 @@ final class R8WindowsProtectedMapping {
         try(ResourceScope s=ResourceScope.newConfinedScope()){
             MemoryAddress self=api.p("GetCurrentProcess");long pid=Integer.toUnsignedLong(api.i("GetCurrentProcessId"));require(pid==ProcessHandle.current().pid(),"Actual Win32 owner PID differs");
             MemorySegment process=mem(4,s),nativeMachine=mem(4,s);api.ok("IsWow64Process2",self,process.address(),nativeMachine.address());int machine=Short.toUnsignedInt(MemoryAccess.getShort(process)),nativeValue=Short.toUnsignedInt(MemoryAccess.getShort(nativeMachine));
-            int expected=request.hostFacts().nativeArchitecture()==R8HostProviders.Architecture.X86_64?X64:request.hostFacts().nativeArchitecture()==R8HostProviders.Architecture.AARCH64?ARM64:0;
-            require(nativeValue==expected&&((expected==X64&&machine==0)||(expected==ARM64&&machine==X64))&&request.binding().grant().target()==(expected==X64?R8Product.Target.T_WX:R8Product.Target.T_WA),"Actual approved Win64 control/native machine differs");
+            int expected=request.binding().grant().target()==R8Product.Target.T_WX?X64:request.binding().grant().target()==R8Product.Target.T_WA?ARM64:0;
+            require(expected!=0&&nativeValue==expected&&machine==0&&request.hostFacts().controlArchitecture()==request.hostFacts().nativeArchitecture()&&request.hostFacts().nativeArchitecture()==(expected==X64?R8HostProviders.Architecture.X86_64:R8HostProviders.Architecture.AARCH64),"Actual approved Windows control/native machine differs");
             MemorySegment info=mem(48,s);api.call("GetSystemInfo",info.address());int page=MemoryAccess.getIntAtOffset(info,4),granularity=MemoryAccess.getIntAtOffset(info,40);require(page>=4096&&(page&(page-1))==0&&granularity>=page&&(granularity&(granularity-1))==0,"Actual Windows page/allocation geometry unavailable");
             MemorySegment dep=mem(8,s);api.ok("GetProcessMitigationPolicy",self,0,dep.address(),8L);int depFlags=MemoryAccess.getInt(dep);boolean permanent=MemoryAccess.getByteAtOffset(dep,4)!=0;require((depFlags&1)!=0&&permanent,"Actual controller permanent DEP unavailable");
             byte[] sid=tokenSid(api,self,request.binding().grant().profile().cap("per_file_bytes"));Map<String,Object> entries=entryPoints(request,api,check);

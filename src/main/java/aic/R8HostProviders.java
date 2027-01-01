@@ -201,7 +201,8 @@ final class R8HostProviders {
     private static void platform(Installation i,R8Product.Host host){
         HostFacts f=i.facts();
         if(host==R8Product.Host.WINDOWS&&i.facilities() instanceof WindowsFacilities w){
-            require(f.controlArchitecture()==Architecture.X86_64&&f.nativeArchitecture()!=Architecture.RISCV64,"Win64 control ABI required");
+            require(f.controlArchitecture()==f.nativeArchitecture()&&f.nativeArchitecture()!=Architecture.RISCV64,
+                    "Actual Windows native x86-64 or ARM64 control ABI required");
             systemDll(w.kernel32(),"kernel32.dll");systemDll(w.psapi(),"psapi.dll");systemDll(w.advapi(),"advapi32.dll");
             require(w.appContainerSid()!=null&&w.appContainerSid().matches("S-1-15-2(?:-[0-9]+)+")
                     &&w.cpuQuotaCpus()>0&&w.cpuQuotaCpus()<=w.eligibleCpuCount(),"Actual AppContainer/CPU scope unavailable");
@@ -347,7 +348,7 @@ final class R8HostProviders {
             if(!nio)argv.addAll(List.of("--add-modules","jdk.incubator.foreign","--enable-native-access=ALL-UNNAMED"));
             argv.addAll(List.of("-cp",i.supervisorJar().path().toString(),ENTRY));
             String abi=switch(grant.host()){
-                case WINDOWS->"Win64 x86-64";
+                case WINDOWS->f.controlArchitecture()==Architecture.AARCH64?"Windows ARM64":"Microsoft x64";
                 case LINUX->nio?"Linux RV64 NIO/systemd":f.controlArchitecture()==Architecture.RISCV64?"Linux RV64 LP64D":f.controlArchitecture()==Architecture.AARCH64?"Linux AArch64":"System V AMD64";
                 case MACOS->f.controlArchitecture()==Architecture.AARCH64?"Darwin arm64":"Darwin x86-64";
             };

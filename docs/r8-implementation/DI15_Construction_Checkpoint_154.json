@@ -1,0 +1,109 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-154",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "117d3cc217ffed7ed4de71393b98a437b4df3a48",
+  "source_commit": "eb31f1f71e2d0de0ba43b14de8a04db16c939b48",
+  "prior_checkpoint_sha256": "432b398c770dfc6e938606fb516b015fa47c0871202e34739bdba7f902ab5c5c",
+  "design_refs": [
+    {
+      "path": "docs/r8-design/DP15_FinalDesignClosure_r2.json",
+      "sha256": "7cde3ce6b5034ba3041a43f83afbe3168bb4eafc73d7037125aef4e3a19012aa"
+    },
+    {
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl",
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a"
+    },
+    {
+      "path": "docs/r8-design/DP15_ServiceTerminalTransportSupplement.json",
+      "sha256": "f0c0214c05e9e129b52bde2243131faa6f940f446633b3008b912a0297a22aa7"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindings.jsonl",
+      "sha256": "6513c265b74c8716e76b7a50be34455d402315df2bde39358f9fd6f1bfef4fd1"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalRuntimeServiceBindings.jsonl",
+      "sha256": "38b5edfaba7f376921b91466bd96e606070bec37047d7f3504f859bee9bb9ad3"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStartupHelperGuardContract.jsonl",
+      "sha256": "22c672fd3be15a2656bb2c0606864949745574c088655ec2c536a31aff427510"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalTargetArtifactBindings.jsonl",
+      "sha256": "20da544243188ab5426b0545c75dfa6949e54a8c61df5616fa06f72c08b2aaca"
+    },
+    {
+      "path": "docs/r8-design/DP10_FinalServiceRegistry.jsonl",
+      "sha256": "67dddee33bc415bc0e54690b2045c0b899da3209a9f45c5395fb1a49bfd7df2e"
+    },
+    {
+      "path": "docs/r8-design/DP10_FinalServiceErrorRegistry.jsonl",
+      "sha256": "4224964552d8917a95bec151f933c6b1f0be0abea006a1914b26486877aea48d"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedWindowsGuard.jsonl",
+      "sha256": "708794ddd3e189c60e5ae23652ece241c27199e78bbc003ac31cb652b70c731e"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedMacOSGuard.jsonl",
+      "sha256": "fd69c59e390f7279a8457d904707e453bb0b6866b9553e362b4c122ade73a920"
+    },
+    {
+      "path": "docs/r8-design/DP20_ControlPlaneAccounting.jsonl",
+      "sha256": "213f9b4077bee5ec2ed7d572cfe0b3686c566e7d59eedf5eeed37eb851caf5a5"
+    }
+  ],
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8WindowsInstalledStartupSource.java",
+      "sha256": "4bd6ff9fecfb6b28097a1c473425b5a7d3a5373430c6e1aca67914e9eeafa492"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsStartupEndpoint.java",
+      "sha256": "1f06b74d66a8fe02498e7cd34a01b48613d10297c6a75036a31193b5899cdee0"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsGuard.java",
+      "sha256": "c734caa87486a78eb09a29816e23b511c39c70a9a1c36a639bac0b285612e46b"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsIdentityServiceBackings.java",
+      "sha256": "476e5c1be0623c21eaafd320d76d43542b20a0acfc5e1d6c437e6edd7a44a36d"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsIdentitySourceAuthority.java",
+      "sha256": "ed97eddab38061c7707782411b034c31dce0216afe3b133aaed802a83bb4932d"
+    }
+  ],
+  "construction": {
+    "state": "WINDOWS_EMPTY_SERVICE_STARTUP_ENDPOINT_CONNECTED",
+    "findings": [
+      "For an empty retained service population, publishStartup verifies that both the retained source catalog and installed terminal population are empty, then returns the existing guarded Windows startup endpoint publication.",
+      "A service-bearing population without installed callback terminal authority remains rejected before payload release. The callback ticket, dispatch, typed terminal and D20 settlement path remains incomplete.",
+      "This construction step connects startup endpoint publication only. Product execution, native link observation and independent quality remain NOT_RUN."
+    ],
+    "build": {
+      "command": "bash ./build.sh",
+      "jdk": "javac 17.0.20.1",
+      "exit_code": 0,
+      "artifact": {
+        "path": "build/aic.jar",
+        "sha256": "2868ba8bc326a544fa79b8e3363de5b7b3c924cbf2d44201a5b92f7b8d941570",
+        "bytes": 20422801
+      },
+      "diagnostic": "One expected jdk.incubator.foreign warning; embedded R8 design resources: 616 assets, 84126313 bytes."
+    }
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Complete all 7 target × 4 artifact bindings and connect target-specific link, relocation, ABI, loader and independent native consumers.",
+    "Complete runtime-service and memory routes across all seven targets, including Windows physical ticket/effect/typed terminal settlement, Darwin POSIX effect/typed terminal and T-MA, T-LR provider qualification, shared artifacts, foreign calls, global initialization and remaining partial/UNKNOWN populations.",
+    "Real target execution, native observation and independent quality remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

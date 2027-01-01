@@ -281,9 +281,12 @@ final class R8MacNative {
         int stopSignal(){if(!stopped())throw new IllegalStateException("Actual Darwin wait4 observation is not a stop");return (status>>>8)&0xff;}
     }
     static Exit reap(int pid) throws Exception {
+        return reap(pid,false);
+    }
+    static Exit reap(int pid,boolean reportOwnedStop) throws Exception {
         try (ResourceScope s = ResourceScope.newConfinedScope()) {
             MemorySegment status = nativeBuffer(4, s), usage = nativeBuffer(144, s);
-            int rc = integer(WAIT, pid, status.address(), 1, usage.address()); // WNOHANG
+            int rc = integer(WAIT, pid, status.address(), reportOwnedStop?3:1, usage.address()); // WNOHANG, WUNTRACED only during an admitted owned stop
             if (rc == 0) return null;
             require(rc == pid, "wait4 direct child identity unavailable, errno " + error());
             return new Exit(MemoryAccess.getInt(status), timeval(usage, 0), timeval(usage, 16));
@@ -320,6 +323,10 @@ final class R8MacNative {
         // The caller retains this unreaped child and has independently verified its state.
         success(integer(KILL,pid,19),"SIGCONT guarded native image");
     }
+    static void requestCaptureStop(int pid,R8MacBootstrapPins.Debugger sdk)throws Exception{
+        require(pid>0&&R8MacBootstrapPins.supportsLiveStop(sdk)&&sdk.layout().get("sigstop")==17,"Actual Darwin live receipt stop ABI unavailable");
+        success(integer(KILL,pid,17),"SIGSTOP actual owned native capture");
+    }
     /** Only the independently authorized supervisor's existing direct child may
      * be attached. OS refusal is final; no alternate tracing mechanism. */
     private static final class DebugCalls {
@@ -347,6 +354,8 @@ final class R8MacNative {
                     REGION_FILENAME=bind("proc_regionfilename",int.class,I,new Class<?>[]{int.class,long.class,A,int.class},I,L,P,I),
                     VM_REGION=bind("mach_vm_region",int.class,I,new Class<?>[]{int.class,A,A,int.class,A,A,A},I,P,P,I,P,P,P),
                     VM_READ=bind("mach_vm_read_overwrite",int.class,I,new Class<?>[]{int.class,long.class,long.class,long.class,A},I,L,L,L,P),
+                    VM_WRITE=bind("mach_vm_write",int.class,I,new Class<?>[]{int.class,long.class,A,int.class},I,L,P,I),
+                    VM_PROTECT=bind("mach_vm_protect",int.class,I,new Class<?>[]{int.class,long.class,long.class,int.class,int.class},I,L,L,I,I),
                     VM_DEALLOCATE=bind("mach_vm_deallocate",int.class,I,new Class<?>[]{int.class,long.class,long.class},I,L,L);
             static int self(){return MemoryAccess.getInt(CLinker.systemLookup().lookup("mach_task_self_").orElseThrow().asSegment(4,ResourceScope.globalScope()));}
         }
@@ -403,6 +412,61 @@ final class R8MacNative {
             }
         }
         record ThreadState(long id,long pc,long sp,int flavor,int count,String rawSha256,String rawState) { }
+        record RegisterImage(int flavor,int count,byte[] bytes){RegisterImage{bytes=bytes.clone();}String digest(){return Archive.sha256(bytes);}}
+        record ResolverCall(ThreadState saved,RegisterImage extended,long stackPointer,long descriptor,long thunk){}
+        private static RegisterImage registers(int thread,int flavor,int words,boolean optional)throws Exception{
+            try(ResourceScope scope=ResourceScope.newConfinedScope()){
+                MemorySegment bytes=nativeBuffer(Math.multiplyExact(4,words),scope),count=nativeBuffer(4,scope);MemoryAccess.setInt(count,words);
+                int result=integer(Calls.THREAD_GET_STATE,thread,flavor,bytes.address(),count.address());
+                if(optional&&result==4)return null;
+                success(result,"actual Mach register-state readback");int actual=MemoryAccess.getInt(count);require(actual>0&&actual<=words,"Actual Mach register-state extent differs");
+                return new RegisterImage(flavor,actual,Arrays.copyOf(bytes.toByteArray(),Math.multiplyExact(actual,4)));
+            }
+        }
+        private static void setRegisters(int thread,RegisterImage image)throws Exception{
+            try(ResourceScope scope=ResourceScope.newConfinedScope()){
+                MemorySegment bytes=nativeBuffer(image.bytes().length,scope);bytes.copyFrom(MemorySegment.ofArray(image.bytes()));
+                success(integer(Calls.THREAD_SET_STATE,thread,image.flavor(),bytes.address(),image.count()),"actual Mach register-state write");
+            }
+        }
+        /** Request the widest kernel-supported x86 floating/vector state. A
+         * different kernel failure is never treated as an unsupported flavor. */
+        private static RegisterImage extendedRegisters(int thread)throws Exception{
+            // XNU mach/i386/thread_status.h and _structs.h, LP64 word counts.
+            for(int flavor:new int[]{20,17,5}){int words=switch(flavor){case 20->611;case 17->211;default->131;};
+                RegisterImage image=registers(thread,flavor,words,true);if(image!=null){require(image.count()==words,"Actual Darwin floating/vector state word count differs");return image;}}
+            throw new IOException("Actual Darwin x86 floating/vector thread state unavailable");
+        }
+        ResolverCall enterTlvResolver(R8MacBootstrapPins.Selection sdk,long expectedThread,long returnPc,long thunk,long descriptor,long scratch,long extent)throws Exception{
+            require(thunk>0&&descriptor>0&&scratch>0&&extent>=65536&&extent<=Integer.MAX_VALUE&&scratch<=Long.MAX_VALUE-extent,"Actual Darwin TLV resolver call geometry differs");
+            ThreadState saved=primaryThreadState(sdk,R8Product.Target.T_MX);require(saved.id()==expectedThread&&saved.pc()==returnPc,"Actual Darwin resolver call must start from selected primary barrier");
+            Region mapping=nextRegion(scratch,sdk);require(mapping!=null&&mapping.includes(scratch,extent)&&(mapping.protection()&7)==3,"Actual dedicated Darwin resolver scratch mapping unavailable");
+            long stackPointer=((scratch+extent)&~15L)-8;
+            require(stackPointer-scratch>=65528,"Actual Darwin resolver scratch stack is too small");
+            byte[] returnWord=ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(returnPc).array();
+            return withPrimaryThread(thread->{
+                require(threadId(thread)==expectedThread,"Actual Darwin resolver call worker changed");RegisterImage floating=extendedRegisters(thread);
+                byte[] raw=HexFormat.of().parseHex(saved.rawState());ByteBuffer values=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+                require((values.getLong(136)&0x500)==0,"Actual Darwin resolver entry has trap or direction flag set");
+                values.putLong(32,descriptor);values.putLong(56,stackPointer);values.putLong(128,thunk);values.putLong(136,values.getLong(136)&~0x10000L);
+                writeRemote(stackPointer,returnWord);setRegisters(thread,new RegisterImage(saved.flavor(),saved.count(),raw));
+                RegisterImage actual=registers(thread,saved.flavor(),saved.count(),false);require(Arrays.equals(raw,actual.bytes()),"Actual Darwin TLV resolver call register readback differs");
+                return new ResolverCall(saved,floating,stackPointer,descriptor,thunk);
+            });
+        }
+        long restoreTlvResolver(R8MacBootstrapPins.Selection sdk,ResolverCall call)throws Exception{
+            ThreadState actual=primaryThreadState(sdk,R8Product.Target.T_MX);
+            require(actual.id()==call.saved().id()&&actual.pc()==call.saved().pc()&&actual.sp()==call.stackPointer()+8,"Actual Darwin TLV resolver did not return by the selected call ABI");
+            byte[] raw=HexFormat.of().parseHex(actual.rawState());long slot=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).getLong(0);
+            require(slot>0&&(slot&7)==0,"Actual Darwin TLV resolver returned an invalid slot pointer");
+            return withPrimaryThread(thread->{
+                require(threadId(thread)==call.saved().id(),"Actual Darwin resolver return worker differs");
+                RegisterImage saved=new RegisterImage(call.saved().flavor(),call.saved().count(),HexFormat.of().parseHex(call.saved().rawState()));
+                setRegisters(thread,call.extended());setRegisters(thread,saved);
+                require(Arrays.equals(saved.bytes(),registers(thread,saved.flavor(),saved.count(),false).bytes())&&Arrays.equals(call.extended().bytes(),registers(thread,call.extended().flavor(),call.extended().count(),false).bytes()),"Actual Darwin resolver register retirement readback differs");
+                return slot;
+            });
+        }
         record DebugState(long thread,List<Long> addresses,long dr6,long dr7,byte[] raw){
             DebugState{addresses=List.copyOf(addresses);raw=raw.clone();}
         }
@@ -448,6 +512,11 @@ final class R8MacNative {
                 require(index>=0&&observed.thread()==armed.thread()&&status==(1L<<index)&&(observed.dr6()&0xe000)==0&&(observed.dr7()&0xffff00ffL)==enabled
                         &&observed.addresses().subList(0,armed.addresses().size()).equals(armed.addresses()),"Actual Darwin hardware execute breakpoint occurrence differs");return observed;
             });
+        }
+        void clearExecuteBreakpointStatus(R8MacBootstrapPins.Debugger sdk,Breakpoints armed,long pc)throws Exception{
+            DebugState hit=observeExecuteBreakpoint(sdk,armed,pc);
+            withPrimaryThread(thread->{require(threadId(thread)==armed.thread(),"Actual Darwin execute breakpoint worker differs");byte[] raw=hit.raw().clone();ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).putLong(48,hit.dr6()&~15L);
+                setDebugState(thread,sdk,raw);DebugState readback=debugState(thread,sdk);require((readback.dr6()&15)==0&&readback.dr7()==hit.dr7()&&readback.addresses().equals(hit.addresses()),"Actual Darwin breakpoint status retirement differs");return null;});
         }
         DebugState restoreExecuteBreakpoints(R8MacBootstrapPins.Debugger sdk,Breakpoints armed)throws Exception{
             return withPrimaryThread(thread->{
@@ -598,6 +667,19 @@ final class R8MacNative {
                 success(integer(Calls.VM_READ,port,address,(long)bytes,data.address().toRawLongValue(),actual.address()),"mach_vm_read_overwrite actual loader readback");
                 require(MemoryAccess.getLong(actual)==bytes,"Actual Darwin remote read is partial");return data.toByteArray();
             }
+        }
+        void writeRemote(long address,byte[] exact)throws Exception{
+            require(address>0&&exact.length>0&&address<=Long.MAX_VALUE-exact.length,"Actual Darwin remote write extent invalid");verify();
+            try(ResourceScope scope=ResourceScope.newConfinedScope()){
+                MemorySegment data=nativeBuffer(exact.length,scope);data.copyFrom(MemorySegment.ofArray(exact));
+                success(integer(Calls.VM_WRITE,port,address,data.address(),exact.length),"mach_vm_write actual held target");
+                require(Arrays.equals(exact,remoteBytes(address,exact.length)),"Actual Darwin remote write readback differs");
+            }
+        }
+        int pageBytes()throws Exception{int page=integer(PAGE_SIZE);require(page>=4096&&(page&(page-1))==0,"Actual Darwin VM page geometry unavailable");return page;}
+        void protectRemote(long address,long bytes,boolean maximum,int protection)throws Exception{
+            verify();int page=pageBytes();require(address>0&&address%page==0&&bytes>0&&bytes%page==0&&address<=Long.MAX_VALUE-bytes&&(protection&6)!=6,"Actual guarded Darwin memory protection geometry differs");
+            success(integer(Calls.VM_PROTECT,port,address,bytes,maximum?1:0,protection),"mach_vm_protect actual held target");
         }
         private byte[] remoteCString(long address,int maximum,int page)throws Exception{
             java.io.ByteArrayOutputStream name=new java.io.ByteArrayOutputStream();

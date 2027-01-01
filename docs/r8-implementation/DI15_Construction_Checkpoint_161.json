@@ -1,0 +1,51 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-161",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "117d3cc217ffed7ed4de71393b98a437b4df3a48",
+  "source_commit": "eb31f1f71e2d0de0ba43b14de8a04db16c939b48",
+  "prior_checkpoint_sha256": "d3c71ead5a9ba4f4b79c41731276849f73726b3bd289735c993a53bc370b4d2f",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8WindowsGuard.java",
+      "sha256": "cba78b5e2cb3731185036bf25494bcda5d65f861d968c7b6599b1ddb99f40f57"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeServiceTerminalStatePublisher.java",
+      "sha256": "f6ac2848b699849563f4beb8af1d90cd5d895c85bcc497cd00d65f6075be6764"
+    },
+    {
+      "path": "docs/r8-design/DP15_ServiceTerminalTransportSupplement.json",
+      "sha256": "f0c0214c05e9e129b52bde2243131faa6f940f446633b3008b912a0297a22aa7"
+    }
+  ],
+  "construction": {
+    "state": "WINDOWS_SERVICE_PUBLICATION_KIND_RECEIPT_CLASSIFICATION_CORRECTED",
+    "findings": [
+      "The adopted DP15 publication observer accepts publication kinds 1 and 2 at RESULT_PUBLISHED. Kind 2 is the typed UNKNOWN outcome and still has an actual publication receipt and typed capture.",
+      "Windows callback receipt readback now classifies durable kind 1 and kind 2 as typed-publication paths. Kind 3 alone follows suppression and requires a suppression receipt.",
+      "The Windows readback still validates exact ticket/provider/receipt associations, phase obligations, durable ACK timing, and optional suppression-path claim/projection evidence."
+    ]
+  },
+  "build": {
+    "command": "bash ./build.sh",
+    "artifact": {
+      "path": "C:\\Users\\ohira\\.codex\\worktrees\\aic-r6-20261128\\AI-compiler\\build\\aic.jar",
+      "sha256": "97810fd98f05dc0b7e5eb4593c2cc2fb02028958efe45d6f693511d51c97aa80",
+      "bytes": 20434419
+    },
+    "jdk": "javac 17.0.20.1",
+    "exit_code": 0
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Connect Windows stopped callback capture to actual typed ticket dispatch, rooted identity effect, result publication and D20 settlement.",
+    "Complete all seven target by four artifact bindings and actual independent native consumers.",
+    "Complete target-specific runtime, memory/service, ABI and UNKNOWN paths, including T-LR, Darwin/AArch64, shared artifacts, foreign calls, global initialization and remaining service registry bindings.",
+    "Real target execution, native observation and independent quality remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

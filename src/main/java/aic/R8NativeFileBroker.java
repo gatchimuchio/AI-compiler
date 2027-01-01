@@ -60,7 +60,21 @@ final class R8NativeFileBroker {
                   Reg created,Reg truncated,Reg handleIssued,Reg descriptor,Reg handle,Reg handleGeneration,Reg handleScope,Reg handleLifetime,Reg handleTypeIndex,Reg rightsEvidence,Reg registrationEvidence){}
     record Deleted(Reg disposition,Reg nativeCode,Reg observation,Reg rootIdentity,Reg parentIdentity,Reg namespaceGuard,Reg fileIdentity,Reg fileGeneration,Reg lease,Reg leaseGeneration,Reg removed,Reg retirementEvidence){}
     record Observed(Reg disposition,Reg nativeCode,Reg observation,HeldIdentity actual,Bytes observationId,Bytes rootId,Bytes digest){}
-    enum Failure{INVALID_PATH,INVALID_MODE,INVALID_IDENTITY,PERMISSION,RESOURCE_LIMIT,NOT_FOUND,ALREADY_EXISTS,UNSUPPORTED,IDENTITY_CHANGED}
+    enum Failure{INVALID_PATH,INVALID_MODE,INVALID_IDENTITY,PERMISSION,RESOURCE_LIMIT,NOT_FOUND,ALREADY_EXISTS,UNSUPPORTED,IDENTITY_CHANGED,
+        INVALID_INPUT,ACCESS_DENIED,TEMPORARY_UNAVAILABLE,IO_FAILURE,NATIVE_UNCLASSIFIED,INTERRUPTED}
+    /** Stable private callback tags for registered rooted-file service errors. */
+    static long serviceFailureTag(Failure failure){return switch(failure){
+        case INVALID_PATH->1;case INVALID_MODE->2;case INVALID_IDENTITY->3;case PERMISSION->4;case RESOURCE_LIMIT->5;
+        case NOT_FOUND->6;case ALREADY_EXISTS->7;case UNSUPPORTED->8;case IDENTITY_CHANGED->9;case INVALID_INPUT->10;
+        case ACCESS_DENIED->11;case TEMPORARY_UNAVAILABLE->12;case IO_FAILURE->13;case NATIVE_UNCLASSIFIED->14;case INTERRUPTED->15;
+    };}
+    static String serviceFailureCode(long tag){return switch(Math.toIntExact(tag)){
+        case 1->"IO.INVALID_PATH";case 2->"IO.UNSUPPORTED_MODE";case 3,9->"INVALIDATED.HANDLE_OR_GENERATION";
+        case 4->"ADMISSION.PERMISSION";case 5->"RESOURCE.LIMIT";case 6->"IO.NOT_FOUND";case 7->"IO.ALREADY_EXISTS";
+        case 8->"UNSUPPORTED.PROFILE";case 10->"ADMISSION.INVALID_INPUT";case 11->"IO.ACCESS_DENIED";
+        case 12->"IO.TEMPORARY_UNAVAILABLE";case 13->"IO.FAILURE";case 14->"NATIVE.UNCLASSIFIED";
+        case 15->"INTERRUPTED.ACTUAL_INTERRUPT";default->throw invalid("Unregistered rooted-file failure tag");
+    };}
     /** DP07 EffectValue tag: COMPLETED 0, KNOWN_ERROR 1, PARTIAL 2, NOT_STARTED 3, UNKNOWN 4. */
     record Terminal(Reg completion,Reg observation,Reg errorCode){}
     record Result(Reg completion,Reg observation,Reg errorCode,List<Reg> normal,List<Reg> partial){Result{normal=List.copyOf(normal);partial=List.copyOf(partial);}}
@@ -190,7 +204,10 @@ final class R8NativeFileBroker {
     private static void terminal(R8WordBuilder b,Terminal actual,Reg expected,Output out,Label unknown){
         equal(b,actual.completion(),expected,unknown);nonzero(b,actual.observation(),unknown);Label hasError=b.label("file-terminal-error"),mayError=b.label("file-terminal-optional-error"),ready=b.label("file-terminal-ready");
         b.branchZero(eq(b,expected,b.literal(COMPLETED)),hasError);constant(b,actual.errorCode(),0,unknown);b.jump(ready);
-        b.mark(hasError);b.branchZero(eq(b,expected,b.literal(PARTIAL)),mayError);b.jump(ready);b.mark(mayError);nonzero(b,actual.errorCode(),unknown);b.mark(ready);
+        // EffectOutcome carries the typed ServiceError independently. A zero
+        // native code is valid for a registered semantic rejection with no OS
+        // call, so the outcome tag and protected terminal proof establish E.
+        b.mark(hasError);b.branchZero(eq(b,expected,b.literal(PARTIAL)),mayError);b.jump(ready);b.mark(mayError);b.mark(ready);
         b.move(out.completion(),actual.completion());b.move(out.observation(),actual.observation());b.move(out.error(),actual.errorCode());b.jump(out.done());
     }
     private static void copyUnknown(R8WordBuilder b,Terminal actual,Output out){

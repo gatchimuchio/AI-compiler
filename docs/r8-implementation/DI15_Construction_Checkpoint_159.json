@@ -1,0 +1,50 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-159",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "117d3cc217ffed7ed4de71393b98a437b4df3a48",
+  "source_commit": "eb31f1f71e2d0de0ba43b14de8a04db16c939b48",
+  "prior_checkpoint_sha256": "e29e21014c780ad2c94ba5d62be7ee71b071aef8cde851ba2f8c551ba38f868d",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8RootedFileIdentity.java",
+      "sha256": "babea7fd53a9db1ec99e9e6cee7f093f42de68857648c7145fa241262c79c01d"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxServiceEffects.java",
+      "sha256": "863d08db3c7856d7017c600846b4611b4b80e6332169f9134e5d4c025b258e6a"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsRootedIdentity.java",
+      "sha256": "b3d8f4ae4b3fea639ef38e1591d0b4dd3a6173fc24e9d47e6979644a090d68db"
+    }
+  ],
+  "construction": {
+    "state": "TARGET_NATIVE_FILE_IDENTITY_CONTRACT_ADDED",
+    "findings": [
+      "Added one target-neutral rooted-file identity contract. Linux identity remains the native device/inode tuple and Windows identity remains volume serial plus the complete 128-bit FileId. No lossy POSIX-field projection is used.",
+      "Windows native identity now rejects reparse and device attributes before it can be classified as a regular file.",
+      "JDK 17 construction build passed. This data-model connection is not yet wired into Windows callback dispatch or result publication."
+    ],
+    "build": {
+      "command": "bash ./build.sh",
+      "exit_code": 0,
+      "artifact": {
+        "sha256": "7e130b2cb15cc325c6b3fe3b62a664750b78ddcaf8ce550f4ed8be3180dbe98a",
+        "path": "build/aic.jar"
+      },
+      "jdk": "javac 17.0.20.1"
+    }
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Connect Windows stopped callback capture to actual typed ticket dispatch, rooted identity effect, result publication and D20 settlement.",
+    "Complete all seven target by four artifact bindings and actual independent native consumers.",
+    "Complete remaining target runtime, memory, service, ABI, and UNKNOWN paths.",
+    "Real target execution, native observation, and independent quality remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

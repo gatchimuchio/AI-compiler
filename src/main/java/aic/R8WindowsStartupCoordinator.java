@@ -52,7 +52,8 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
     }
     record TargetMaterial(TargetScope scope,R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,
                           R8WindowsNativeLedgerCustody.Result ledgerCustody,R8NativeReceiptBootstrap.TargetGrant receipts,
-                          R8WindowsServiceTerminalBootstrap.Result serviceTerminals,Ref actualRootManagedAccounting,Ref actualPrimaryStack,Ref startupInputMapping){
+                          R8WindowsServiceTerminalBootstrap.Result serviceTerminals,Ref actualRootManagedAccounting,Ref actualPrimaryStack,Ref startupInputMapping,
+                          R8WindowsRootedIdentity rootedIdentity,Ref rootedIdentityInstallation){
         TargetMaterial{for(Object value:List.of(scope,memory,runtime,ledgerCustody,receipts,serviceTerminals,actualRootManagedAccounting,actualPrimaryStack))Objects.requireNonNull(value);}
     }
     record Ready(TargetMaterial material,Ref actualNativeStartupEndpoint){
@@ -73,6 +74,8 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
         Ref retentionEndpoint(TargetScope actual,R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         /** Bind the physically observed root conversion into the same actual native managed transaction source. */
         Ref attachRootAccounting(Local actual,RuntimeTransactions transactions,R8WindowsRootLedgerAccounting.Result rootAccounting,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
+        default R8WindowsRootedIdentity rootedIdentity(){return null;}
+        default Ref rootedIdentityInstallation(){return null;}
         /** Actually install and observe the protected startup endpoint used by generated native code. */
         default Ref publishStartup(TargetMaterial actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
             return R8WindowsStartupEndpoint.publish(actual,actual.startupInputMapping(),check);
@@ -402,7 +405,7 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
                 }
                 receiptBacking.retention().attach(receipts);
                 Ref primaryStack=observePrimaryStack(scope,runtime);
-                material=new TargetMaterial(scope,memory,runtime,custody,receipts,serviceTerminals,rootManaged,primaryStack,startupInput);
+                material=new TargetMaterial(scope,memory,runtime,custody,receipts,serviceTerminals,rootManaged,primaryStack,startupInput,provider.rootedIdentity(),provider.rootedIdentityInstallation());
                 Ref startup=Objects.requireNonNull(provider.publishStartup(material,check));
                 verifyStartupPublication(material,startup);
                 supervisor.nativeActorAuthority().registerWindowsStartup(proof,startup);

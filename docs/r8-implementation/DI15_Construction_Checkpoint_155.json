@@ -1,0 +1,65 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-155",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "117d3cc217ffed7ed4de71393b98a437b4df3a48",
+  "source_commit": "eb31f1f71e2d0de0ba43b14de8a04db16c939b48",
+  "prior_checkpoint_sha256": "e76aa76baf4744cbb2258760fe7132d2c4c80486fbc00f57477de528ee75e533",
+  "design_refs": [
+    {
+      "path": "docs/r8-design/DP15_FinalDesignClosure_r2.json",
+      "sha256": "7cde3ce6b5034ba3041a43f83afbe3168bb4eafc73d7037125aef4e3a19012aa"
+    },
+    {
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl",
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalTargetArtifactBindings.jsonl",
+      "sha256": "20da544243188ab5426b0545c75dfa6949e54a8c61df5616fa06f72c08b2aaca"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedWindowsGuard.jsonl",
+      "sha256": "708794ddd3e189c60e5ae23652ece241c27199e78bbc003ac31cb652b70c731e"
+    }
+  ],
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8WindowsStartupEndpoint.java",
+      "sha256": "44615186a473c0774fae04bb11024105c7fef12da6863d935d11372a66f22c7a"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsInstalledStartupSource.java",
+      "sha256": "df66b4df5934d0c1eb49b5e9c08b44df811378620d02195bc42e115be69a122e"
+    }
+  ],
+  "construction": {
+    "state": "WINDOWS_STARTUP_ENDPOINT_REJECTS_UNCONNECTED_SERVICE_POPULATIONS",
+    "findings": [
+      "The guarded Windows startup endpoint itself now requires both the retained service-source population and installed service-terminal population to be empty before publishing the endpoint used for payload release.",
+      "The check is enforced at the startup endpoint consumer, so the generic coordinator default cannot release a service-bearing Windows payload without a connected callback dispatcher.",
+      "JDK 17 one-pass BUILD succeeded. Product execution, native link observation and independent quality remain NOT_RUN. Windows service ticket, dispatch, typed terminal and D20 settlement remain incomplete."
+    ],
+    "build": {
+      "command": "bash ./build.sh",
+      "jdk": "javac 17.0.20.1",
+      "exit_code": 0,
+      "artifact": {
+        "path": "build/aic.jar",
+        "sha256": "cd40fcd8992e8cf00642f3a44120855ae1121c8cded30152277ffbca1a223c50",
+        "bytes": 20422793
+      },
+      "diagnostic": "One expected jdk.incubator.foreign warning; embedded R8 design resources: 616 assets, 84126313 bytes."
+    }
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Complete all 7 target × 4 artifact bindings and connect target-specific link, relocation, ABI, loader and independent native consumers.",
+    "Complete runtime-service and memory routes across all seven targets, including Windows physical ticket/effect/typed terminal settlement, Darwin POSIX effect/typed terminal and T-MA, T-LR provider qualification, shared artifacts, foreign calls, global initialization and remaining partial/UNKNOWN populations.",
+    "Real target execution, native observation and independent quality remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

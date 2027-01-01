@@ -26,6 +26,15 @@ final class R8LinuxServiceCallback {
         FileIdentityObservation{Objects.requireNonNull(root);relative=relative.clone();Objects.requireNonNull(admission);}
         @Override public byte[] relative(){return relative.clone();}
     }
+    record DeleteRefusal(R8NativeFileBroker.Failure failure,Ref evidence,int nativeErrno){
+        DeleteRefusal(R8NativeFileBroker.Failure failure,Ref evidence){this(failure,evidence,0);}
+        DeleteRefusal{Objects.requireNonNull(failure);Objects.requireNonNull(evidence);require(nativeErrno>=0,"Actual prestart observed native errno differs");}
+    }
+    record FileDelete(Path root,byte[] relative,R8LinuxServiceEffects.OpenAdmission admission,long rootHandle,long rootGeneration,long rootScope,long rootLifetime,long pathAddress,long pathExtent,
+                      R8LinuxServiceEffects.IdentityKey identityKey,IdentityClaim identityClaim,DeleteRefusal refusal) implements RootedPath {
+        FileDelete{Objects.requireNonNull(root);relative=relative.clone();require((admission==null)!=(refusal==null),"Actual delete admission or known prestart refusal required");require((identityKey==null)==(identityClaim==null),"Actual delete lease and claim availability differ");}
+        @Override public byte[] relative(){return relative.clone();}
+    }
     record ClaimBytes(long descriptor,long address,long length,long extent,long charge,long evidence){}
     record IdentityClaim(ClaimBytes observation,ClaimBytes root,ClaimBytes digest,long lease,long generation,long row,long expiry,long charge,long evidence,Ref proof){}
     record FileOpen(Path root,byte[] relative,R8LinuxServiceEffects.OpenMode mode,R8LinuxServiceEffects.OpenAdmission admission,long handleTypeIndex,
@@ -42,18 +51,18 @@ final class R8LinuxServiceCallback {
 
     record Source(Ref evidence,Ref typedIr,String siteIdentity,R8EffectBroker.EffectKey effect,R8LinuxServiceEffects.HandleKey handle,
                   long handleDescriptor,long actor,long actorGeneration,long scope,long worker,long workerGeneration,long semanticSequence,long ordinal,long outcomeReservation,long outcomeSequence,
-                  long token,long tokenPayload,long domain,long sequence,long predecessor,Map<String,Object> canonicalToken,Ref inputValues,Ref authority,Ref predecessorRef,FileOpen open,CountedBuffer counted,FileIdentityObservation identityObservation){
-        RootedPath rooted(){return open!=null?open:identityObservation;}
-        Source{for(Object v:List.of(evidence,typedIr,siteIdentity,effect,inputValues,authority))Objects.requireNonNull(v);if(open==null&&identityObservation==null)Objects.requireNonNull(handle);canonicalToken=Map.copyOf(canonicalToken);}
+                  long token,long tokenPayload,long domain,long sequence,long predecessor,Map<String,Object> canonicalToken,Ref inputValues,Ref authority,Ref predecessorRef,FileOpen open,CountedBuffer counted,FileIdentityObservation identityObservation,FileDelete delete){
+        RootedPath rooted(){return open!=null?open:identityObservation!=null?identityObservation:delete;}
+        Source{for(Object v:List.of(evidence,typedIr,siteIdentity,effect,inputValues,authority))Objects.requireNonNull(v);require((open==null?0:1)+(identityObservation==null?0:1)+(delete==null?0:1)<=1,"Actual rooted service source has multiple file modes");if(open==null&&identityObservation==null&&delete==null)Objects.requireNonNull(handle);canonicalToken=Map.copyOf(canonicalToken);}
         Source(Ref evidence,Ref typedIr,String siteIdentity,R8EffectBroker.EffectKey effect,R8LinuxServiceEffects.HandleKey handle,
             long handleDescriptor,long actor,long actorGeneration,long scope,long worker,long workerGeneration,long semanticSequence,long ordinal,long outcomeReservation,long outcomeSequence,
             long token,long tokenPayload,long domain,long sequence,long predecessor,Map<String,Object> canonicalToken,Ref inputValues,Ref authority,Ref predecessorRef){
-            this(evidence,typedIr,siteIdentity,effect,handle,handleDescriptor,actor,actorGeneration,scope,worker,workerGeneration,semanticSequence,ordinal,outcomeReservation,outcomeSequence,token,tokenPayload,domain,sequence,predecessor,canonicalToken,inputValues,authority,predecessorRef,null,null,null);
+            this(evidence,typedIr,siteIdentity,effect,handle,handleDescriptor,actor,actorGeneration,scope,worker,workerGeneration,semanticSequence,ordinal,outcomeReservation,outcomeSequence,token,tokenPayload,domain,sequence,predecessor,canonicalToken,inputValues,authority,predecessorRef,null,null,null,null);
         }
         Source(Ref evidence,Ref typedIr,String siteIdentity,R8EffectBroker.EffectKey effect,R8LinuxServiceEffects.HandleKey handle,
             long handleDescriptor,long actor,long actorGeneration,long scope,long worker,long workerGeneration,long semanticSequence,long ordinal,long outcomeReservation,long outcomeSequence,
             long token,long tokenPayload,long domain,long sequence,long predecessor,Map<String,Object> canonicalToken,Ref inputValues,Ref authority,Ref predecessorRef,FileOpen open){
-            this(evidence,typedIr,siteIdentity,effect,handle,handleDescriptor,actor,actorGeneration,scope,worker,workerGeneration,semanticSequence,ordinal,outcomeReservation,outcomeSequence,token,tokenPayload,domain,sequence,predecessor,canonicalToken,inputValues,authority,predecessorRef,open,null,null);
+            this(evidence,typedIr,siteIdentity,effect,handle,handleDescriptor,actor,actorGeneration,scope,worker,workerGeneration,semanticSequence,ordinal,outcomeReservation,outcomeSequence,token,tokenPayload,domain,sequence,predecessor,canonicalToken,inputValues,authority,predecessorRef,open,null,null,null);
         }
     }
     record Successor(long token,long tokenPayload,long originalState,Ref evidence,Map<String,Object> canonicalToken){
@@ -71,24 +80,37 @@ final class R8LinuxServiceCallback {
         Ref begin(Source actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
         default void reserveOpenHandle(Source actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual file capability reservation unavailable");}
         default OpenHandle publishOpenHandle(Source actual,R8LinuxServiceEffects.Result terminal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual file capability issuance unavailable");}
+        default Ref holdUnknownClose(Source source,long sourceSite,Ref observation,Ref backendHold,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual owned close UNKNOWN custody unavailable");}
         default Ref retireClosedHandle(Source actual,R8LinuxServiceEffects.Result terminal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual file capability retirement unavailable");}
         Successor settle(Source actual,long event,R8LinuxServiceEffects.Result terminal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
+        default Successor rejectUnstarted(Source actual,R8LinuxServiceEffects.Result refusal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual unstarted service-token continuation unavailable");}
+        default Ref captureCountedRemainder(Source actual,R8LinuxLinkMeter.CallbackAccess memory,long count)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual receive remainder observation unavailable");}
+        default Ref holdUnknownCounted(Source actual,R8LinuxLinkMeter.CallbackAccess memory,Ref controllerObservation,Ref backendHold,boolean holdHandle)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual counted UNKNOWN custody unavailable");}
         default Ref verifyCountedPrefix(Source actual,R8LinuxLinkMeter.CallbackAccess memory,byte[] expected,long count)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual counted prefix verification unavailable");}
         default Ref verifyCountedRelease(Source actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual counted pin settlement unavailable");}
         default Successor zeroCounted(Source actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual zero-count token transfer unavailable");}
         default Successor rejectCounted(Source actual,R8LinuxServiceEffects.Result refusal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual counted refusal token transfer unavailable");}
+        default DeleteRefusal deleteStartCapacity(Source actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual delete start resource preflight unavailable");}
+        default Ref reserveDeleteRefusalDiagnostic(Source actual,DeleteRefusal refusal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual delete refusal descriptor reservation unavailable");}
         default Ref reserveDiagnostic(Source actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual diagnostic reservation unavailable");}
         default Diagnostic diagnostic(Source actual,R8LinuxServiceEffects.Result terminal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual diagnostic publication unavailable");}
 
         default IdentityClaim publishFileIdentity(Source source,R8LinuxServiceEffects.Result terminal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual immutable file identity claim unavailable");}
+        default Ref retireDeletedIdentity(Source source,R8LinuxServiceEffects.Result terminal,long retirementId,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual deleted file identity retirement unavailable");}
+        default Ref holdUnknownOpen(Source source,long sourceSite,Ref observation,Ref backendHold,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual rooted open UNKNOWN custody unavailable");}
+        default Ref holdUnknownDelete(Source source,R8LinuxServiceEffects.Result terminal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual rooted delete UNKNOWN custody unavailable");}
         Ref verifyPublication(Source actual,Invocation publication,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
     }
     static final class Controller implements R8LinuxLinkMeter.CallbackHandler {
         private R8LinuxServiceTerminalPublisher publisher;
         private final SourceAuthority authority;
-        Controller(R8LinuxStartupCoordinator.Target target,R8EffectBroker.Lease lease,R8NativeServiceEvidenceRegistry registry,R8LinuxServiceEffects backend,
-                   R8LinuxServiceTerminalBootstrap.Installation installation,Bound bound,SourceAuthority authority,long deadline){
-            this.authority=Objects.requireNonNull(authority);publisher=new R8LinuxServiceTerminalPublisher(target,lease,registry,backend,installation,bound,authority,deadline);
+        Controller(R8LinuxStartupCoordinator.Target target,R8EffectBroker.Lease lease,R8NativeServiceEvidenceRegistry registry,R8NativeServiceEffectBackend backend,
+                   R8NativeServiceTerminalInstallation installation,Bound bound,SourceAuthority authority,long deadline){
+            this(R8NativeServiceTerminalContext.fromLinux(target),lease,registry,backend,installation,bound,authority,deadline);
+        }
+        Controller(R8NativeServiceTerminalContext context,R8EffectBroker.Lease lease,R8NativeServiceEvidenceRegistry registry,R8NativeServiceEffectBackend backend,
+                   R8NativeServiceTerminalInstallation installation,Bound bound,SourceAuthority authority,long deadline){
+            this.authority=Objects.requireNonNull(authority);publisher=new R8LinuxServiceTerminalPublisher(context,lease,registry,backend,installation,bound,authority,deadline);
         }
         List<R8LinuxLinkMeter.CallbackRegion> writable(){var ranges=new ArrayList<>(publisher.writable());ranges.addAll(authority.writable());return ranges.stream().distinct().toList();}
         @Override public R8LinuxLinkMeter.CallbackResult invoke(R8LinuxLinkMeter.CallbackEntry actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{if(publisher.retired())publisher=publisher.next(actual,memory);return publisher.invoke(actual,memory);}
@@ -124,6 +146,7 @@ final class R8LinuxServiceCallback {
         String symbol(){return symbol;}
         String name(){return name;}
         Placement placement(){return placement;}
+        byte[] immutablePlan(){return immutable.clone();}
     }
     static final class Invocation {
         private final Bound bound;
@@ -147,7 +170,7 @@ final class R8LinuxServiceCallback {
         /** Retain the actual non-owning typed staging frame before any SSA
          * publication. The protected placement is independently registered at
          * bootstrap; the target's callback arguments cannot select a substitute. */
-        Ref captureProjection(R8GuardSupervisor supervisor,R8LinuxServiceTerminalBootstrap.Installation installed,ReadMemory memory,Ref actualTicket)throws IOException{
+        Ref captureProjection(R8GuardSupervisor supervisor,R8NativeServiceTerminalInstallation installed,ReadMemory memory,Ref actualTicket)throws IOException{
             require(phase()==R8LinuxStreamServiceIssuer.CLAIM&&installed.site().source().equals(bound.site),"Actual typed capture callback source differs");
             supervisor.verifyControllerNativeProof(installed.physicalRegistration());supervisor.verifyControllerNativeProof(actualTicket);
             Map<String,Object> admission=read(supervisor,actualTicket);
@@ -164,7 +187,7 @@ final class R8LinuxServiceCallback {
             require(Arrays.equals(frameImage,memory.read(frame(),frameImage.length))&&Arrays.equals(bitmapImage,memory.read(bitmap(),bitmapImage.length)),"Actual stopped typed capture changed during observation");
             Ref frameRef=supervisor.retainNativeWitnessBytes("linux-service-projection-frame","application/octet-stream",frameImage);
             Ref bitmapRef=supervisor.retainNativeWitnessBytes("linux-service-projection-bitmap","application/octet-stream",bitmapImage);
-            return supervisor.retainMetadata("linux-native-service-projection-readback",Json.obj("kind","ACTUAL_LINUX_NATIVE_SERVICE_PROJECTION_FRAME_READBACK","actual_ticket_reservation_ref",actualTicket.wire(),"actual_provider_registration_ref",installed.physicalRegistration().wire(),"actual_layout_ref",layout.wire(),"actual_frame_ref",frameRef.wire(),"actual_bitmap_ref",bitmapRef.wire(),"actual_frame_backing_receipt",Long.toString(frameBacking.receipt()),"actual_bitmap_backing_receipt",Long.toString(bitmapBacking.receipt()),"actual_effect_event_id",Long.toUnsignedString(word("event")),"actual_result_tag",Long.toUnsignedString(word("tag")),"actual_raw_non_owning_readback",true));
+            return supervisor.retainMetadata("native-service-projection-readback",Json.obj("kind","ACTUAL_NATIVE_SERVICE_PROJECTION_FRAME_READBACK","actual_ticket_reservation_ref",actualTicket.wire(),"actual_provider_registration_ref",installed.physicalRegistration().wire(),"actual_layout_ref",layout.wire(),"actual_frame_ref",frameRef.wire(),"actual_bitmap_ref",bitmapRef.wire(),"actual_frame_backing_receipt",Long.toString(frameBacking.receipt()),"actual_bitmap_backing_receipt",Long.toString(bitmapBacking.receipt()),"actual_effect_event_id",Long.toUnsignedString(word("event")),"actual_result_tag",Long.toUnsignedString(word("tag")),"actual_raw_non_owning_readback",true));
         }
         /** Publish only complete independently retained controller words. The
          * payload is made visible before the initialization bitmap. A failed
@@ -193,7 +216,7 @@ final class R8LinuxServiceCallback {
     static Bound bind(R8GuardSupervisor supervisor,R8NativeStartupSources.ServiceSite site,String actualSymbol,long actualAddress,
                       Placement placement,R8Product.Target target){
         Objects.requireNonNull(supervisor);Objects.requireNonNull(site);Objects.requireNonNull(placement);
-        require(actualAddress==placement.function()&&(target==R8Product.Target.T_LX||target==R8Product.Target.T_LA),"Actual Linux callback target or address differs");
+        require(actualAddress==placement.function()&&target!=null,"Actual service callback target or address differs");
         var pins=site.plan().pinned();Ref endpoint=pins.get("endpoint_registry_ref"),runtime=pins.get("runtime_profile_ref");
         require(endpoint!=null&&runtime!=null,"Actual retained endpoint/runtime registry unavailable");
         Map<String,Object> registry=read(supervisor,endpoint);same(registry,"service_binding_ref",content(pins.get("service_binding_ref")));
@@ -238,12 +261,19 @@ final class R8LinuxServiceCallback {
         Map<String,Long> actualWords=new LinkedHashMap<>();ByteBuffer words=buffer(a);
         for(int i=0;i<expected.args.ids().size();i++)actualWords.put(expected.args.ids().get(i),words.getLong(64+8*i));
         var invocation=new Invocation(expected,actualWords,r,rb);
-        if(Set.of("io.stream.seek","io.file.open","file.identity.observe","io.handle.close","io.stream.flush").contains(expected.site.service())){
+        if(Set.of("io.stream.read","io.stream.write").contains(expected.site.service())&&invocation.phase()==R8LinuxStreamServiceIssuer.UNKNOWN){
+            exactWords(invocation,R8LinuxStreamServiceIssuer.inputWords(expected.site.service()));
+            require(invocation.ticket().signum()>0&&word(invocation,"event")==0&&word(invocation,"tag")==0&&invocation.frame()==0&&invocation.bitmap()==0&&word(invocation,"chunk_offset")==0&&word(invocation,"chunk_bytes")==0&&Long.compareUnsigned(word(invocation,"dispatch_ordinal"),1)<=0&&Long.compareUnsigned(word(invocation,"confirmed"),word(invocation,"length"))<=0,"Actual counted unknown-hold callback coordinates differ");
+        }
+        if(Set.of("io.stream.seek","io.file.open","io.file.delete","file.identity.observe","io.handle.close","io.stream.flush").contains(expected.site.service())){
             exactWords(invocation,R8LinuxStreamServiceIssuer.inputWords(expected.site.service()));long phase=invocation.phase();
-            boolean fileOpen=Set.of("io.file.open","file.identity.observe").contains(expected.site.service());
-            require(phase>=R8LinuxStreamServiceIssuer.RESERVE&&phase<=(fileOpen?R8LinuxStreamServiceIssuer.START:R8LinuxStreamServiceIssuer.PUBLISH)||phase>=R8LinuxStreamServiceIssuer.RELEASE_INTENT&&phase<=R8LinuxStreamServiceIssuer.RETIRE,"Actual controller service callback phase differs");
+            boolean fileBroker=Set.of("io.file.open","io.file.delete","file.identity.observe").contains(expected.site.service());
+            boolean rootedFileReject=Set.of("io.file.open","io.file.delete","file.identity.observe").contains(expected.site.service());long ordinaryLimit=rootedFileReject?R8LinuxStreamServiceIssuer.REJECT:fileBroker?R8LinuxStreamServiceIssuer.START:R8LinuxStreamServiceIssuer.PUBLISH;
+            require(phase>=R8LinuxStreamServiceIssuer.RESERVE&&phase<=ordinaryLimit||phase>=R8LinuxStreamServiceIssuer.RELEASE_INTENT&&phase<=R8LinuxStreamServiceIssuer.RETIRE,"Actual controller service callback phase differs");
             if(phase==R8LinuxStreamServiceIssuer.RESERVE||phase==R8LinuxStreamServiceIssuer.DISPATCH||phase==R8LinuxStreamServiceIssuer.START){
                 require((phase==R8LinuxStreamServiceIssuer.RESERVE)==(invocation.ticket().signum()==0)&&word(invocation,"event")==0&&word(invocation,"tag")==0&&invocation.frame()==0&&invocation.bitmap()==0,"Actual service reservation or dispatch frame population differs");
+            }else if(phase==R8LinuxStreamServiceIssuer.REJECT&&rootedFileReject){
+                require(invocation.ticket().signum()>0&&word(invocation,"event")>0&&word(invocation,"tag")>0&&(invocation.frame()==0||invocation.frame()==1)&&invocation.bitmap()==0,"Actual rooted-file semantic rejection coordinates differ");
             }else if(phase>=R8LinuxStreamServiceIssuer.RELEASE_INTENT)require(invocation.ticket().signum()>0&&(phase==R8LinuxStreamServiceIssuer.RELEASE_OBSERVED)==(word(invocation,"event")!=0)&&invocation.frame()==0&&invocation.bitmap()==0,"Actual service role retirement callback differs");
             else require(invocation.ticket().signum()>0&&word(invocation,"event")!=0&&invocation.frame()>0&&invocation.bitmap()>0,"Actual service capture or publication source unavailable");
         }
@@ -255,7 +285,7 @@ final class R8LinuxServiceCallback {
      * The returned kernel observation is deliberately separate from typed result-frame publication.
      */
     static R8LinuxServiceEffects.Result stream(Invocation call,R8GuardSupervisor supervisor,R8NativeServiceEvidenceRegistry registry,
-                  R8LinuxServiceEffects backend,Ticket ticket,R8EffectBroker.EffectKey effect,long deadline){
+                  R8NativeServiceEffectBackend backend,Ticket ticket,R8EffectBroker.EffectKey effect,long deadline){
         Objects.requireNonNull(call);require(!call.consumed,"Actual callback occurrence already consumed");
         var admission=registry.inspectDispatch(ticket);require(admission.key().site().longValueExact()==call.sourceSite()&&
                 admission.serviceBinding().equals(call.bound.site.plan().pinned().get("service_binding_ref"))&&

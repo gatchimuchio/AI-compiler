@@ -182,15 +182,16 @@ final class R8WindowsSupervisorPeer {
         if(image!=null)same(image,identity.image(),"Actual process image differs");
     }
     private static Map<String,Object> actualControlMachine(Win w,MemoryAddress self,R8HostProviders.HostFacts facts){
-        require(facts.controlArchitecture()==R8HostProviders.Architecture.X86_64,"Approved supervisor ABI is not Win64 x86-64");
+        require(facts.controlArchitecture()==facts.nativeArchitecture()&&facts.nativeArchitecture()!=R8HostProviders.Architecture.RISCV64,
+                "Approved Windows supervisor must use the native target architecture");
         int expected=switch(facts.nativeArchitecture()){
             case X86_64->0x8664;case AARCH64->0xaa64;default->throw blocked("Actual Windows native machine outside approved scope");
         };
         try(ResourceScope s=ResourceScope.newConfinedScope()){
             MemorySegment process=mem(4,s),host=mem(4,s);w.ok("IsWow64Process2",self,process.address(),host.address());
             int processMachine=Short.toUnsignedInt(MemoryAccess.getShort(process)),nativeMachine=Short.toUnsignedInt(MemoryAccess.getShort(host));
-            require(nativeMachine==expected&&(processMachine==0?nativeMachine:processMachine)==0x8664,
-                    "Actual Win64 control machine or physical host differs");
+            require(nativeMachine==expected&&processMachine==0,
+                    "Actual native Windows control process or physical host differs");
             return Json.obj("process_machine",Integer.toUnsignedString(processMachine),"native_machine",Integer.toUnsignedString(nativeMachine));
         }
     }
@@ -426,10 +427,16 @@ final class R8WindowsSupervisorPeer {
     }
     static Map<String,Object> verify(R8GuardLauncher.BootstrapClaim claim,R8GuardLauncher.ChildPeer child,
                                      Map<String,Object> domain,Map<String,Object> measurement,Map<String,Object> stop){
+        var facts=claim.installation().facts();String arch=System.getProperty("os.arch","").toLowerCase(java.util.Locale.ROOT);
+        boolean nativeJava=switch(facts.controlArchitecture()){
+            case X86_64->Set.of("amd64","x86_64").contains(arch);
+            case AARCH64->Set.of("aarch64","arm64").contains(arch);
+            case RISCV64->false;
+        };
         require(claim.host()==R8Product.Host.WINDOWS&&Runtime.version().feature()==17
-                &&Set.of("amd64","x86_64").contains(System.getProperty("os.arch","").toLowerCase(java.util.Locale.ROOT))
+                &&nativeJava&&facts.controlArchitecture()==facts.nativeArchitecture()
                 &&claim.installation().facilities() instanceof R8HostProviders.WindowsFacilities,
-                "Actual qualified Win64 Java17 supervisor required");
+                "Actual qualified native Windows Java17 supervisor required");
         var windows=(R8HostProviders.WindowsFacilities)claim.installation().facilities();
         R8GuardLauncher.ControlAdmission admission=claim.controlAdmission();
         String jobName=text(domain,"domain_path");

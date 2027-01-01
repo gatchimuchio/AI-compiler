@@ -1,0 +1,82 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-157",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "117d3cc217ffed7ed4de71393b98a437b4df3a48",
+  "source_commit": "eb31f1f71e2d0de0ba43b14de8a04db16c939b48",
+  "prior_checkpoint_sha256": "94ca77144a8445cfb0e2dcb0c32e7108c36a33e0d60e5934212255e1239ad287",
+  "design_refs": [
+    {
+      "path": "docs/r8-design/DP15_FinalDesignClosure_r2.json",
+      "sha256": "7cde3ce6b5034ba3041a43f83afbe3168bb4eafc73d7037125aef4e3a19012aa"
+    },
+    {
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl",
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalTargetArtifactBindings.jsonl",
+      "sha256": "20da544243188ab5426b0545c75dfa6949e54a8c61df5616fa06f72c08b2aaca"
+    },
+    {
+      "path": "docs/r8-design/DP20_RevisedWindowsGuard.jsonl",
+      "sha256": "708794ddd3e189c60e5ae23652ece241c27199e78bbc003ac31cb652b70c731e"
+    }
+  ],
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8LinuxServiceCallback.java",
+      "sha256": "0a714ae454b0e89a41027dc72282214752bc0201ae3c4ceeaaa4fe9f39ed9d32"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxServiceTerminalBootstrap.java",
+      "sha256": "9d33b2fda025302ade84f2023cba62e2918b13661e4cbd19790f233c419024ed"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxServiceTerminalPublisher.java",
+      "sha256": "1907035ffeca8dbe8921ba76149f827354ff669496860c5c699bb4069762097d"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsServiceTerminalBootstrap.java",
+      "sha256": "80a5f114ac71b2e4711a27c78e72c672d663ca819f90d1a1c24d19d591510ed5"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeServiceTerminalContext.java",
+      "sha256": "48ea528eb67cc3dbc9eed5c37f6a90075b6760daf0bd99ad17991472c73ecab2"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeServiceTerminalInstallation.java",
+      "sha256": "79807ea2b054932a3a66e76b36c6f92b0d634266977f6205956ba8161463255c"
+    }
+  ],
+  "construction": {
+    "state": "COMMON_NATIVE_SERVICE_TERMINAL_INSTALLATION_VIEW_CONSTRUCTED",
+    "findings": [
+      "Added a target-neutral terminal installation view carrying the exact linked service site, provider registration, physical provider row, directory generation and gate, and installed provider image.",
+      "Windows terminal initialization now exports one such view per observed provider installation. The common callback typed-capture path accepts the same view used by Linux.",
+      "This constructs the installation-data handoff needed by a shared dispatch controller. Windows callback ticket dispatch, effect authority, typed terminal completion, and D20 settlement remain incomplete."
+    ],
+    "build": {
+      "command": "bash ./build.sh",
+      "jdk": "javac 17.0.20.1",
+      "exit_code": 0,
+      "artifact": {
+        "path": "build/aic.jar",
+        "sha256": "ac2403ccaa9e6d3fc67e492e19097a0e94a76f4397506383cbb8c3706619ee2f",
+        "bytes": 20426741
+      },
+      "diagnostic": "Expected incubating jdk.incubator.foreign warning. Embedded R8 design resources: 616 assets, 84126313 bytes."
+    }
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Connect Windows stopped callback capture to actual typed ticket dispatch, rooted identity effect, result publication and D20 settlement.",
+    "Complete all seven target by four artifact bindings and actual independent native consumers.",
+    "Complete remaining target runtime, memory, service, ABI, and UNKNOWN paths.",
+    "Real target execution, native observation, and independent quality remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

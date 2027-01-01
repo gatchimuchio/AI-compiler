@@ -18,7 +18,8 @@ final class R8WindowsBootstrapPins {
     /** The optional module list must be part of an existing approved/pinned host proof, not a newly supplied approval. */
     static Source observe(Binding binding,LeaseIdentity lease,R8GuardSupervisor guard,R8HostProviders.Bound host,Ref actualMappingModuleSource,R8SymbolJson.Checkpoint check){
         Objects.requireNonNull(binding);Objects.requireNonNull(lease);Objects.requireNonNull(guard);Objects.requireNonNull(host);Objects.requireNonNull(check);
-        require(host.grant==binding.grant()&&host.grant.host()==R8Product.Host.WINDOWS&&host.prepared.install.facts().controlArchitecture()==R8HostProviders.Architecture.X86_64
+        R8HostProviders.Architecture expected=switch(binding.grant().target()){case T_WX->R8HostProviders.Architecture.X86_64;case T_WA->R8HostProviders.Architecture.AARCH64;default->null;};
+        require(expected!=null&&host.grant==binding.grant()&&host.grant.host()==R8Product.Host.WINDOWS&&host.prepared.install.facts().controlArchitecture()==expected&&host.prepared.install.facts().nativeArchitecture()==expected
                 &&host.prepared.install.facilities() instanceof R8HostProviders.WindowsFacilities,"Actual approved Windows bootstrap installation unavailable");
         require(lease.runId().equals(binding.plan().identity().get("run_id"))&&lease.sessionId().equals(binding.plan().sessionId())&&lease.operationId().equals(binding.plan().operationId())&&lease.actorId().equals(binding.plan().actorId())
                 &&lease.guardIdentity().equals(binding.guardIdentity())&&lease.action().equals(binding.plan().ref())&&lease.binding().equals(binding.plan().binding())&&lease.authorization().equals(binding.plan().authorization())&&lease.resourceProfile().equals(binding.plan().resourceProfile()),"Actual Windows bootstrap pin lease differs");
@@ -36,8 +37,9 @@ final class R8WindowsBootstrapPins {
         if(actualMappingModuleSource!=null){
             moduleSource=readApprovedModuleSource(host,guard,provider,actualMappingModuleSource,check);
             Map<String,Object> extension=Json.object(moduleSource.get("windows_native_mapping_module_pins"));
+            String architecture=expected==R8HostProviders.Architecture.X86_64?"X86_64":"AARCH64";
             require(extension.keySet().equals(Set.of("schema","actual_os_build","control_architecture","modules"))&&"AIC.WindowsNativeMappingModulePins/1".equals(extension.get("schema"))
-                    &&host.prepared.install.facts().actualOsBuild().equals(extension.get("actual_os_build"))&&"X86_64".equals(extension.get("control_architecture")),"Approved module pin population has a different host/ABI scope");
+                    &&host.prepared.install.facts().actualOsBuild().equals(extension.get("actual_os_build"))&&architecture.equals(extension.get("control_architecture")),"Approved module pin population has a different host/ABI scope");
             for(var item:Json.object(extension.get("modules")).entrySet()){
                 Map<String,Object> raw=Json.object(item.getValue());require(MODULES.contains(item.getKey())&&raw.keySet().equals(Set.of("path","sha256","size_bytes")),"Additional mapping module pin is outside the admitted Win32 module population");
                 PinnedFile pin=new PinnedFile(Path.of(Json.text(raw.get("path"))),Json.text(raw.get("sha256")),R8Budget.unsigned(raw.get("size_bytes")));

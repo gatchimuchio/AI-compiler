@@ -196,6 +196,10 @@ final class R8WindowsStartupAllocator {
             R8ActorLedger.ActorRecord actor,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         return mapAdditionalFresh(mapping,role,gate,actor,"IMMUTABLE_TYPE_IDENTITY_DATA",check);
     }
+    synchronized R8WindowsProtectedMapping.TargetView mapServiceBacking(R8WindowsProtectedMapping mapping,Ref role,R8WindowsGuard.NativeRootGate gate,
+            R8ActorLedger.ActorRecord actor,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        return mapAdditionalFresh(mapping,role,gate,actor,"SERVICE_CALLBACK_PROTECTED_BACKING",check);
+    }
     private R8WindowsProtectedMapping.TargetView mapAdditionalFresh(R8WindowsProtectedMapping mapping,Ref role,R8WindowsGuard.NativeRootGate gate,
             R8ActorLedger.ActorRecord actor,String expectedRole,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         Allocation a=mapping.localAllocation();

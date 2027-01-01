@@ -1,0 +1,86 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-130",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "117d3cc217ffed7ed4de71393b98a437b4df3a48",
+  "source_commit": "eb31f1f71e2d0de0ba43b14de8a04db16c939b48",
+  "prior_checkpoint_sha256": "56509c9b875e3b42f6b4a84622d616f0ba045bcee10c2886dd99219d0e3622e9",
+  "design_refs": [
+    {
+      "path": "docs/r8/01_AICompiler_R8_要求仕様.jsonl",
+      "sha256": "c4e191de0f0affd7c897842853fb19eadc169c187a634fc7644bb87df85cd0d3"
+    },
+    {
+      "path": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f"
+    },
+    {
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl",
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalDesignClosure_r2.json",
+      "sha256": "7cde3ce6b5034ba3041a43f83afbe3168bb4eafc73d7037125aef4e3a19012aa",
+      "bytes": 81939
+    }
+  ],
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8InstalledNativePlatform.java",
+      "sha256": "0fa3c31fc0d059576021ab91de9ee5d2862e30ec731b5f552525f52005016897",
+      "bytes": 18007
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxStreamServiceIssuer.java",
+      "sha256": "0e16fd73ee59795aaaf7ea28ebb6cd2775cdc2b29baa22fff47651ccffa51b8e",
+      "bytes": 78801
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsInstalledStartupSource.java",
+      "sha256": "62e9e45be99c95d8a0692faf30a06d421ffdd7fb972c671dec0cdb6358c7e47d",
+      "bytes": 37020
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsServiceTerminalBootstrap.java",
+      "sha256": "10a63bbb4c1bd8fc5afc24f19bfb1304ef2e0a479791abbf67b6c0f8b5b87286",
+      "bytes": 26026
+    },
+    {
+      "path": "src/main/java/aic/R8NativeStartupSources.java",
+      "sha256": "d2b026a63b6c6be5c5b2a78272c29517ee44a5e1479f24f543667bd6233b41fc",
+      "bytes": 13329
+    }
+  ],
+  "construction": {
+    "state": "WINDOWS_SERVICE_PROVIDER_AND_TERMINAL_CONNECTIVITY_AUDITED_NOT_IMPLEMENTED",
+    "findings": [
+      "The adopted R15, D15, and DI15 contracts require all selected runtime services to bind through the native service plan, provider, terminal, runtime and profile-specific consumers.",
+      "The T-WX standard service binding asset contains 59 service rows. The T-WX runtime service binding asset contains 70 target service records.",
+      "R8InstalledNativePlatform.serviceInputs accepts only R8LinuxStreamServiceIssuer.supports. That issuer admits eight service IDs and Linux host/T-LX,T-LA,T-LR only.",
+      "R8WindowsInstalledStartupSource reserves Windows service terminal capacity from retained service sites, but installedServiceTerminals requires the selected service population to be empty and returns no installed providers.",
+      "R8WindowsServiceTerminalBootstrap constructs and verifies the protected service terminal directory. It does not supply the missing service provider, callback authority, endpoint effect adapter or typed settlement connection.",
+      "Therefore no Windows service capability was added or claimed by this audit. DI15 remains IN_PROGRESS and the service route remains disconnected."
+    ],
+    "next_construction": "Implement the provider, callback/endpoint authority, actual effect adapter and typed terminal settlement required by the exact adopted T-WX service recipes, then bind the installed providers into the Windows startup source and runtime consumer."
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "git_close": {
+    "remote_main": "117d3cc217ffed7ed4de71393b98a437b4df3a48",
+    "local_head": "eb31f1f71e2d0de0ba43b14de8a04db16c939b48",
+    "ahead": 1,
+    "behind": 0,
+    "commit_or_push": "NOT_PERFORMED",
+    "dirty_sources": "PRESERVED",
+    "protected_untracked_attachments": "PRESERVED"
+  },
+  "asset_classification": {
+    "DI15 checkpoint 130": "NEW_LOCAL_GAP_AUDIT_CHECKPOINT",
+    "ImplementationLedger.jsonl": "ACTIVE_DI15_LEDGER_UPDATED",
+    "existing Java source and checkpoint artifacts": "PRESERVED",
+    ".codex-attachments/": "PROTECTED_UNTOUCHED",
+    "cleanup": "NOT_PERFORMED"
+  }
+}

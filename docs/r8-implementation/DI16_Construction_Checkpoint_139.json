@@ -1,0 +1,61 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI16-VERIFICATION-STATUS-CONSTRUCTION-139",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "117d3cc217ffed7ed4de71393b98a437b4df3a48",
+  "source_commit": "eb31f1f71e2d0de0ba43b14de8a04db16c939b48",
+  "design_refs": [
+    {
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a",
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl"
+    },
+    {
+      "sha256": "838d22e076d85acc4f6fbbe47f278353353e52db2a6af5012f229798a8924b1d",
+      "path": "docs/r8-design/DP16_FinalDesignClosure.json"
+    },
+    {
+      "sha256": "12a1d5fee10d54f0b8df6e6d8f85cfda388901a12402743e5e35e2a92814dc45",
+      "path": "docs/r8-design/DP16_FinalVerdictContract.jsonl"
+    }
+  ],
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8OrdinaryRunWorker.java",
+      "sha256": "0a784c7dc45ec9edf9506e1140fe9e9260a7d9a3a5524f57b26c76bdde92d931",
+      "bytes": 45321
+    }
+  ],
+  "construction": {
+    "state": "VERIFY_INCOMPLETE_EVIDENCE_CLASSIFICATION_CONSTRUCTED",
+    "findings": [
+      "VERIFY_WITHIN_SCOPE records INCONCLUSIVE when required D16 verdict evidence is absent after actual execution observations were obtained.",
+      "The failed verification result retains the exact R8NativeRunCoordinator.Result entries.",
+      "The VERIFY journal occurrence is bound to the selected model attempt and depends on every actual native execution stage record, preserving causal references to the observations.",
+      "The existing R8RunController maps the INCONCLUSIVE terminal to the matching public command status.",
+      "The independent reference runner, oracle comparisons, structure/effect/edit verdict artifacts, clause/stage aggregation, and saved-artifact inspect/verify implementation remain unimplemented. No DI16 completion or semantic verdict is claimed.",
+      "Product execution, native target observation, and independent quality remain NOT_RUN."
+    ],
+    "build": {
+      "command": "bash ./build.sh",
+      "jdk": "Microsoft OpenJDK 17.0.20.1",
+      "exit_code": 0,
+      "artifact": {
+        "path": "build/aic.jar",
+        "sha256": "c7be847a65ed2511c3f971e38606567a603c088173c35a51b3ec3ebd6710d967",
+        "bytes": 20221790
+      },
+      "diagnostic": "jdk.incubator.foreign module warning"
+    }
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Implement the DP16 reference runner and compare every selected independent expectation against actual native observations without sharing the model/compiler/native answer as the oracle.",
+    "Implement and connect required structure, effect, edit-preservation and clause-level evidence and exact StageVerdict/ClauseVerdict/VerdictSet artifacts.",
+    "Implement read-only inspect and separately authorized verify revalidation with immutable original result/manifest and exact artifact identity.",
+    "Complete the DI15 dependency implementation before claiming full DI16 dependency closure; this slice only corrects the existing post-run status and evidence retention."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

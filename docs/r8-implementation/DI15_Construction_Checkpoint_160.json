@@ -1,0 +1,60 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-160",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "117d3cc217ffed7ed4de71393b98a437b4df3a48",
+  "source_commit": "eb31f1f71e2d0de0ba43b14de8a04db16c939b48",
+  "prior_checkpoint_sha256": "ada8b6aa2755239abbdb903ae026eecc54fde6c08a28f65fcdabf4e1f726518e",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8RootedFileIdentity.java",
+      "sha256": "babea7fd53a9db1ec99e9e6cee7f093f42de68857648c7145fa241262c79c01d"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxServiceEffects.java",
+      "sha256": "863d08db3c7856d7017c600846b4611b4b80e6332169f9134e5d4c025b258e6a"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsRootedIdentity.java",
+      "sha256": "7ed10bbff4103ab596cb80345c4a7e2ed2fed48ef4c9111155f7ece13b78ebc5"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsIdentitySourceAuthority.java",
+      "sha256": "b6b603d87591c84cedbaa6fee5da20478ecce167daa5d9c2bfbf34646e2b2cd1"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsGuard.java",
+      "sha256": "b6172652a2d14914f485adf59f88f29f7c85dbbf32aaba66dcadd243e90db60f"
+    }
+  ],
+  "construction": {
+    "state": "WINDOWS_ROOTED_IDENTITY_ADMISSION_CONSTRUCTED",
+    "findings": [
+      "Windows stopped-callback source admission now performs read-only rooted path inspection against the exact ROOT issuance and lease file allowance. Root, parent, and target retain the native Windows volume serial and complete 128-bit FileId in the common admission.",
+      "The admission records exact relative-name reobservations and temporary handle retirements. Its proof is emitted only after all preflight handles close successfully, and the callback source link retains that proof. The inspection does not start the requested effect.",
+      "The callback still fails closed after source admission because typed ticket dispatch, effect execution, terminal result publication, and D20 settlement are not connected.",
+      "JDK17 construction build passed."
+    ],
+    "build": {
+      "command": "bash ./build.sh",
+      "exit_code": 0,
+      "artifact": {
+        "sha256": "a66af202b02c33caa044515ced27b443d5573720ee04b76fcc919e63b6d1dba8",
+        "bytes": 20431654,
+        "path": "build/aic.jar"
+      },
+      "jdk": "javac 17.0.20.1"
+    }
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Connect Windows stopped callback capture to actual typed ticket dispatch, rooted identity effect, result publication and D20 settlement.",
+    "Complete all seven target by four artifact bindings and actual independent native consumers.",
+    "Complete target-specific runtime, memory/service, ABI and UNKNOWN paths, including T-LR, Darwin/AArch64, shared artifacts, foreign calls, global initialization and remaining service registry bindings.",
+    "Real target execution, native observation and independent quality remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

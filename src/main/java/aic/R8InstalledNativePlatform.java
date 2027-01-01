@@ -34,6 +34,7 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
     private R8InstalledNativeOperations operations;
     private final Map<ContentRef,ContentRef> servicePlans=new LinkedHashMap<>();
     private final Map<ContentRef,R8LinuxStreamServiceIssuer> streamServices=new LinkedHashMap<>();
+    private final Map<ContentRef,R8WindowsIdentityServiceIssuer> windowsIdentityServices=new LinkedHashMap<>();
 
     R8InstalledNativePlatform(R8EvidenceStore store,Installation installation,R8SemanticValidation.Accepted accepted,
                               R8SemanticDomains domains,ContentRef resources,String prefix){
@@ -118,10 +119,18 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
     @Override public R8NativeTaggedAtomic.FenceBinding nativeFence(R8WordBuilder b,NativeContext c,R8LegalIR.Operation op,R8AtomicDomain.Binding binding,List<Slot> args,Slot result,Label unknown){return operations.nativeFence(b,c,op,binding,args,result,unknown);}
     @Override public R8NativeCompilation.ServiceInputs serviceInputs(R8NativeServiceConstruction.Context source){
         require(legal!=null&&source.accepted()==accepted&&source.store()==store&&source.grant().equals(installation.grant())&&legal.operations().contains(source.operation()),"Actual selected native service occurrence differs");
+        if(R8WindowsIdentityServiceIssuer.supports(source)){
+            R8WindowsIdentityServiceIssuer actual=new R8WindowsIdentityServiceIssuer(source,installation,actors.catalog().site(source.operation()),ids);
+            require(windowsIdentityServices.putIfAbsent(source.helper().ref(),actual)==null,"Repeated Windows identity service occurrence");return actual.inputs();
+        }
         if(!R8LinuxStreamServiceIssuer.supports(source))throw missing("Installed service endpoint unavailable: "+source.operation().opcode());
         R8LinuxStreamServiceIssuer actual=new R8LinuxStreamServiceIssuer(source,installation,actors.catalog().site(source.operation()),ids);require(streamServices.putIfAbsent(source.helper().ref(),actual)==null,"Repeated native stream service occurrence");return actual.inputs();
     }
-    @Override public List<R8NativeSelector.FunctionBody> serviceBodies(){return streamServices.values().stream().map(R8LinuxStreamServiceIssuer::body).toList();}
+    @Override public List<R8NativeSelector.FunctionBody> serviceBodies(){
+        var result=new java.util.ArrayList<R8NativeSelector.FunctionBody>(streamServices.size()+windowsIdentityServices.size());
+        streamServices.values().forEach(issuer->result.add(issuer.body()));windowsIdentityServices.values().forEach(issuer->result.add(issuer.body()));
+        return List.copyOf(result);
+    }
     @Override public synchronized void registerServicePlan(Compiled helper,ContentRef ref){
         require(legal!=null&&runtimeStartup==null&&legal.operations().stream().anyMatch(op->op.helpers().contains(helper.ref())),"Actual native service helper does not belong to installed legal module");
         store.verifyPresent(helper.ref());store.verifyPresent(ref);
