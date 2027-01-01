@@ -269,6 +269,7 @@ final class R8NativeRunnerPreparation {
             require(target.id.equals(Json.object(producer.get("target_profile")).get("id"))&&original.wire().equals(producer.get("output_artifact_ref")),"Original object format record differs");
             Map<String,Object> observation=read.apply(ContentRef.read(producer.get("validation_record_ref")));
             require(Boolean.TRUE.equals(observation.get("structural_match"))&&original.wire().equals(observation.get("object_ref"))
+                    &&R8NativeLinkCommand.artifactProfile(target,R8Product.ArtifactKind.OBJECT).equals(observation.get("target_artifact_profile"))
                     &&sameMetadata(R8ObjectWriter.read(target,source,budget.cap("artifact_bytes"),check),observation.get("actual_observation"),budget,check),"Original native object observation changed");
         }else{
             require("INTERNAL_ARCHIVE".equals(producer.get("kind"))&&identity.equals(producer.get("identity"))&&original.wire().equals(producer.get("actual_archive_ref")),"Original archive writer occurrence differs");
@@ -277,6 +278,7 @@ final class R8NativeRunnerPreparation {
                     &&producer.get("actual_structure_ref").equals(link.get("validated_structure_ref"))&&producer.get("actual_preservation_ref").equals(link.get("relocation_resolution_ref")),"Original archive link and byte preservation references differ");
             Map<String,Object> plan=read.apply(ContentRef.read(link.get("plan_ref"))),structure=read.apply(ContentRef.read(link.get("validated_structure_ref"))),preservation=read.apply(ContentRef.read(link.get("relocation_resolution_ref")));
             require("STATIC_LIBRARY".equals(plan.get("artifact_kind"))&&"INTERNAL_STATIC_ARCHIVE".equals(plan.get("mode"))&&target.id.equals(Json.object(plan.get("target_profile")).get("id"))
+                    &&R8NativeLinkCommand.artifactProfile(target,R8Product.ArtifactKind.STATIC_LIBRARY).equals(structure.get("target_artifact_profile"))
                     &&original.wire().equals(structure.get("image_ref"))&&original.wire().equals(preservation.get("archive_ref"))&&Boolean.TRUE.equals(preservation.get("original_object_relocations_preserved")),"Actual archive plan and preservation evidence differ");
             Map<String,Object> archive=R8NativeArchive.read(target,source,budget.cap("artifact_bytes"),check);
             require(sameMetadata(archive,structure.get("actual_observation"),budget,check),"Actual original archive index or structure changed");
