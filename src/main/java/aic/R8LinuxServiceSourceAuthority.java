@@ -46,10 +46,14 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
     private final long deadline;
     private final Map<Long,Pending> pending=new HashMap<>();
     private final Map<Long,Successor> settled=new HashMap<>();
+    private final Set<Long> originalContinuations=new HashSet<>();
     private final Map<Long,PendingOpen> pendingOpen=new HashMap<>();
     private final Map<Long,IssuedFile> issuedFiles=new HashMap<>();
     private final Map<Long,IssuedFile> issuedByToken=new HashMap<>();
+    private final Map<Long,Ref> refusedOpen=new HashMap<>();
     private final Map<Long,Ref> retiredHandles=new HashMap<>();
+    private record DiagnosticReservation(long rowOrdinal,Row free,long arena,long arenaBase,long charge,long lower,long upper,Ref evidence){}
+    private final Map<Long,DiagnosticReservation> diagnosticReservations=new HashMap<>();
     private int nextSlot,nextCapability;
 
     R8LinuxServiceSourceAuthority(R8LinuxStartupCoordinator.Target target,R8EffectBroker.Lease lease,R8NativeServiceEvidenceRegistry registry,R8LinuxServiceEffects backend,
@@ -82,7 +86,12 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
     @Override public List<CallbackRegion> writable(){
         var descriptor=memory.admission().tables().stream().filter(t->DESCRIPTOR.equals(t.geometry().id())).findFirst().orElseThrow();
         List<CallbackRegion> result=new ArrayList<>(List.of(new CallbackRegion(directoryGate(),4),new CallbackRegion(Math.addExact(tableAddress(descriptor),24),8),new CallbackRegion(descriptor.backing().address().longValueExact(),descriptor.backing().bytes()),new CallbackRegion(pool.backing().address().longValueExact(),pool.backing().bytes()),new CallbackRegion(Math.addExact(root.ledger().longValueExact(),128),8)));
-        if(pool.capabilityBacking()!=null)result.add(new CallbackRegion(pool.capabilityBacking().address().longValueExact(),pool.capabilityBacking().bytes()));return List.copyOf(result);
+        if(pool.capabilityBacking()!=null)result.add(new CallbackRegion(pool.capabilityBacking().address().longValueExact(),pool.capabilityBacking().bytes()));
+        for(String kind:List.of("AllocationHeader","InitMapRecord","SliceDescriptor","FreeIntervalRecord")){
+            var table=memory.admission().tables().stream().filter(t->kind.equals(t.geometry().id())).findFirst().orElseThrow();
+            result.add(new CallbackRegion(Math.addExact(tableAddress(table),24),8));result.add(new CallbackRegion(table.backing().address().longValueExact(),table.backing().bytes()));
+        }
+        return List.copyOf(result);
     }
 
     @Override public synchronized Source observe(Invocation call,CallbackAccess access)throws IOException{
@@ -374,12 +383,19 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
     }
     @Override public synchronized Successor zeroCounted(Source source,CallbackAccess access)throws IOException{
         require(source.counted()!=null&&source.counted().requested()==0&&!pending.containsKey(source.token())&&!settled.containsKey(source.token()),"Actual zero-count token custody differs");
+        return transferOriginal(source,null,access);
+    }
+    @Override public synchronized Successor rejectCounted(Source source,R8LinuxServiceEffects.Result refusal,CallbackAccess access)throws IOException{
+        supervisor.verifyControllerNativeProof(refusal.evidence());require(source.counted()!=null&&refusal.start()==R8EffectRuntime.Start.NOT_STARTED&&refusal.kind()==R8EffectRuntime.Kind.NOT_STARTED&&refusal.nativeError()==0&&"RESOURCE.LIMIT".equals(refusal.facts().get("registered_code"))&&Boolean.FALSE.equals(refusal.facts().get("actual_dispatch_started")),"Actual prestart refusal reason unavailable");return transferOriginal(source,refusal.evidence(),access);
+    }
+    private Successor transferOriginal(Source source,Ref refusal,CallbackAccess access)throws IOException{
+        require(!pending.containsKey(source.token())&&!settled.containsKey(source.token()),"Actual unstarted token custody differs");
         countedOccurrence(source,access);Table descriptors=table(access,DESCRIPTOR);Row original=find(access,descriptors,source.token());
         require(original.word("state")==code("ENUM_VALUE_STATE","LIVE")&&original.word("payload_ref")==source.tokenPayload()&&original.word("owner_actor_id")==source.actor()&&original.word("scope_id")==source.scope(),"Actual zero-count original token differs");
         Row token=payload(access,original,"EFFECT_TOKEN_PAYLOAD",TOKEN);
         require(token.word("sequence")==source.sequence()&&token.word("domain")==source.domain()&&token.word("predecessor")==source.predecessor(),"Actual zero-count token chain changed");
-        Ref proof=evidence("linux-counted-zero-token","ACTUAL_LINUX_COUNTED_ZERO_TOKEN_TRANSFER","actual_source_ref",source.evidence().wire(),"actual_original_descriptor_ref",retainBytes("linux-counted-zero-token-descriptor",original.bytes()).wire(),"actual_original_payload_ref",retainBytes("linux-counted-zero-token-payload",token.bytes()).wire(),"actual_external_dispatch",false);
-        var successor=new Successor(source.token(),source.tokenPayload(),code("ENUM_VALUE_STATE","LIVE"),proof,source.canonicalToken());settled.put(source.token(),successor);return successor;
+        Ref proof=evidence("linux-counted-unstarted-token","ACTUAL_LINUX_COUNTED_UNSTARTED_TOKEN_TRANSFER","actual_source_ref",source.evidence().wire(),"actual_original_descriptor_ref",retainBytes("linux-counted-zero-token-descriptor",original.bytes()).wire(),"actual_original_payload_ref",retainBytes("linux-counted-zero-token-payload",token.bytes()).wire(),"actual_external_dispatch",false,"actual_refusal_ref",refusal==null?null:refusal.wire());
+        var successor=new Successor(source.token(),source.tokenPayload(),code("ENUM_VALUE_STATE","LIVE"),proof,source.canonicalToken());settled.put(source.token(),successor);originalContinuations.add(source.token());return successor;
     }
 
     @Override public synchronized long identity(CallbackAccess access)throws IOException{
@@ -397,6 +413,72 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         locked(access,()->access.compareAndWrite(Math.addExact(prior.address(),24),word(code("ENUM_VALUE_STATE","LIVE")),word(code("ENUM_VALUE_STATE","UNKNOWN"))));
         pending.put(source.token(),new Pending(successor,slot,prior,prior.word("type_registry_index"),prior.word("scope_id")));nextSlot++;
         return evidence("linux-service-token-start","ACTUAL_LINUX_SERVICE_TOKEN_START_RESERVATION","actual_source_ref",source.evidence().wire(),"original_token",Long.toString(source.token()),"reserved_successor",Long.toString(successor),"actual_payload_slice",Long.toString(slot.id()),"actual_original_state","UNKNOWN");
+    }
+    @Override public synchronized Ref reserveDiagnostic(Source source,CallbackAccess access)throws IOException{
+        require(!diagnosticReservations.containsKey(source.token()),"Actual diagnostic reservation already exists");
+        for(var demand:Map.of(DESCRIPTOR,source.open()==null?3:4,"AllocationHeader",2,"InitMapRecord",2,SLICE,8,"FreeIntervalRecord",2).entrySet()){
+            var t=table(access,demand.getKey());require(t.grant().capacity()-t.used()>=demand.getValue(),"Actual terminal diagnostic metadata capacity unavailable: "+demand.getKey());
+        }
+        byte[] guard=access.read(root.guard().longValueExact(),176);var boundRun=target.local().binding().runtime();
+        require(eventWord(guard,0)==ByteBuffer.wrap("AICGOP1\0".getBytes(StandardCharsets.US_ASCII)).order(ByteOrder.LITTLE_ENDIAN).getLong()&&eventWord(guard,8)==4&&eventWord(guard,24)==boundRun.runtimeInstance()&&eventWord(guard,32)==boundRun.ledgerId()&&eventWord(guard,40)==boundRun.generation()&&eventWord(guard,48)==boundRun.authorityId(),"Actual diagnostic operation guard differs");inBacking(eventWord(guard,72),root.guard().longValueExact(),176);
+        long directory=eventWord(guard,56),directoryCharge=eventWord(guard,64);inBacking(directoryCharge,directory,112);
+        byte[] header=access.read(directory,112);var run=target.local().binding().runtime();
+        require(eventWord(header,0)==ByteBuffer.wrap("AICARN1\0".getBytes(StandardCharsets.US_ASCII)).order(ByteOrder.LITTLE_ENDIAN).getLong()&&eventWord(header,8)==1&&eventWord(header,16)==112&&eventWord(header,24)==run.runtimeInstance()&&eventWord(header,32)==run.ledgerId()&&eventWord(header,40)==run.generation()&&eventWord(header,48)==run.authorityId()&&eventWord(header,64)==1&&eventWord(header,72)==1,"Actual diagnostic arena directory differs");
+        long arenaAddress=eventWord(header,56);inBacking(eventWord(header,96),arenaAddress,80);byte[] arena=access.read(arenaAddress,80);
+        long id=eventWord(arena,0),base=eventWord(arena,32),extent=eventWord(arena,40),charge=eventWord(arena,48);
+        require(id>0&&eventWord(arena,16)==code("ENUM_ALLOCATION_KIND","HEAP")&&eventWord(arena,24)==code("ENUM_ALLOC_STATE","LIVE")&&eventWord(arena,64)==3&&(eventWord(arena,72)==0||eventWord(arena,72)==source.scope()),"Actual diagnostic managed heap arena differs");inBacking(charge,base,extent);
+        Table free=table(access,"FreeIntervalRecord");for(long i=0;i<free.used();i++){
+            Row row=rowAt(access,free,i);if(row.word("arena_id")!=id||row.word("state")!=code("ENUM_ALLOC_STATE","LIVE"))continue;
+            long lower=row.word("lower"),upper=row.word("upper"),start=Math.addExact(lower,(-Math.addExact(base,lower))&7);
+            require(lower>=0&&upper>lower&&upper<=extent,"Actual diagnostic free interval differs");if(upper-start<192)continue;
+            Ref proof=evidence("linux-service-diagnostic-backing","ACTUAL_LINUX_SERVICE_DIAGNOSTIC_BACKING","actual_source_ref",source.evidence().wire(),"actual_arena_ref",retainBytes("linux-service-diagnostic-arena",arena).wire(),"actual_free_interval_ref",retainBytes("linux-service-diagnostic-free",row.bytes()).wire(),"address",Long.toString(Math.addExact(base,start)),"extent","192","arena_charge",Long.toString(charge));
+            diagnosticReservations.put(source.token(),new DiagnosticReservation(i,row,id,base,charge,start,upper,proof));return proof;
+        }
+        throw blocked("Actual terminal diagnostic heap capacity unavailable before dispatch");
+    }
+    private static String nativeErrorCode(String service,int errno){
+        String selected=switch(errno){case 1,13->"IO.ACCESS_DENIED";case 2->"IO.NOT_FOUND";case 4->"INTERRUPTED.ACTUAL_INTERRUPT";case 5,28,32->"IO.FAILURE";case 9->"INVALIDATED.HANDLE_OR_GENERATION";case 11->"IO.TEMPORARY_UNAVAILABLE";case 12,23,24->"RESOURCE.LIMIT";case 17->"IO.ALREADY_EXISTS";case 20,36,40->"IO.INVALID_PATH";case 22->service.equals("io.file.open")?"NATIVE.UNCLASSIFIED":"IO.UNSUPPORTED_MODE";case 29,95->"IO.UNSUPPORTED_MODE";case 38->"UNSUPPORTED.PROFILE";default->"NATIVE.UNCLASSIFIED";};
+        return R8Product.current().linesAsset("DP10_FinalServiceErrorRegistry.jsonl").stream().anyMatch(row->selected.equals(row.get("code"))&&Json.array(row.get("permitted_service_ids")).contains(service))?selected:"NATIVE.UNCLASSIFIED";
+    }
+    private record DiagnosticText(long descriptor,long allocation,long payload,long bitmap,long cells,long leases,long init,long lower,long upper,byte[] bytes){}
+    private DiagnosticText diagnosticText(CallbackAccess a,long lower,byte[] bytes)throws IOException{
+        long total=Math.addExact(Math.addExact((bytes.length+7L)&~7L,32),Math.addExact(bytes.length,7)/8);
+        return new DiagnosticText(identity(a),identity(a),identity(a),identity(a),identity(a),identity(a),identity(a),lower,Math.addExact(lower,total),bytes);
+    }
+    private void appendDiagnosticRow(CallbackAccess a,String kind,byte[] bytes)throws IOException{
+        Table t=table(a,kind);require(t.used()<t.grant().capacity()&&bytes.length==t.grant().geometry().stride(),"Actual diagnostic metadata row capacity differs");
+        R8NativeSidecars.decode(kind,bytes,0);if(t.used()>0)require(rowAt(a,t,t.used()-1).word(t.grant().geometry().fields().get(0).name())<eventWord(bytes,0),"Actual diagnostic metadata identity ordering differs");
+        long at=Math.addExact(t.grant().backing().address().longValueExact(),Math.multiplyExact(t.used(),bytes.length));a.compareAndWrite(at,a.read(at,bytes.length),bytes);a.compareAndWrite(t.header()+24,word(t.used()),word(t.used()+1));
+    }
+    private byte[] diagnosticSlice(long id,String element,long stride,long count,long base,long extent,long charge){return words(id,1,code("ENUM_SLICE_KIND",element),stride,count,count,base,extent,charge,code("ENUM_ALLOC_STATE","LIVE"));}
+    private void publishDiagnosticText(CallbackAccess a,Source source,DiagnosticReservation r,DiagnosticText text,long type,long life)throws IOException{
+        long base=Math.addExact(r.arenaBase(),text.lower()),payloadOffset=(text.bytes().length+7L)&~7L,payloadAt=base+payloadOffset,bitmapAt=payloadAt+32,bitmapBytes=(text.bytes().length+7L)/8,extent=text.upper()-text.lower();
+        ByteBuffer storage=ByteBuffer.allocate(Math.toIntExact(extent)).order(ByteOrder.LITTLE_ENDIAN);storage.put(text.bytes());storage.position(Math.toIntExact(payloadOffset));storage.putLong(text.allocation()).putLong(1).putLong(0).putLong(text.bytes().length);
+        byte[] bits=new byte[Math.toIntExact(bitmapBytes)];for(int i=0;i<text.bytes().length;i++)bits[i/8]|=(byte)(1<<(i&7));storage.put(bits);
+        a.writeDiagnosticStorage(r.evidence(),base,a.read(base,storage.capacity()),storage.array());
+        appendDiagnosticRow(a,SLICE,diagnosticSlice(text.payload(),"IMMUTABLE_VIEW_PAYLOAD",32,1,payloadAt,32,r.charge()));
+        appendDiagnosticRow(a,SLICE,diagnosticSlice(text.bitmap(),"INIT_BITMAP",1,bitmapBytes,bitmapAt,bitmapBytes,r.charge()));
+        appendDiagnosticRow(a,SLICE,diagnosticSlice(text.cells(),"ID_WORD",8,0,0,0,r.charge()));appendDiagnosticRow(a,SLICE,diagnosticSlice(text.leases(),"ID_WORD",8,0,0,0,r.charge()));
+        appendDiagnosticRow(a,"InitMapRecord",words(text.init(),text.bytes().length,text.bitmap(),0,code("ENUM_INIT_EVIDENCE","KNOWN"),table(a,"InitMapRecord").grant().backing().charge()));
+        appendDiagnosticRow(a,"AllocationHeader",words(text.allocation(),1,code("ENUM_ALLOCATION_KIND","HEAP"),code("ENUM_ALLOC_STATE","LIVE"),text.bytes().length,1,base,extent,source.actor(),source.scope(),1,code("ENUM_SHARED_MODE","EXCLUSIVE"),0,text.init(),text.cells(),text.leases(),0,r.charge(),r.arena(),life));
+        appendDiagnosticRow(a,DESCRIPTOR,words(text.descriptor(),code("TYPE_KIND_CODE","string"),type,code("ENUM_VALUE_STATE","LIVE"),source.actor(),source.scope(),text.payload(),table(a,DESCRIPTOR).grant().backing().charge()));
+        require(Arrays.equals(a.read(base,text.bytes().length),text.bytes()),"Actual immutable diagnostic bytes differ");
+    }
+    @Override public synchronized R8LinuxServiceCallback.Diagnostic diagnostic(Source source,R8LinuxServiceEffects.Result terminal,CallbackAccess a)throws IOException{
+        supervisor.verifyControllerNativeProof(terminal.evidence());boolean unstarted=terminal.start()==R8EffectRuntime.Start.NOT_STARTED&&terminal.kind()==R8EffectRuntime.Kind.NOT_STARTED&&terminal.nativeError()==0&&"RESOURCE.LIMIT".equals(terminal.facts().get("registered_code"))&&Boolean.FALSE.equals(terminal.facts().get("actual_dispatch_started"));require((unstarted||terminal.start()==R8EffectRuntime.Start.STARTED&&terminal.kind()==R8EffectRuntime.Kind.KNOWN_ERROR&&terminal.nativeError()>0)&&settled.containsKey(source.token()),"Actual known diagnostic source or token settlement differs");
+        var reservation=Objects.requireNonNull(diagnosticReservations.get(source.token()),"Actual diagnostic reservation unavailable");String service=source.effect().serviceId(),codeValue=unstarted?"RESOURCE.LIMIT":nativeErrorCode(service,terminal.nativeError()),nativeCode=unstarted?"":Integer.toUnsignedString(terminal.nativeError());
+        var error=R8Product.current().linesAsset("DP10_FinalServiceErrorRegistry.jsonl").stream().filter(row->codeValue.equals(row.get("code"))&&Json.array(row.get("permitted_service_ids")).contains(service)).findFirst().orElseThrow();String category=Json.text(error.get("category"));
+        var categoryType=R8Product.current().linesAsset("DP07_ResultTypeRegistry.jsonl").stream().filter(row->"FailureCategory".equals(row.get("id"))).findFirst().orElseThrow();long tag=R8Budget.unsigned(Json.array(Json.object(categoryType.get("definition_template")).get("alternatives")).stream().map(Json::object).filter(row->category.equals(row.get("id"))).findFirst().orElseThrow().get("tag_value"));
+        var module=target.local().startupSources().modules().stream().filter(m->source.typedIr().equals(m.inputs().get("typed_ir_ref"))).findFirst().orElseThrow();long type=R8Budget.unsigned(Json.object(supervisor.readNativeAdmissionContent(module.inputs().get("native_registry_ref")).get("type_indices")).get("string"));
+        long life=find(a,table(a,OWNER),source.scope()).word("lifetime_id");var first=diagnosticText(a,reservation.lower(),codeValue.getBytes(StandardCharsets.UTF_8));long secondLower=first.upper()+((-Math.addExact(reservation.arenaBase(),first.upper()))&7);var second=unstarted?null:diagnosticText(a,secondLower,nativeCode.getBytes(StandardCharsets.UTF_8));long end=second==null?first.upper():second.upper();
+        require(end-reservation.lower()<=192&&end<=reservation.upper(),"Actual diagnostic exceeds pre-dispatch reserved extent");
+        Table free=table(a,"FreeIntervalRecord");Row current=rowAt(a,free,reservation.rowOrdinal());require(Arrays.equals(current.bytes(),reservation.free().bytes()),"Actual reserved diagnostic free interval changed before settlement");
+        List<byte[]> replacements=new ArrayList<>();long priorId=current.word("interval_id");for(long[] range:List.of(new long[]{current.word("lower"),first.lower()},new long[]{first.upper(),second==null?first.upper():second.lower()},new long[]{end,current.word("upper")}))if(range[0]<range[1]){long id=replacements.isEmpty()?priorId:identity(a);replacements.add(words(id,reservation.arena(),range[0],range[1],current.word("charge_id"),code("ENUM_ALLOC_STATE","LIVE")));}
+        long nextUsed=free.used()-1+replacements.size();require(nextUsed<=free.grant().capacity(),"Actual diagnostic free interval split exceeds reserved capacity");List<byte[]> tail=new ArrayList<>(replacements);for(long i=reservation.rowOrdinal()+1;i<free.used();i++)tail.add(rowAt(a,free,i).bytes());
+        locked(a,()->{long cursor=reservation.rowOrdinal();for(byte[] bytes:tail){long at=free.grant().backing().address().longValueExact()+cursor*bytes.length;a.compareAndWrite(at,a.read(at,bytes.length),bytes);cursor++;}a.compareAndWrite(free.header()+24,word(free.used()),word(nextUsed));publishDiagnosticText(a,source,reservation,first,type,life);if(second!=null)publishDiagnosticText(a,source,reservation,second,type,life);});
+        var observed=evidence("linux-service-diagnostic","ACTUAL_LINUX_SERVICE_TYPED_DIAGNOSTIC","actual_kernel_terminal_ref",terminal.evidence().wire(),"actual_reservation_ref",reservation.evidence().wire(),"code",codeValue,"category",category,"native_code",nativeCode,"actual_code_descriptor",Long.toString(first.descriptor()),"actual_native_descriptor",second==null?"0":Long.toString(second.descriptor()),"actual_code_bytes_ref",retainBytes("linux-diagnostic-code",a.read(reservation.arenaBase()+first.lower(),first.bytes().length)).wire(),"actual_native_code_bytes_ref",second==null?null:retainBytes("linux-diagnostic-native-code",a.read(reservation.arenaBase()+second.lower(),second.bytes().length)).wire());diagnosticReservations.remove(source.token());
+        if(source.open()!=null){var pendingHandle=Objects.requireNonNull(pendingOpen.get(source.token()),"Actual failed open lacks its retained capability reservation");require(Boolean.TRUE.equals(terminal.facts().get("actual_final_openat2_failure"))&&Boolean.TRUE.equals(terminal.facts().get("actual_name_unchanged"))&&Boolean.FALSE.equals(terminal.facts().get("handle_issued"))&&Arrays.equals(a.read(pendingHandle.payload().address(),R8NativeSidecars.stride(CAPABILITY)),new byte[R8NativeSidecars.stride(CAPABILITY)]),"Actual failed open result capability reservation changed");Ref proof=evidence("linux-service-open-unissued-capability","ACTUAL_LINUX_OPEN_UNISSUED_CAPABILITY","actual_reservation_ref",pendingHandle.proof().wire(),"actual_terminal_ref",terminal.evidence().wire(),"actual_diagnostic_ref",observed.wire(),"actual_descriptor_id",Long.toString(pendingHandle.descriptor()),"actual_payload_slot_unused",true);pendingOpen.remove(source.token());refusedOpen.put(source.token(),proof);}
+        return new R8LinuxServiceCallback.Diagnostic(codeValue,category,tag,nativeCode,first.descriptor(),second==null?0:second.descriptor(),observed);
     }
     @Override public synchronized void reserveOpenHandle(Source source,CallbackAccess access)throws IOException{
         require(source.open()!=null&&pending.containsKey(source.token())&&!pendingOpen.containsKey(source.token())&&nextCapability<pool.capabilitySlots().size(),"Actual open result capability reservation unavailable");
@@ -463,13 +545,13 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
         var successor=Objects.requireNonNull(settled.get(source.token()),"Actual settled successor unavailable");Occurrence actual=occurrence(call.sourceSite(),access);
         require(actual.actor()==source.actor()&&actual.generation()==source.actorGeneration()&&actual.scope()==source.scope()&&actual.sequence()==source.semanticSequence()&&actual.ordinal()==source.ordinal()&&actual.reservation()==source.outcomeReservation(),"Actual publication occurrence differs");
         Table table=table(access,DESCRIPTOR);Row prior=find(access,table,source.token()),next=find(access,table,successor.token());
-        boolean zeroCounted=source.counted()!=null&&source.counted().requested()==0;
+        boolean zeroCounted=originalContinuations.contains(source.token());
         require(prior.word("state")==code("ENUM_VALUE_STATE",zeroCounted?"LIVE":"MOVED")&&prior.word("payload_ref")==source.tokenPayload()
                 &&next.word("state")==code("ENUM_VALUE_STATE","LIVE")&&next.word("scope_id")==source.scope()&&next.word("owner_actor_id")==source.actor()
                 &&next.word("payload_ref")==successor.tokenPayload()&&(!zeroCounted||successor.token()==source.token()),"Actual publication token custody differs");
-        if(zeroCounted)settled.remove(source.token());
+        if(zeroCounted){settled.remove(source.token());originalContinuations.remove(source.token());}diagnosticReservations.remove(source.token());
         Ref handleProof=null;
-        if(source.open()!=null){var issued=issuedByToken.get(source.token());require(issued!=null,"Actual file result capability issuance unavailable for publication");Row handle=descriptor(access,issued.descriptor(),"capability_handle",issued.type(),actual),value=payload(access,handle,"CAPABILITY_PAYLOAD",CAPABILITY);require(handle.word("payload_ref")==issued.payload()&&value.word("handle")==issued.handle().id().longValueExact()&&value.word("generation")==issued.handle().generation().longValueExact()&&value.word("owner_actor")==source.actor()&&value.word("scope")==issued.scope()&&value.word("lifetime")==issued.lifetime(),"Actual file result capability changed before publication");handleProof=issued.evidence();}
+        if(source.open()!=null){var issued=issuedByToken.get(source.token());if(issued==null){handleProof=Objects.requireNonNull(refusedOpen.get(source.token()),"Actual file result capability or known no-issuance proof unavailable");supervisor.verifyControllerNativeProof(handleProof);}else{Row handle=descriptor(access,issued.descriptor(),"capability_handle",issued.type(),actual),value=payload(access,handle,"CAPABILITY_PAYLOAD",CAPABILITY);require(handle.word("payload_ref")==issued.payload()&&value.word("handle")==issued.handle().id().longValueExact()&&value.word("generation")==issued.handle().generation().longValueExact()&&value.word("owner_actor")==source.actor()&&value.word("scope")==issued.scope()&&value.word("lifetime")==issued.lifetime(),"Actual file result capability changed before publication");handleProof=issued.evidence();}}
         else if(source.effect().serviceId().equals("io.handle.close")){Row closed=find(access,table,source.handleDescriptor());handleProof=retiredHandles.get(closed.word("payload_ref"));require(closed.word("state")==code("ENUM_VALUE_STATE","CLOSED")&&handleProof!=null,"Actual closed file capability retirement changed before publication");}
         return evidence("linux-service-publication-custody","ACTUAL_LINUX_SERVICE_PUBLICATION_CUSTODY","actual_source_ref",source.evidence().wire(),"actual_successor_ref",successor.evidence().wire(),"actual_occurrence_ref",actual.proof().wire(),"actual_file_capability_ref",handleProof==null?null:handleProof.wire());
     }

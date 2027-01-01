@@ -43,6 +43,7 @@ final class R8MacRootImageObservation {
 
     private Map<String,Object> observeBytes(byte[] file,Map<String,Object> linked)throws Exception{
         task.verify();
+        require(sdk.loaderPath().equals(Json.object(linked.get("loader")).get("dylinker")),"Actual root executable dylinker differs from approved loader");
         int commands=ByteBuffer.wrap(file).order(ByteOrder.LITTLE_ENDIAN).getInt(20);
         require(commands>=8&&commands<=file.length-32,"Actual root Mach-O header command extent differs");
         byte[] header=Arrays.copyOf(file,32+commands),prefixBytes=Arrays.copyOf(header,32);
@@ -105,7 +106,7 @@ final class R8MacRootImageObservation {
         }
         require(Arrays.equals(header,read(base,header.length))&&entryRegion.equals(task.nextRegion(entryRegion.address(),sdk))&&Arrays.equals(code,read(actualEntry,entryBytes)),"Actual root Mach-O mapping changed during guarded observation");
         task.verify();check.check();
-        return Json.obj("actual_image_base",Long.toString(base),"linked_image_base",Long.toString(preferred),"slide",Long.toString(slide),
+        return Json.obj("actual_image_base",Long.toString(base),"linked_image_base",Long.toString(preferred),"slide",Long.toString(slide),"actual_root_dylinker",sdk.loaderPath(),
                 "actual_header_and_load_commands_sha256",Archive.sha256(header),"actual_entry_address",Long.toString(actualEntry),
                 "actual_entry_bytes",HexFormat.of().formatHex(code),"actual_entry_mapping_protection",Integer.toString(entryRegion.protection()),
                 "actual_entry_mapping_maximum",Integer.toString(entryRegion.maximum()),"actual_initial_tlv",List.copyOf(tlv),"actual_loader_section_addresses",List.copyOf(initializers),

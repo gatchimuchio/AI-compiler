@@ -353,6 +353,7 @@ final class R8MacGuard implements Provider {
         private R8ProtectedActorAuthority.NativeGate proof;
         private R8MacNative.TargetTask task;
         private long threadId;
+        private Map<String,Object> loaderEntryBarrier;
         private boolean releaseInvoked,closed;
         private NativeRootGate(MacSession session,String fileIdentity,String imageHash){
             this.session=session;this.fileIdentity=fileIdentity;this.imageHash=imageHash;
@@ -363,10 +364,11 @@ final class R8MacGuard implements Provider {
             verifyPhysical();task=R8MacNative.TargetTask.open(session.child.pid());
             try{
                 verifyPhysical();task.verify();threadId=task.primaryThreadId();
-                Map<String,Object> dyld=observeInitialDyld(),rootImage=observeRootImage();verifyPhysical();task.verify();
+                Map<String,Object> dyld=observeInitialDyld(),rootImage=observeRootImage();loaderEntryBarrier=observeLoaderEntry(dyld);verifyPhysical();task.verify();
                 proof=session.compilerActor.gated("SUSPENDED_DARWIN_IMAGE",Json.obj("provider","AIC-HOST-MACOS-BROKER/1","pid",Integer.toString(session.child.pid()),"generation",Long.toString(session.generation),
                         "actual_bootstrap_ready",ready,"actual_exec_event",true,"actual_kernel_stopped",true,"actual_task_port_verified",true,"actual_primary_thread_count","1","actual_primary_thread_id",Long.toUnsignedString(threadId),
                         "actual_controller_sdk_binding",R8MacBootstrapPins.observationWire(session.config.nativeSdk(),session.config.nativeController()),"actual_initial_dyld_state",dyld,"actual_initial_root_mapping",rootImage,
+                        "actual_loader_entry_barrier",loaderEntryBarrier,"pre_initializer_barrier_proved",true,
                         "actual_executable_path",session.config.executable.toString(),"actual_executable_sha256",imageHash,"actual_executable_file_identity",fileIdentity,"actual_argv",session.spec.argv(),"native_payload_image_observed",true,"payload_released",false));
                 authority.attachNativeGateAccess(proof,this);
             }catch(Exception|LinkageError failure){try{close();}catch(Exception suppressed){failure.addSuppressed(suppressed);}throw failure;}
@@ -394,6 +396,12 @@ final class R8MacGuard implements Provider {
         Map<String,Object> observeImage(R8ActorLedger.ActorRecord root)throws GuardFailure{
             return withGatedRoot(root,(remote,gate)->observeRootImage());
         }
+        Map<String,Object> observePreInitializerBarrier(R8ActorLedger.ActorRecord root)throws GuardFailure{
+            return withGatedRoot(root,(remote,gate)->{
+                Map<String,Object> current=observeLoaderEntry(observeInitialDyld());
+                require(loaderEntryBarrier.equals(current),"Actual stopped Darwin pre-initializer loader entry changed");return current;
+            });
+        }
         private Map<String,Object> observeRootImage()throws Exception{
             require(session.config.nativeSdk()!=null&&session.spec.control().get("grant") instanceof R8Policy.Grant,"Actual Darwin root mapping SDK identity unavailable");
             var grant=(R8Policy.Grant)session.spec.control().get("grant");
@@ -409,12 +417,19 @@ final class R8MacGuard implements Provider {
             var grant=(R8Policy.Grant)session.spec.control().get("grant");var sdk=session.config.nativeSdk();
             return task.observeDyld(sdk,grant.target(),grant.profile().cap("record_count"),grant.profile().cap("per_file_bytes"));
         }
+        private Map<String,Object> observeLoaderEntry(Map<String,Object> dyld)throws Exception{
+            require(session.config.nativeSdk()!=null&&session.spec.control().get("grant") instanceof R8Policy.Grant,"Actual Darwin loader entry SDK authority unavailable");
+            var grant=(R8Policy.Grant)session.spec.control().get("grant");long remaining=Math.multiplyExact(session.spec.wallMs(),1_000_000L)-(R8MacNative.now(session.config.timebase)-session.startedAt);
+            require(remaining>0,"Actual Darwin loader entry observation deadline expired");long start=System.nanoTime();
+            R8SymbolJson.Checkpoint check=()->{if(System.nanoTime()-start>=remaining||!Instant.now().isBefore(grant.expiry()))throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual Darwin loader entry observation expired");};
+            return R8MacLoaderEntryGate.observe(task,session.config.nativeSdk(),grant,threadId,dyld,check);
+        }
         <T>T withGatedRoot(R8ActorLedger.ActorRecord root,GatedOperation<T> operation)throws GuardFailure{
             synchronized(session){try{verifyGate(root);T result=operation.perform(task.port(),proof);verifyGate(root);return result;}
                 catch(GuardFailure failure){throw failure;}catch(Exception|LinkageError failure){var refused=new GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual stopped Darwin task observation or mapping unavailable",false);refused.addSuppressed(failure);throw refused;}}
         }
         private void release()throws Exception{
-            verifyGate(proof().root());session.compilerActor.beginNativeRelease();
+            verifyGate(proof().root());observePreInitializerBarrier(proof().root());session.compilerActor.beginNativeRelease();
             releaseInvoked=true;session.admitted=true;
             R8MacNative.continueStopped(session.child.pid());
             authority.observeDarwinNativeResume(session.spec.operationId(),proof,session.child.pid());

@@ -38,10 +38,12 @@ final class R8MacProtectedMapping {
     private static final int FD_INFO_BYTES=1192,REGION_BYTES=96,VM_BASIC_COUNT=9;
     private static final MemoryAddress NULL=MemoryAddress.NULL;
     private static final BigInteger MAX=BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
-    private static final Set<String> SDK_HEADERS=Set.of("sys/proc_info.h","sys/mman.h","sys/fcntl.h","mach/mach_vm.h","mach/vm_region.h","mach/vm_prot.h","mach/vm_inherit.h","mach/mach_init.h","dlfcn.h","libproc.h","sys/sysctl.h","mach/task_info.h","mach-o/dyld_images.h");
+    private static final Set<String> SDK_HEADERS=Set.of("sys/proc_info.h","sys/mman.h","sys/fcntl.h","mach/mach_vm.h","mach/vm_region.h","mach/vm_prot.h","mach/vm_inherit.h","mach/mach_init.h","dlfcn.h","libproc.h","sys/sysctl.h","mach/task_info.h","mach-o/dyld_images.h","mach/thread_info.h","mach/thread_act.h","mach/i386/thread_status.h","mach/i386/_structs.h","mach/arm/thread_status.h","mach/arm/_structs.h");
     private static final Map<String,Long> SDK_LAYOUTS=Map.ofEntries(Map.entry("pointer_bytes",8L),Map.entry("off_t_bytes",8L),Map.entry("pshm_fdinfo_bytes",1192L),Map.entry("pshm_status",4L),Map.entry("pshm_mode",28L),Map.entry("pshm_uid",40L),Map.entry("pshm_gid",44L),Map.entry("pshm_size",112L),Map.entry("pshm_mappaddr",160L),Map.entry("pshm_name",168L),Map.entry("proc_regioninfo_bytes",96L),Map.entry("pri_protection",0L),Map.entry("pri_max_protection",4L),Map.entry("pri_inheritance",8L),Map.entry("pri_flags",12L),Map.entry("pri_offset",16L),Map.entry("pri_share_mode",60L),Map.entry("pri_obj_id",72L),Map.entry("pri_address",80L),Map.entry("pri_size",88L),Map.entry("vm_region_basic_info_64_bytes",36L),Map.entry("vm_region_basic_count_64",9L),Map.entry("dl_info_bytes",32L),
             Map.entry("task_dyld_info_count",5L),Map.entry("task_dyld_info_bytes",20L),Map.entry("task_dyld_info_addr",0L),Map.entry("task_dyld_info_size",8L),Map.entry("task_dyld_info_format",16L),Map.entry("task_dyld_info_64",1L),
-            Map.entry("dyld_infos_prefix_bytes",40L),Map.entry("dyld_infos_version",0L),Map.entry("dyld_infos_count",4L),Map.entry("dyld_infos_array",8L),Map.entry("dyld_infos_notification",16L),Map.entry("dyld_infos_libsystem_initialized",25L),Map.entry("dyld_infos_loader_address",32L),Map.entry("dyld_image_info_bytes",24L),Map.entry("dyld_image_load_address",0L),Map.entry("dyld_image_file_path",8L),Map.entry("dyld_image_file_mod_date",16L));
+            Map.entry("dyld_infos_prefix_bytes",40L),Map.entry("dyld_infos_version",0L),Map.entry("dyld_infos_count",4L),Map.entry("dyld_infos_array",8L),Map.entry("dyld_infos_notification",16L),Map.entry("dyld_infos_libsystem_initialized",25L),Map.entry("dyld_infos_loader_address",32L),Map.entry("dyld_image_info_bytes",24L),Map.entry("dyld_image_load_address",0L),Map.entry("dyld_image_file_path",8L),Map.entry("dyld_image_file_mod_date",16L),
+            Map.entry("x86_thread_state64_flavor",4L),Map.entry("x86_thread_state64_count",42L),Map.entry("x86_thread_state64_pc",128L),Map.entry("x86_thread_state64_sp",56L),
+            Map.entry("arm_thread_state64_flavor",6L),Map.entry("arm_thread_state64_count",68L),Map.entry("arm_thread_state64_pc",256L),Map.entry("arm_thread_state64_sp",248L));
     private enum State { ALLOCATED, CLAIMED, LOCALLY_PUBLISHED, RETIRING, UNKNOWN, RETIRED }
     /** Modern Darwin images may be resident in the dyld cache with no standalone library file. */
     record Module(String installName,String imageUuid,R8HostProviders.PinnedFile file,Ref actualModuleProof,Ref actualCacheImageProof){
@@ -112,6 +114,8 @@ final class R8MacProtectedMapping {
             bind("mmap",P,P,L,I,I,I,L);bind("munmap",I,P,L);bind("close",I,I);
             bind("mach_vm_protect",I,I,L,L,I,I);bind("mach_vm_inherit",I,I,L,L,I);bind("mach_vm_region",I,I,P,P,I,P,P,P);bind("mach_port_deallocate",I,I,I);
             bind("mach_vm_remap",I,I,P,L,L,I,I,L,I,P,P,I);bind("mach_vm_read_overwrite",I,I,L,L,L,P);
+            bind("task_for_pid",I,I,I,P);bind("pid_for_task",I,I,P);bind("task_threads",I,I,P,P);bind("thread_info",I,I,I,P,P);
+            bind("thread_get_state",I,I,I,P,P);bind("task_info",I,I,I,P,P);bind("mach_vm_deallocate",I,I,L,L);bind("proc_regionfilename",I,I,L,P,I);
             addresses.put("mach_task_self_",CLinker.systemLookup().lookup("mach_task_self_").orElseThrow(()->invalid("Actual own Mach task symbol unavailable")));
         }
         private Class<?> carrier(MemoryLayout layout){return layout.equals(P)?MemoryAddress.class:layout.equals(L)?long.class:layout.equals(B)?byte.class:int.class;}

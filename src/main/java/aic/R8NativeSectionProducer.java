@@ -839,7 +839,7 @@ final class R8NativeSectionProducer implements R8ConstantData.RelocationResolver
      * used to correlate protected storage, never to issue a user raw pointer. */
     R8NativeSymbolAddress.Binding registeredStaticAddress(R8TypedCore.Decl declaration){
         mutable();check.check();String id=declaration.id();var image=staticImages.get(id);var symbol=globalAddressSymbol(id);
-        require(graph.globals().get(id)==declaration&&R8LinuxGlobalStorage.supportsDeclaration(declaration)&&image!=null&&symbol!=null&&!symbol.binding().equals("WEAK")&&globalGroups.get(id)==null&&globalAliases.getOrDefault(id,List.of()).isEmpty()&&image.runtimeInitializer()==null&&image.relocations().isEmpty()&&image.fixups().isEmpty()&&image.activeMembers().isEmpty(),"Actual installed plain static global source differs");
+        require(graph.globals().get(id)==declaration&&R8LinuxGlobalStorage.supportsDeclaration(graph,declaration)&&image!=null&&symbol!=null&&!symbol.binding().equals("WEAK")&&globalGroups.get(id)==null&&globalAliases.getOrDefault(id,List.of()).isEmpty()&&image.runtimeInitializer()==null&&image.relocations().isEmpty()&&image.fixups().isEmpty()&&image.activeMembers().isEmpty(),"Actual installed plain static global source differs");
         return globalAddressBinding(id,BigInteger.ZERO);
     }
     private R8NativeSymbolAddress.Binding globalAddressBinding(String id,BigInteger addend){

@@ -219,19 +219,30 @@ final class R8NativeMappingAuthorities {
             if(e.windowsLedgerCompletion!=null)result.put("actual_ledger_reservation_completion_ref",e.windowsLedgerCompletion.wire());
             return result;
         }
-        private static void targetGeometry(R8WindowsProtectedMapping.Observation a,R8WindowsProtectedMapping.TargetObservation target){
-            require(a.address().equals(target.address())&&a.mappedBytes()==target.mappedBytes()&&a.sharedBackingIdentity().equals(target.backingIdentity())&&target.allocationProtect()==4&&target.currentProtect()==4&&target.regionState()==0x1000&&target.regionType()==0x40000&&target.localAndTargetSha256().matches("[0-9a-f]{64}"),"Actual Windows gated target view geometry or content observation differs");
+        private static void targetGeometry(R8WindowsProtectedMapping.Observation a,R8WindowsProtectedMapping.TargetObservation target){targetGeometry(a,target,4);}
+        private static void targetGeometry(R8WindowsProtectedMapping.Observation a,R8WindowsProtectedMapping.TargetObservation target,int expectedProtection){
+            require(a.address().equals(target.address())&&a.mappedBytes()==target.mappedBytes()&&a.sharedBackingIdentity().equals(target.backingIdentity())&&target.allocationProtect()==expectedProtection&&target.currentProtect()==expectedProtection&&target.regionState()==0x1000&&target.regionType()==0x40000&&target.localAndTargetSha256().matches("[0-9a-f]{64}"),"Actual Windows gated target view geometry or content observation differs");
         }
         private static Map<String,Object> targetFacts(R8WindowsProtectedMapping.TargetObservation target){
+            String protection=target.currentProtect()==2?"PAGE_READONLY":"PAGE_READWRITE";
             return Json.obj("target_mapping_identity",target.backingIdentity(),"target_region_address",target.address().toString(),"target_region_bytes",Long.toString(target.mappedBytes()),
-                    "target_allocation_protection","PAGE_READWRITE","target_current_protection","PAGE_READWRITE","target_region_state","MEM_COMMIT","target_region_type","MEM_MAPPED",
+                    "target_allocation_protection",protection,"target_current_protection",protection,"target_region_state","MEM_COMMIT","target_region_type","MEM_MAPPED",
                     "actual_section_handle_mapping_observed",true,"actual_exact_same_va",true,"actual_complete_target_byte_readback",true,
                     "local_and_target_sha256",target.localAndTargetSha256(),"actual_native_payload_unstarted",true);
         }
         @Override public synchronized Ref observeTarget(R8WindowsProtectedMapping.Request r,R8WindowsProtectedMapping.Reservation p,R8WindowsProtectedMapping.Observation a,Ref admission,R8WindowsProtectedMapping.TargetObservation target){
             Entry e=e(r,p,a);activeTarget(e,admission,target.root(),target.gateProof());
             require(e.windowsObserved==null&&e.windowsRetirement==null,"Actual Windows target view already observed or retired");
-            targetGeometry(a,target);
+            Map<String,Object> assigned=c.supervisor.readNativeAdmissionContent(e.windowsRole);
+            boolean inputBank="STARTUP_INPUT_BANK".equals(assigned.get("role"));
+            targetGeometry(a,target,inputBank?2:4);
+            if(inputBank){
+                require(e.windowsLocal!=null&&e.windowsFresh==null,"Actual startup bank was not locally initialized before delegation");
+                Map<String,Object> published=c.supervisor.readNativeAdmissionContent(e.windowsLocal.observed());
+                require("ACTUAL_WINDOWS_STARTUP_BANK_LOCAL_PUBLICATION".equals(published.get("kind"))&&e.allocation.receipt().wire().equals(published.get("allocation_ref"))
+                        &&e.windowsRole.wire().equals(published.get("actual_role_assignment_ref"))&&Objects.equals(assigned.get("startup_bank_ref"),published.get("startup_bank_ref"))
+                        &&target.localAndTargetSha256().equals(published.get("actual_full_backing_sha256")),"Actual read-only startup bank differs from its initialized typed material");
+            }
             if(e.windowsFresh!=null)require(e.windowsFreshHash.equals(target.localAndTargetSha256()),"Actual Windows fresh target byte readback differs");
             if(e.windowsLedgerCompletion!=null)require(e.windowsLedgerHash.equals(target.localAndTargetSha256()),"Actual common ledger target readback differs from the completed local reservation");
             Map<String,Object> result=targetScope("ACTUAL_NATIVE_BOOTSTRAP_TARGET_VIEW",e);

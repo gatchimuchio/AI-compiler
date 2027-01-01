@@ -40,6 +40,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
         String maps()throws IOException;
         default void writeCountedPrefix(R8LinuxServiceCallback.CountedBuffer buffer,byte[] prefix)throws IOException{throw new IOException("Actual counted buffer publication unavailable");}
         default Map<String,Long> countedOtherCounters()throws IOException{throw new IOException("Actual counted service counter observation unavailable");}
+        default void writeDiagnosticStorage(R8GuardChannel.Ref proof,long at,byte[] expected,byte[] update)throws IOException{throw new IOException("Actual diagnostic backing publication unavailable");}
     }
     @FunctionalInterface interface CallbackHandler{CallbackResult invoke(CallbackEntry actual,CallbackAccess memory)throws IOException;}
     record ServiceCallback(String symbol,long address,byte[] original,String mapping,List<CallbackRegion> writable,Set<String> effects,CallbackHandler handler){
@@ -567,7 +568,7 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
         }
         private void requireServiceMapping(long address,long bytes,String maps)throws IOException{
             need(address>0&&bytes>0&&address<=Long.MAX_VALUE-bytes,"Actual service region extent differs");
-            var transfer=protectedBackings.values().stream().filter(t->(t.role().startsWith("SERVICE_")||t.role().startsWith("NATIVE_SERVICE_")||Set.of("MEMORY_DIRECTORY","MEMORY_TABLE_DescriptorHeader","COMMON_LEDGER").contains(t.role()))&&address>=t.address()&&bytes<=t.bytes()&&address-t.address()<=t.bytes()-bytes).findFirst().orElseThrow(()->new IOException("Actual callback region outside independently admitted service backing"));
+            var transfer=protectedBackings.values().stream().filter(t->(t.role().startsWith("SERVICE_")||t.role().startsWith("NATIVE_SERVICE_")||Set.of("MEMORY_DIRECTORY","MEMORY_TABLE_DescriptorHeader","MEMORY_TABLE_AllocationHeader","MEMORY_TABLE_InitMapRecord","MEMORY_TABLE_SliceDescriptor","MEMORY_TABLE_FreeIntervalRecord","COMMON_LEDGER").contains(t.role()))&&address>=t.address()&&bytes<=t.bytes()&&address-t.address()<=t.bytes()-bytes).findFirst().orElseThrow(()->new IOException("Actual callback region outside independently admitted service backing"));
             requireProtectedMapping(transfer,maps);
         }
         private static void requireProtectedMapping(R8LinuxProtectedMapping.ManagerTransfer transfer,String maps)throws IOException{
@@ -589,6 +590,14 @@ final class R8LinuxLinkMeter implements R8PosixBrokerBinding {
                 private boolean countedPublished;
                 @Override public byte[] read(long at,int count)throws IOException{return stopped.read(at,count);}
                 @Override public String maps()throws IOException{return stopped.maps();}
+                @Override public void writeDiagnosticStorage(R8GuardChannel.Ref proof,long at,byte[] expected,byte[] update)throws IOException{
+                    need(actualTracerTid()==owner&&pending==null&&!closed&&expected.length==update.length&&expected.length>0&&expected.length<=128,"Actual diagnostic storage write differs");
+                    var authority=supervisor();authority.verifyControllerNativeProof(proof);Map<String,Object> material=authority.readNativeAdmissionContent(proof);
+                    need("ACTUAL_LINUX_SERVICE_DIAGNOSTIC_BACKING".equals(material.get("kind"))&&entry.lease().plan.identity().equals(material.get("identity"))&&entry.lease().id.equals(material.get("lease_id")),"Actual diagnostic storage authority differs");
+                    long base=R8Budget.unsigned(material.get("address")),extent=R8Budget.unsigned(material.get("extent"));need(at>=base&&update.length<=extent&&at-base<=extent-update.length,"Actual diagnostic publication exceeds reserved backing");
+                    var transfer=protectedBackings.values().stream().filter(t->"NATIVE_HEAP_ARENA".equals(t.role())&&base>=t.address()&&extent<=t.bytes()&&base-t.address()<=t.bytes()-extent).findFirst().orElseThrow(()->new IOException("Actual diagnostic backing outside protected native arena"));
+                    requireProtectedMapping(transfer,maps());need(Arrays.equals(read(at,expected.length),expected),"Actual diagnostic prior bytes differ");R8LinuxSyscallTrace.write(pid,at,update);need(Arrays.equals(read(at,update.length),update),"Actual diagnostic publication readback differs");
+                }
                 @Override public Map<String,Long> countedOtherCounters()throws IOException{
                     need(actualTracerTid()==owner&&pending==null&&!closed,"Actual counted counter observation is outside the stopped service boundary");
                     maps();

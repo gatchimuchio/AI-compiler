@@ -32,7 +32,7 @@ final class R8WindowsProtectedMapping {
     // https://learn.microsoft.com/windows/win32/api/memoryapi/nf-memoryapi-createfilemappingw
     // https://learn.microsoft.com/windows/win32/memory/closing-a-file-mapping-object
     private static final MemoryAddress NULL=MemoryAddress.NULL,INVALID_HANDLE=MemoryAddress.ofLong(-1);
-    private static final int X64=0x8664,ARM64=0xaa64,PAGE_READWRITE=4,SEC_COMMIT=0x08000000,FILE_MAP_RW=6;
+    private static final int X64=0x8664,ARM64=0xaa64,PAGE_READONLY=2,PAGE_READWRITE=4,SEC_COMMIT=0x08000000,FILE_MAP_RW=6;
     private static final int MEM_COMMIT=0x1000,MEM_FREE=0x10000,MEM_MAPPED=0x40000,MEM_IMAGE=0x01000000;
     private static final int READ_CONTROL=0x20000,SECTION_OWNER_ACCESS=READ_CONTROL|1|2|4,PROTECTED_DACL=0x1000;
     private static final BigInteger MAX=BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
@@ -144,6 +144,7 @@ final class R8WindowsProtectedMapping {
     private State state=State.ALLOCATED;private Claim start;private Publication localPublication;private final Map<R8NativeBootstrapHeap.LocalTransactionKind,Ref> ledgerMutations=new EnumMap<>(R8NativeBootstrapHeap.LocalTransactionKind.class);private boolean unmapped,closed,proofClosed;
     private PeerState peer=PeerState.NONE;private R8ActorLedger.Identity peerRoot;private Ref peerGate,peerAdmission,peerObserved,peerRetirement;
     private BigInteger peerAddress;private TargetView peerView;private boolean peerMappingInvoked,peerUnmappingInvoked;
+    private int peerProtection=PAGE_READWRITE;
     private Ref freshRole,gatedPublication;private String freshHash,gatedHash;private Thread gatedInitializationThread;
     private InitializedTargetView initializedPeer;
     private int liveReadPins;
@@ -387,15 +388,24 @@ final class R8WindowsProtectedMapping {
     synchronized TargetView mapTarget(R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         Objects.requireNonNull(gate);Objects.requireNonNull(root);Objects.requireNonNull(check);
         require(state==State.LOCALLY_PUBLISHED&&peer==PeerState.NONE&&localPublication!=null,"Actual locally published section is not available for a first peer mapping");
-        return mapTarget(gate,root,null,check);
+        return mapTarget(gate,root,null,PAGE_READWRITE,check);
+    }
+    /** The initialized startup bank is delegated with read-only access from its first mapping. */
+    synchronized TargetView mapReadOnlyInputBank(R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,Ref role,R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        Objects.requireNonNull(gate);Objects.requireNonNull(root);Objects.requireNonNull(check);
+        require(state==State.LOCALLY_PUBLISHED&&peer==PeerState.NONE&&localPublication!=null&&ledgerMutations.isEmpty(),"Actual initialized startup bank is not available for read-only target mapping");
+        require(request.binding().equals(heap.binding()),"Actual read-only input bank scope differs");
+        heap.verifyBootstrapRole(heap.reservationFor(allocation),role);
+        require("STARTUP_INPUT_BANK".equals(supervisor.readNativeAdmissionContent(role).get("role")),"Actual requested read-only role is not a startup bank");
+        return mapTarget(gate,root,null,PAGE_READONLY,check);
     }
     /** Map actual role-assigned virgin backing; complete local and target zero readback precedes use. */
     synchronized TargetView mapFreshTarget(R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,Ref exactRoleAssignment,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         Objects.requireNonNull(gate);Objects.requireNonNull(root);Objects.requireNonNull(exactRoleAssignment);Objects.requireNonNull(check);
         require(state==State.ALLOCATED&&peer==PeerState.NONE&&start==null&&localPublication==null,"Actual virgin role-assigned section unavailable");
-        return mapTarget(gate,root,exactRoleAssignment,check);
+        return mapTarget(gate,root,exactRoleAssignment,PAGE_READWRITE,check);
     }
-    private TargetView mapTarget(R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,Ref role,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+    private TargetView mapTarget(R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,Ref role,int protection,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         try{
             return gate.withSuspendedRoot(root,(process,gateProof)->{
                 observe(check);targetIdentity(process,root.birth().identity());
@@ -409,8 +419,8 @@ final class R8WindowsProtectedMapping {
                     peerAdmission=Objects.requireNonNull(authority.beginFreshTargetDelegation(request,reservation,actual,role,zeroHash,gate,root,gateProof));
                 }
                 check.check();targetIdentity(process,peerRoot);requireFreeTarget(process);
-                peer=PeerState.MAPPING;peerMappingInvoked=true;
-                MemoryAddress mapped=api.p("MapViewOfFile3",address(actual.handle()),process,address(actual.address()),0L,actual.mappedBytes(),0,PAGE_READWRITE,NULL,0);
+                peer=PeerState.MAPPING;peerMappingInvoked=true;peerProtection=protection;
+                MemoryAddress mapped=api.p("MapViewOfFile3",address(actual.handle()),process,address(actual.address()),0L,actual.mappedBytes(),0,protection,NULL,0);
                 if(mapped.equals(NULL)){
                     int error=api.i("GetLastError");targetIdentity(process,peerRoot);requireFreeTarget(process);
                     peerRetirement=Objects.requireNonNull(authority.observeTargetUnstarted(request,reservation,actual,peerAdmission,peerRoot,gateProof,error));
@@ -473,8 +483,10 @@ final class R8WindowsProtectedMapping {
     /** Read only a region of this already initialized shared backing under the exact still-closed root gate. */
     synchronized byte[] readInitializedTarget(R8WindowsGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,Ref exactView,
                                                Region region,long offset,int count,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
-        require(state==State.LOCALLY_PUBLISHED&&peer==PeerState.MAPPED&&initializedPeer!=null&&initializedPeer.observed().equals(exactView)
-                &&gatedHash!=null&&region.allocation().equals(allocation)&&offset>=0&&count>0&&offset<=region.bytes()-count,"Actual guarded initialized target read extent unavailable");
+        boolean gated=initializedPeer!=null&&initializedPeer.observed().equals(exactView)&&gatedHash!=null;
+        boolean bank=peerProtection==PAGE_READONLY&&peerView!=null&&peerView.observed().equals(exactView)&&localPublication!=null;
+        require(state==State.LOCALLY_PUBLISHED&&peer==PeerState.MAPPED&&(gated||bank)
+                &&region.allocation().equals(allocation)&&offset>=0&&count>0&&offset<=region.bytes()-count,"Actual guarded initialized target read extent unavailable");
         long at=Math.addExact(region.address().subtract(allocation.base()).longValueExact(),offset);
         require(at>=0&&at<=allocation.mappedBytes()-count,"Actual published target read outside its admitted backing");
         try{
@@ -631,8 +643,8 @@ final class R8WindowsProtectedMapping {
     private View exactTargetView(MemoryAddress process)throws R8ExecutionGuard.GuardFailure{
         View view=targetQuery(process,actual.address());
         require(view.base().equals(actual.address())&&view.allocation().equals(actual.address())&&view.size()==actual.mappedBytes()
-                &&view.allocationProtect()==PAGE_READWRITE&&view.protect()==PAGE_READWRITE&&view.state()==MEM_COMMIT&&view.type()==MEM_MAPPED,
-                "Actual exact same-VA committed shared RW target view differs");
+                &&view.allocationProtect()==peerProtection&&view.protect()==peerProtection&&view.state()==MEM_COMMIT&&view.type()==MEM_MAPPED,
+                "Actual same-VA committed shared target protection or geometry differs");
         return view;
     }
     private String targetReadback(MemoryAddress process,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{

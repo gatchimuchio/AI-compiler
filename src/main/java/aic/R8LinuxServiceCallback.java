@@ -48,6 +48,9 @@ final class R8LinuxServiceCallback {
     record Successor(long token,long tokenPayload,long originalState,Ref evidence,Map<String,Object> canonicalToken){
         Successor{Objects.requireNonNull(evidence);canonicalToken=Map.copyOf(canonicalToken);}
     }
+    record Diagnostic(String code,String category,long categoryTag,String nativeCode,long codeDescriptor,long nativeDescriptor,Ref evidence){
+        Diagnostic{Objects.requireNonNull(code);Objects.requireNonNull(category);Objects.requireNonNull(nativeCode);Objects.requireNonNull(evidence);}
+    }
     interface SourceAuthority {
         List<R8LinuxLinkMeter.CallbackRegion> writable();
         Source observe(Invocation actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
@@ -60,6 +63,9 @@ final class R8LinuxServiceCallback {
         default Ref verifyCountedPrefix(Source actual,R8LinuxLinkMeter.CallbackAccess memory,byte[] expected,long count)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual counted prefix verification unavailable");}
         default Ref verifyCountedRelease(Source actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual counted pin settlement unavailable");}
         default Successor zeroCounted(Source actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual zero-count token transfer unavailable");}
+        default Successor rejectCounted(Source actual,R8LinuxServiceEffects.Result refusal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual counted refusal token transfer unavailable");}
+        default Ref reserveDiagnostic(Source actual,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual diagnostic reservation unavailable");}
+        default Diagnostic diagnostic(Source actual,R8LinuxServiceEffects.Result terminal,R8LinuxLinkMeter.CallbackAccess memory)throws IOException{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual diagnostic publication unavailable");}
 
         Ref verifyPublication(Source actual,Invocation publication,R8LinuxLinkMeter.CallbackAccess memory)throws IOException;
     }

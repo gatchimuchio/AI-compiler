@@ -27,7 +27,9 @@ final class R8LinuxRuntimeRegistry {
     private final Map<Long,List<RecordImage>> components=new LinkedHashMap<>();
     private record ModuleTypes(R8TypedCore.Graph graph,R8LogicalLayout.Layouts layouts,Map<String,Object> indices){}
     private record StaticScope(long module,long generation,long owner,long lifetime){}
-    private record StaticPlan(R8LinuxGlobalStorage.Source source,StaticScope scope,long global,long allocation,long generation,long contract,long type,long init,long cells,long leases){}
+    private record StaticPlan(R8LinuxGlobalStorage.Source source,StaticScope scope,long global,long allocation,long generation,long contract,long type,long init,long cells,long leases,long cellCount){}
+    private record StaticPathStep(long kind,long value){}
+    private record StaticDemand(BigInteger cells,BigInteger steps){}
     private final Map<R8ModuleResolver.ModuleKey,ModuleTypes> staticTypes=new LinkedHashMap<>();
     private final List<StaticPlan> staticPlans=new ArrayList<>();
     private final Map<Long,R8LinuxGlobalStorage.Observed> staticObserved=new LinkedHashMap<>();
@@ -121,25 +123,63 @@ final class R8LinuxRuntimeRegistry {
     void prepareStatic(List<R8LinuxGlobalStorage.Source> globals,long actor,R8SymbolJson.Checkpoint check){
         require(backing==null&&staticPlans.isEmpty(),"Actual static registration reservation repeated");
         Ref executable=ref(supervisor.readNativeAdmissionContent(binding.plan().payload()).get("executable_or_loader_ref"));Map<R8ModuleResolver.ModuleKey,StaticScope> scopes=new LinkedHashMap<>();Set<List<Object>> declarations=new HashSet<>();
+        Map<Long,RecordImage> types=new HashMap<>();for(var row:rows.get("TypeLayoutRecord"))require(types.putIfAbsent(row.word("type_index").longValueExact(),row)==null,"Actual protected static TypeIndex is ambiguous");
         for(var source:globals){
             check.check();require(Set.of(R8Product.Target.T_LX,R8Product.Target.T_LA,R8Product.Target.T_LR).contains(binding.grant().target())&&source.image().equals(executable),"Actual non-main or non-Linux static initialization admission unavailable");
-            var module=staticTypes.get(source.module());require(module!=null&&declarations.add(List.of(source.module(),source.global())),"Actual retained static source repeated or unrelated");var decl=module.graph().globals().get(source.global());require(decl!=null&&R8LinuxGlobalStorage.supportsDeclaration(decl)&&decl.type().id().equals(source.type()),"Actual declared static type requires qualified initializer custody");var layout=module.layouts().get(source.type());require(layout.size().longValueExact()==source.bytes()&&R8CoreTypes.unsigned(decl.syntax().field("alignment"),64).longValueExact()==source.alignment()&&R8TypedCore.text(decl.syntax(),"storage").equals(source.storage())&&R8TypedCore.text(decl.syntax(),"mutability").equals(source.mutability()),"Actual retained global storage differs from independently rebuilt DP07 layout");
+            var module=staticTypes.get(source.module());require(module!=null&&declarations.add(List.of(source.module(),source.global())),"Actual retained static source repeated or unrelated");var decl=module.graph().globals().get(source.global());require(decl!=null&&R8LinuxGlobalStorage.supportsDeclaration(module.graph(),decl)&&decl.type().id().equals(source.type()),"Actual declared static type requires qualified initializer custody");var layout=module.layouts().get(source.type());require(layout.size().longValueExact()==source.bytes()&&R8CoreTypes.unsigned(decl.syntax().field("alignment"),64).longValueExact()==source.alignment()&&R8TypedCore.text(decl.syntax(),"storage").equals(source.storage())&&R8TypedCore.text(decl.syntax(),"mutability").equals(source.mutability()),"Actual retained global storage differs from independently rebuilt DP07 layout");
             StaticScope scope=scopes.get(source.module());if(scope==null){long moduleId=name("MODULE",0,0,0,0,source.module().moduleId()),moduleGeneration=name("MODULE_GENERATION",moduleId,0,0,0,source.module().sourceSha256()),owner=id(),lifetime=id();scope=new StaticScope(moduleId,moduleGeneration,owner,lifetime);scopes.put(source.module(),scope);add("OwnerScopeRecord",owner,actor,code("ENUM_SCOPE_KIND","MODULE"),moduleGeneration,lifetime);}
-            long global=name("GLOBAL",scope.module(),0,0,0,source.global()),allocation=id(),generation=id(),contract=id(),type=R8Budget.unsigned(module.indices().get(source.type())),init=id(),cell=id(),path=slice("PATH_STEP",0,new byte[0]);
+            var demand=staticDemand(module,source.type(),new HashMap<>(),check);long recordCap=binding.grant().profile().cap("record_count");
+            BigInteger cellCount=demand.cells(),required=cellCount.multiply(n(R8NativeSidecars.stride("TypedCellRecord")+R8NativeSidecars.stride("SliceDescriptor")+8L))
+                    .add(demand.steps().multiply(n(R8NativeSidecars.stride("PathStepRecord")))).add(n(Math.addExact(source.bytes(),7)/8));
+            require(cellCount.add(n(rows.get("TypedCellRecord").size())).compareTo(n(recordCap))<=0&&cellCount.add(n(slices.size()+4L)).compareTo(n(recordCap))<=0
+                    &&required.add(n(bytes.size())).compareTo(n(binding.grant().profile().cap("native_heap")))<=0,"Actual static aggregate typed-cell and backing demand exceeds the protected profile");
+            long global=name("GLOBAL",scope.module(),0,0,0,source.global()),allocation=id(),generation=id(),contract=id(),type=R8Budget.unsigned(module.indices().get(source.type())),init=id();
+            List<Long> cellIds=new ArrayList<>();addStaticCells(module,types,source.type(),allocation,generation,0,source.bytes(),List.of(),cellIds,check);
+            require(cellIds.size()==cellCount.longValueExact(),"Actual static aggregate typed-cell population differs from reserved demand");
+            ByteBuffer index=ByteBuffer.allocate(Math.multiplyExact(cellIds.size(),8)).order(ByteOrder.LITTLE_ENDIAN);for(long cell:cellIds)index.putLong(cell);
             int bitmapBytes=Math.toIntExact(Math.addExact(source.bytes(),7)/8);byte[] bitmap=new byte[bitmapBytes];Arrays.fill(bitmap,(byte)0xff);if(source.bytes()%8!=0)bitmap[bitmap.length-1]=(byte)((1<<(source.bytes()%8))-1);
-            long bits=slice("INIT_BITMAP",bitmapBytes,bitmap),cells=slice("ID_WORD",1,ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(cell).array()),leases=slice("ID_WORD",0,new byte[0]);
+            long bits=slice("INIT_BITMAP",bitmapBytes,bitmap),cells=slice("ID_WORD",cellIds.size(),index.array()),leases=slice("ID_WORD",0,new byte[0]);
             add("InitMapRecord",init,source.bytes(),bits,0,code("ENUM_INIT_EVIDENCE","KNOWN"),0);
-            add("TypedCellRecord",cell,allocation,generation,type,path,0,source.bytes(),code("ENUM_VALUE_STATE","VALID"),code("ENUM_INIT_STATE","INITIALIZED"),0,0,0,0,0,0,0,0);
-            staticPlans.add(new StaticPlan(source,scope,global,allocation,generation,contract,type,init,cells,leases));
+            staticPlans.add(new StaticPlan(source,scope,global,allocation,generation,contract,type,init,cells,leases,cellIds.size()));
         }
     }
+    private StaticDemand staticDemand(ModuleTypes module,String typeId,Map<String,StaticDemand> memo,R8SymbolJson.Checkpoint check){
+        check.check();var cached=memo.get(typeId);if(cached!=null)return cached;var layout=module.layouts().get(typeId);BigInteger count=BigInteger.ONE,steps=BigInteger.ZERO;
+        if(layout.repeat()!=null){var repeat=layout.repeat();if(repeat.count().signum()!=0){var child=staticDemand(module,repeat.elementType(),memo,check);count=count.add(repeat.count().multiply(child.cells()));steps=steps.add(repeat.count().multiply(child.steps().add(child.cells())));}}
+        else for(var slot:layout.slots()){var child=staticDemand(module,slot.typeId(),memo,check);count=count.add(child.cells());steps=steps.add(child.steps().add(child.cells()));}
+        require(count.compareTo(n(binding.grant().profile().cap("record_count")))<=0&&steps.compareTo(n(binding.grant().profile().cap("native_heap")/R8NativeSidecars.stride("PathStepRecord")))<=0,"Actual static aggregate type population exceeds the protected profile");
+        var demand=new StaticDemand(count,steps);memo.put(typeId,demand);return demand;
+    }
+    private void addStaticCells(ModuleTypes module,Map<Long,RecordImage> types,String typeId,long allocation,long generation,long offset,long extent,
+                                List<StaticPathStep> path,List<Long> cells,R8SymbolJson.Checkpoint check){
+        check.check();var layout=module.layouts().get(typeId);var type=module.graph().type(typeId);long typeIndex=R8Budget.unsigned(module.indices().get(typeId));var registered=types.get(typeIndex);
+        require(registered!=null&&registered.word("size_bytes").equals(layout.size())&&registered.word("kind").longValueExact()==code("TYPE_KIND_CODE",type.kind().wire())&&offset>=0&&offset<=extent&&layout.size().compareTo(n(extent-offset))<=0,"Actual static typed-cell extent or TypeIndex differs");
+        ByteBuffer steps=ByteBuffer.allocate(Math.multiplyExact(path.size(),R8NativeSidecars.stride("PathStepRecord"))).order(ByteOrder.LITTLE_ENDIAN);
+        for(var step:path)steps.putLong(step.kind()).putLong(step.value()).putLong(0).putLong(0);
+        long cell=id(),pathId=slice("PATH_STEP",path.size(),steps.array()),end=Math.addExact(offset,layout.size().longValueExact());cells.add(cell);
+        add("TypedCellRecord",cell,allocation,generation,typeIndex,pathId,offset,end,code("ENUM_VALUE_STATE","VALID"),code("ENUM_INIT_STATE","INITIALIZED"),0,0,0,0,0,0,0,0);
+        List<RecordImage> components=componentRows(registered.word("component_map").longValueExact());
+        if(layout.repeat()!=null){
+            var repeat=layout.repeat();require(components.size()==1&&components.get(0).word("component_kind").longValueExact()==code("ENUM_PATH_KIND","INDEX")&&components.get(0).word("ordinal_or_index").equals(repeat.count())&&components.get(0).word("byte_extent").equals(repeat.stride())&&components.get(0).word("element_type_index").longValueExact()==R8Budget.unsigned(module.indices().get(repeat.elementType())),"Actual static repeated element registry differs");
+            long count=repeat.count().longValueExact(),stride=repeat.stride().longValueExact();
+            for(long i=0;i<count;i++)addStaticCells(module,types,repeat.elementType(),allocation,generation,Math.addExact(offset,Math.multiplyExact(i,stride)),extent,staticChild(path,code("ENUM_PATH_KIND","INDEX"),i),cells,check);
+        }else{
+            require(components.size()==layout.slots().size(),"Actual static component registry population differs");
+            for(int i=0;i<layout.slots().size();i++){
+                var slot=layout.slots().get(i);var component=components.get(i);long kind=code("ENUM_PATH_KIND",type.kind()==R8TypedCore.TypeKind.RECORD?"FIELD":"POSITION"),member=component.word("component_id").longValueExact();
+                require(member>0&&component.word("component_kind").longValueExact()==kind&&component.word("ordinal_or_index").longValueExact()==i&&component.word("element_type_index").longValueExact()==R8Budget.unsigned(module.indices().get(slot.typeId()))&&component.word("byte_offset").equals(slot.offset())&&component.word("byte_extent").equals(slot.size()),"Actual static field or position registry differs");
+                addStaticCells(module,types,slot.typeId(),allocation,generation,Math.addExact(offset,slot.offset().longValueExact()),extent,staticChild(path,kind,member),cells,check);
+            }
+        }
+    }
+    private static List<StaticPathStep> staticChild(List<StaticPathStep> path,long kind,long member){List<StaticPathStep> child=new ArrayList<>(path);child.add(new StaticPathStep(kind,member));return List.copyOf(child);}
     int pendingStaticAllocations(){return staticPlans.size();}
     List<Ref> registerStatic(List<R8LinuxGlobalStorage.Observed> observed,long actor,R8SymbolJson.Checkpoint check){
         require(backing!=null&&staticObserved.isEmpty()&&observed.size()==staticPlans.size(),"Actual loaded static registration population differs");List<Ref> proofs=new ArrayList<>();
         for(int i=0;i<staticPlans.size();i++){
             check.check();var plan=staticPlans.get(i);var actual=observed.get(i);var source=plan.source();require(source.equals(actual.source())&&staticObserved.putIfAbsent(plan.allocation(),actual)==null,"Actual loaded static registration source differs");supervisor.verifyControllerNativeProof(actual.evidence());
             add("AllocationHeader",plan.allocation(),plan.generation(),code("ENUM_ALLOCATION_KIND","STATIC"),code("ENUM_ALLOC_STATE","LIVE"),source.bytes(),source.alignment(),actual.address(),source.bytes(),actor,plan.scope().owner(),source.writable()?3:1,code("ENUM_SHARED_MODE","EXCLUSIVE"),0,plan.init(),plan.cells(),plan.leases(),0,0,plan.contract(),plan.scope().lifetime());
-            proofs.add(supervisor.retainMetadata("linux-native-static-global-registration",Json.obj("kind","ACTUAL_NATIVE_STATIC_GLOBAL_REGISTRATION","identity",binding.plan().identity(),"lease_id",heap.lease().leaseId(),"actual_global_storage_observation_ref",actual.evidence().wire(),"module",source.module().wire(),"global_id",source.global(),"module_identity",Long.toString(plan.scope().module()),"module_generation",Long.toString(plan.scope().generation()),"global_identity",Long.toString(plan.global()),"allocation_id",Long.toString(plan.allocation()),"allocation_generation",Long.toString(plan.generation()),"module_scope",Long.toString(plan.scope().owner()),"module_lifetime",Long.toString(plan.scope().lifetime()),"region_contract",Long.toString(plan.contract()),"type_index",Long.toString(plan.type()),"initialized_map",Long.toString(plan.init()),"cell_table_ref",Long.toString(plan.cells()),"actual_value_address",Long.toString(actual.address()),"actual_value_extent",Long.toString(source.bytes()),"rights",source.writable()?"RW":"RO","actual_backing_kind","MAPPED_IMAGE_STATIC","heap_charge_for_backing","0")));
+            proofs.add(supervisor.retainMetadata("linux-native-static-global-registration",Json.obj("kind","ACTUAL_NATIVE_STATIC_GLOBAL_REGISTRATION","identity",binding.plan().identity(),"lease_id",heap.lease().leaseId(),"actual_global_storage_observation_ref",actual.evidence().wire(),"module",source.module().wire(),"global_id",source.global(),"module_identity",Long.toString(plan.scope().module()),"module_generation",Long.toString(plan.scope().generation()),"global_identity",Long.toString(plan.global()),"allocation_id",Long.toString(plan.allocation()),"allocation_generation",Long.toString(plan.generation()),"module_scope",Long.toString(plan.scope().owner()),"module_lifetime",Long.toString(plan.scope().lifetime()),"region_contract",Long.toString(plan.contract()),"type_index",Long.toString(plan.type()),"initialized_map",Long.toString(plan.init()),"cell_table_ref",Long.toString(plan.cells()),"actual_cell_count",Long.toString(plan.cellCount()),"actual_value_address",Long.toString(actual.address()),"actual_value_extent",Long.toString(source.bytes()),"rights",source.writable()?"RW":"RO","actual_backing_kind","MAPPED_IMAGE_STATIC","heap_charge_for_backing","0")));
         }return List.copyOf(proofs);
     }
     boolean staticPointer(RecordImage row,R8NativeSidecars.Field field,BigInteger address){

@@ -325,7 +325,9 @@ final class R8MacNative {
                     CLOSE=bind("mach_port_deallocate",int.class,I,new Class<?>[]{int.class,int.class},I,I),
                     THREADS=bind("task_threads",int.class,I,new Class<?>[]{int.class,A,A},I,P,P),
                     THREAD_INFO=bind("thread_info",int.class,I,new Class<?>[]{int.class,int.class,A,A},I,I,P,P),
+                    THREAD_GET_STATE=bind("thread_get_state",int.class,I,new Class<?>[]{int.class,int.class,A,A},I,I,P,P),
                     TASK_INFO=bind("task_info",int.class,I,new Class<?>[]{int.class,int.class,A,A},I,I,P,P),
+                    REGION_FILENAME=bind("proc_regionfilename",int.class,I,new Class<?>[]{int.class,long.class,A,int.class},I,L,P,I),
                     VM_REGION=bind("mach_vm_region",int.class,I,new Class<?>[]{int.class,A,A,int.class,A,A,A},I,P,P,I,P,P,P),
                     VM_READ=bind("mach_vm_read_overwrite",int.class,I,new Class<?>[]{int.class,long.class,long.class,long.class,A},I,L,L,L,P),
                     VM_DEALLOCATE=bind("mach_vm_deallocate",int.class,I,new Class<?>[]{int.class,long.class,long.class},I,L,L);
@@ -354,6 +356,10 @@ final class R8MacNative {
         }
         /** The public Mach THREAD_IDENTIFIER_INFO returns a 64-bit kernel thread ID. */
         long primaryThreadId()throws Exception{
+            return withPrimaryThread(TargetTask::threadId);
+        }
+        @FunctionalInterface private interface PrimaryThreadOperation<T>{T perform(int thread)throws Exception;}
+        private <T>T withPrimaryThread(PrimaryThreadOperation<T> operation)throws Exception{
             verify();try(ResourceScope s=ResourceScope.newConfinedScope()){
                 MemorySegment address=nativeBuffer(8,s),count=nativeBuffer(4,s);
                 success(integer(Calls.THREADS,port,address.address(),count.address()),"actual task_threads");
@@ -363,16 +369,52 @@ final class R8MacNative {
                     MemorySegment handles=threads.asSegment(Math.multiplyExact(4L,n),s);
                     require(n==1,"Actual suspended image does not have one primary thread");
                     int thread=MemoryAccess.getInt(handles);require(thread!=0,"Actual Mach primary thread right absent");
-                    MemorySegment info=nativeBuffer(24,s),words=nativeBuffer(4,s);MemoryAccess.setInt(words,6);
-                    success(integer(Calls.THREAD_INFO,thread,4,info.address(),words.address()),"THREAD_IDENTIFIER_INFO");
-                    long id=MemoryAccess.getLong(info);require(MemoryAccess.getInt(words)==6&&id!=0,"Actual Mach primary thread identifier layout or identity differs");
-                    return id;
+                    return operation.perform(thread);
                 }finally{
                     MemorySegment handles=threads.asSegment(Math.multiplyExact(4L,n),s);Exception cleanup=null;
                     for(int i=0;i<n;i++)try{success(integer(Calls.CLOSE,self,MemoryAccess.getIntAtOffset(handles,4L*i)),"Mach thread right release");}catch(Exception e){if(cleanup==null)cleanup=e;else cleanup.addSuppressed(e);}
                     try{success(integer(Calls.VM_DEALLOCATE,self,threads.toRawLongValue(),Math.multiplyExact(4L,n)),"Mach thread list release");}catch(Exception e){if(cleanup==null)cleanup=e;else cleanup.addSuppressed(e);}
                     if(cleanup!=null)throw cleanup;
                 }
+            }
+        }
+        private static long threadId(int thread)throws Exception{
+            try(ResourceScope s=ResourceScope.newConfinedScope()){
+                MemorySegment info=nativeBuffer(24,s),words=nativeBuffer(4,s);MemoryAccess.setInt(words,6);
+                success(integer(Calls.THREAD_INFO,thread,4,info.address(),words.address()),"THREAD_IDENTIFIER_INFO");
+                long id=MemoryAccess.getLong(info);require(MemoryAccess.getInt(words)==6&&id!=0,"Actual Mach primary thread identifier layout or identity differs");return id;
+            }
+        }
+        record ThreadState(long id,long pc,long sp,int flavor,int count,String rawSha256,String rawState) { }
+        /** Only decode the selected LP64 register state from the stopped owned target.
+         * Pointer-authenticated register words are never stripped by guessing a mask. */
+        ThreadState primaryThreadState(R8MacBootstrapPins.Selection sdk,R8Product.Target target)throws Exception{
+            boolean intel=target==R8Product.Target.T_MX;
+            require(intel||target==R8Product.Target.T_MA,"Actual Darwin thread architecture differs");
+            String prefix=intel?"x86_thread_state64_":"arm_thread_state64_";
+            Map<String,Long> layout=sdk.layout();
+            int flavor=Math.toIntExact(layout.get(prefix+"flavor")),count=Math.toIntExact(layout.get(prefix+"count")),pcOffset=Math.toIntExact(layout.get(prefix+"pc")),spOffset=Math.toIntExact(layout.get(prefix+"sp"));
+            require((intel&&flavor==4&&count==42&&pcOffset==128&&spOffset==56)||(!intel&&flavor==6&&count==68&&pcOffset==256&&spOffset==248),"Actual Darwin thread-state ABI differs");
+            return withPrimaryThread(thread->{
+                long id=threadId(thread);try(ResourceScope s=ResourceScope.newConfinedScope()){
+                    MemorySegment state=nativeBuffer(Math.multiplyExact(4,count),s),words=nativeBuffer(4,s);MemoryAccess.setInt(words,count);
+                    success(integer(Calls.THREAD_GET_STATE,thread,flavor,state.address(),words.address()),"thread_get_state actual stopped primary thread");
+                    require(MemoryAccess.getInt(words)==count&&threadId(thread)==id,"Actual Darwin stopped primary register count or identity differs");
+                    byte[] raw=state.toByteArray();ByteBuffer data=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+                    long pc=data.getLong(pcOffset),sp=data.getLong(spOffset);
+                    require(pc>0&&sp>0&&(intel||(pc&3)==0),"Actual unsigned Darwin PC/SP unavailable");
+                    return new ThreadState(id,pc,sp,flavor,count,Archive.sha256(raw),HexFormat.of().formatHex(raw));
+                }
+            });
+        }
+        /** Actual vnode path for a mapped target address, as returned by libproc. */
+        String mappedFile(long address)throws Exception{
+            verify();require(address>0,"Actual mapped Darwin address unavailable");
+            try(ResourceScope s=ResourceScope.newConfinedScope()){
+                MemorySegment path=nativeBuffer(4096,s);int count=integer(Calls.REGION_FILENAME,pid,address,path.address(),4096);
+                require(count>0&&count<4096,"Actual Darwin mapped file path unavailable");
+                byte[] data=path.toByteArray(),raw=Arrays.copyOf(data,count);String value=new String(raw,StandardCharsets.UTF_8);
+                require(data[count]==0&&value.startsWith("/")&&value.indexOf(0)<0&&Arrays.equals(raw,value.getBytes(StandardCharsets.UTF_8)),"Actual Darwin mapped file path is not exact UTF-8 absolute path");return value;
             }
         }
         /** Read the actual initial dyld image-info state through the owned task send right.

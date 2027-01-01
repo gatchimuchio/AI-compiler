@@ -78,6 +78,7 @@ final class R8WindowsStartupAllocator {
     private final Map<Allocation,R8WindowsProtectedMapping> growthAllocations=new LinkedHashMap<>();
     private final Map<Allocation,R8WindowsProtectedMapping.TargetView> growthTargets=new LinkedHashMap<>();
     private final Map<Allocation,R8WindowsProtectedMapping> additional=new LinkedHashMap<>();
+    private final Map<Allocation,R8WindowsProtectedMapping.TargetView> additionalInputTargets=new LinkedHashMap<>();
     private final Map<Role,R8WindowsProtectedMapping.TargetView> receiptTargets=new EnumMap<>(Role.class);
     private final Map<Role,Mapped> composed=new EnumMap<>(Role.class);
     private final Set<Allocation> retired=new LinkedHashSet<>();
@@ -174,6 +175,14 @@ final class R8WindowsStartupAllocator {
         }catch(RuntimeException failure){
             state=State.UNKNOWN;unresolved.add("Actual additional Windows startup allocation registration unresolved");throw guard("Actual additional startup backing unavailable",true,failure);
         }
+    }
+
+    synchronized R8WindowsProtectedMapping.TargetView mapInputBank(R8WindowsProtectedMapping mapping,Ref role,R8WindowsGuard.NativeRootGate gate,
+                                                                  R8ActorLedger.ActorRecord actor,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        Allocation a=mapping.localAllocation();
+        require(state==State.TARGET_MAPPED&&actualGate!=null&&actualGate.equals(gate.proof())&&actualGate.root().equals(actor)
+                &&additional.get(a)==mapping&&!additionalInputTargets.containsKey(a),"Actual startup-bank mapping is outside allocated Windows target custody");
+        var observed=mapping.mapReadOnlyInputBank(heap,supervisor,role,gate,actor,check);additionalInputTargets.put(a,observed);return observed;
     }
 
     /** All actual other startup planners must supply their already assigned role proofs here. */
@@ -295,7 +304,7 @@ final class R8WindowsStartupAllocator {
                 cancelRetention(actualGate,check);
                 for(LocalReceipt local:receipts.values())retireGated(local.backing().allocation(),local.mapping(),receiptTargets.get(local.role()),gate,rootActor,false,check);
                 for(var growth:growthAllocations.entrySet())retireGated(growth.getKey(),growth.getValue(),growthTargets.get(growth.getKey()),gate,rootActor,false,check);
-                for(var extra:additional.entrySet())retireGated(extra.getKey(),extra.getValue(),null,gate,rootActor,false,check);
+                for(var extra:additional.entrySet())retireGated(extra.getKey(),extra.getValue(),additionalInputTargets.get(extra.getKey()),gate,rootActor,false,check);
                 retireGated(ledger.allocation(),ledgerWindows(),ledgerTarget,gate,rootActor,true,check);
                 return closeout();
             });

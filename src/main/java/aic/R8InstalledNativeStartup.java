@@ -43,8 +43,8 @@ final class R8InstalledNativeStartup implements Provider {
             throw missing("Actual startup managed/non-copy value transport requires protected custody");
         var result=signature.resultType();
         var kind=entry.graph().target().id;
-        if(installation.resolved().resolution().modules().stream().flatMap(module->module.graph().globals().values().stream()).anyMatch(global->
-                !List.of("T-LX","T-LA").contains(kind)||!R8LinuxGlobalStorage.supportsDeclaration(global)))
+        if(installation.resolved().resolution().modules().stream().anyMatch(module->module.graph().globals().values().stream().anyMatch(global->
+                !List.of("T-LX","T-LA","T-LR").contains(kind)||!R8LinuxGlobalStorage.supportsDeclaration(module.graph(),global))))
             throw missing("Actual protected general static and TLS startup registration provider unavailable");
         for(ContentRef ref:List.of(entry.ref(),entry.signature(),installation.intent().intentPlan(),installation.guard(),installation.runtime(),installation.resolved().initPlan(),installation.installedReceiptProvider()))store.verifyPresent(ref);
         ContentRef physical=retain(store,installation,ids,Json.obj("kind","NATIVE_EXECUTABLE_STARTUP_SIGNATURE","state","COMPILE_PLAN","target",kind,
@@ -100,7 +100,7 @@ final class R8InstalledNativeStartup implements Provider {
     }
     private static Reg bindingEntry(R8WordBuilder b,Binding binding){return b.literal(binding.call().actual().entry().functionIndex());}
     @Override public Reg initializeStatic(R8WordBuilder b,Binding binding,Root root,MainAdmission admitted,Label unknown){
-        // Factory admits this concrete route only for a resolved graph without static/TLS declarations.
+        // The installed gate independently registers and re-observes ordinary static storage before releasing main.
         var count=installation.resolved().resolution().modules().size();
         return event(b,root,admitted.startupObservation(),STATIC_READY,List.of(admitted.startupObservation(),root.observation(),b.literal(count),b.literal(0)),unknown,unknown);
     }

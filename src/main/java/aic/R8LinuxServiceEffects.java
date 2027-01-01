@@ -117,7 +117,13 @@ final class R8LinuxServiceEffects {
                     byte[] name=Arrays.copyOfRange(scoped.relative(),slash+1,scoped.relative().length);
                     FileIdentity before=create?null:metadata(parentFd,name);require(create||expected==null||expected.target()!=null&&expected.target().sameFile(before),"Actual selected existing file changed before open");
                     int flags=switch(mode){case OPEN_EXISTING_R->O_RDONLY;case OPEN_EXISTING_W,TRUNCATE_EXISTING_W->O_WRONLY;case OPEN_EXISTING_RW->O_RDWR;case CREATE_NEW_RW->O_RDWR|O_CREAT|O_EXCL;case APPEND_EXISTING->O_WRONLY|O_APPEND;};
-                    fd=api.openAt2(parentFd,name,flags|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK,create?0600:0);created=create;
+                    try{fd=api.openAt2(parentFd,name,flags|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK,create?0600:0);}catch(NativeFailure failure){
+                        // The errno belongs to this exact final openat2 call, before
+                        // a descriptor or subsequent truncate can be issued.
+                        boolean unchanged;if(create){try{metadata(parentFd,name);unchanged=false;}catch(NativeFailure absent){unchanged=absent.error==ENOENT;}}else unchanged=before.sameFile(metadata(parentFd,name));
+                        require(unchanged&&parent.sameFile(identity(parentFd))&&actualRoot.sameFile(identity(rootFd.fd())),"Actual failed final open no-action proof unavailable");
+                        return new Actual(R8EffectRuntime.Kind.KNOWN_ERROR,failure.error,Json.obj("created",false,"truncated",false,"handle_issued",false,"actual_final_openat2_failure",true,"actual_name_unchanged",true,"actual_file_slot",scoped.allowance().slotId()),null);
+                    }created=create;
                     if(created){files.merge(scoped.allowance().slotId(),1L,Math::addExact);}identity=identity(fd);require(identity.regular()&&(!created||((identity.mode()&077)==0&&identity.links()==1))&&(before==null||before.sameFile(identity)),"Actual opened file identity or regular-file proof differs");
                     if(mode==OpenMode.TRUNCATE_EXISTING_W){api.truncate(fd);truncated=true;FileIdentity after=identity(fd);require(identity.sameFile(after)&&after.size()==0,"Actual native truncation readback differs");identity=after;}
                     require(parent.sameFile(identity(parentFd))&&actualRoot.sameFile(identity(rootFd.fd()))&&scoped.rootIdentity().equals(R8FileIdentity.identity(scoped.root()))&&identity.sameFile(metadata(parentFd,name))&&identity.sameFile(metadata(rootFd.fd(),scoped.relative())),"Actual exact opened name or rooted parent differs from held object");
@@ -188,6 +194,17 @@ final class R8LinuxServiceEffects {
         var current=inspectCounted(admitted.handle(),admitted.effect(),admitted.receiving(),admitted.requested(),deadline);
         require(admitted.fileSlot().equals(current.fileSlot()),"Actual counted stream resource changed before start");
         room("io_bytes",admitted.requested(),otherCounters);if(!admitted.receiving())room("filesystem_write_bytes",admitted.requested(),otherCounters);
+    }
+    synchronized Result countedResourceRefusal(CountedAdmission admitted,Map<String,Long> otherCounters,long deadline)throws IOException{
+        var current=inspectCounted(admitted.handle(),admitted.effect(),admitted.receiving(),admitted.requested(),deadline);
+        require(admitted.fileSlot().equals(current.fileSlot()),"Actual counted stream resource changed before start");
+        for(String metric:admitted.receiving()?List.of("io_bytes"):List.of("io_bytes","filesystem_write_bytes")){
+            long bound=effectLease.reservation.managed().bounds().getOrDefault(metric,effectLease.reservation.counters().getOrDefault(metric,0L));long used=Math.addExact(counters.getOrDefault(metric,0L),otherCounters.getOrDefault(metric,0L));
+            require(used>=0&&used<=bound,"Actual service counter prior usage exceeds protected bound");if(admitted.requested()<=bound-used)continue;
+            var facts=Json.obj("registered_code","RESOURCE.LIMIT","metric",metric,"bound",Long.toString(bound),"already_consumed",Long.toString(used),"requested",Long.toString(admitted.requested()),"actual_dispatch_started",false,"actual_count_known",true,"count","0","actual_counted_admission_ref",current.evidence().wire());
+            Ref proof=supervisor.retainMetadata("linux-counted-resource-refusal",Json.obj("kind","ACTUAL_LINUX_COUNTED_PRESTART_RESOURCE_REFUSAL","identity",effectLease.plan.identity(),"lease_id",effectLease.id,"effect_id",admitted.effect().effectId(),"service_id",admitted.effect().serviceId(),"actual_resource_refusal",facts));
+            return new Result(R8EffectRuntime.Start.NOT_STARTED,R8EffectRuntime.Kind.NOT_STARTED,0,proof,facts,null);
+        }return null;
     }
     synchronized SeekAdmission inspectSeek(HandleKey key,EffectKey effect,Origin origin,long deadline)throws IOException{
         Objects.requireNonNull(origin);
@@ -265,7 +282,7 @@ final class R8LinuxServiceEffects {
         require(registry.claimDispatch(ticket)==admitted,"Actual service dispatch ticket occurrence changed");Ref started=supervisor.retainMetadata("linux-os-service-dispatch-intent",Json.obj("kind","ACTUAL_LINUX_OS_SERVICE_DISPATCH_INTENT","identity",effectLease.plan.identity(),"lease_id",effectLease.id,"key",admitted.key().wire(),"actual_provider_registration_ref",admitted.providerRegistration().wire(),"actual_ticket_reservation_ref",admitted.actualTicketReservation().wire(),"effect_id",effect.effectId(),"service_id",effect.serviceId(),"resource_id",effect.resourceId(),"actual_operand_scope",request));Usage used=effects.getOrDefault(effect,new Usage(0,0));effects.put(effect,new Usage(Math.addExact(used.uses(),1),used.bytes()));return new Pending(admitted,effect,started);
     }
     private Result execute(Pending started,Action operation){
-        Actual actual;try{actual=operation.run();}catch(NativeFailure failure){actual=new Actual(R8EffectRuntime.Kind.KNOWN_ERROR,failure.error,Json.obj("actual_native_errno",Integer.toString(failure.error)),null);}catch(IOException|RuntimeException failure){unknown=true;actual=new Actual(R8EffectRuntime.Kind.UNKNOWN,0,Json.obj("actual_failure_class",failure.getClass().getName(),"actual_started_action_outcome_unresolved",true),null);}
+        Actual actual;try{actual=operation.run();}catch(NativeFailure failure){boolean ambiguous=Set.of("io.file.open","io.stream.read","io.stream.write","io.stream.seek","io.handle.close").contains(started.effect().serviceId());actual=new Actual(ambiguous?R8EffectRuntime.Kind.UNKNOWN:R8EffectRuntime.Kind.KNOWN_ERROR,failure.error,Json.obj("actual_native_errno",Integer.toString(failure.error)),null);}catch(IOException|RuntimeException failure){unknown=true;actual=new Actual(R8EffectRuntime.Kind.UNKNOWN,0,Json.obj("actual_failure_class",failure.getClass().getName(),"actual_started_action_outcome_unresolved",true),null);}
         if(actual.kind()==R8EffectRuntime.Kind.UNKNOWN)unknown=true;Map<String,Object> facts=new LinkedHashMap<>(actual.facts());if(actual.returned()!=null){facts.put("actual_returned_bytes",Integer.toString(actual.returned().length));facts.put("actual_returned_sha256",Archive.sha256(actual.returned()));}
         Ref terminal;try{terminal=supervisor.retainMetadata("linux-os-service-terminal-observation",Json.obj("kind","ACTUAL_LINUX_OS_SERVICE_TERMINAL_OBSERVATION","identity",effectLease.plan.identity(),"lease_id",effectLease.id,"key",started.admission().key().wire(),"actual_dispatch_intent_ref",started.start().wire(),"service_id",started.effect().serviceId(),"effect_id",started.effect().effectId(),"start","STARTED","outcome",actual.kind().name(),"native_errno",Integer.toString(actual.errno()),"actual_kernel_observation",facts,"cumulative_counters",Map.copyOf(counters),"cumulative_file_entries",Map.copyOf(files),"cumulative_effects",effectRows(),"result_visibility","NOT_OBSERVED"));observations.add(terminal);}catch(RuntimeException failure){unknown=true;throw failure;}
         return new Result(R8EffectRuntime.Start.STARTED,actual.kind(),actual.errno(),terminal,facts,actual.returned());

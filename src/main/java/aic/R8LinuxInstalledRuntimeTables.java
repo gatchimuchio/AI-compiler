@@ -105,7 +105,12 @@ final class R8LinuxInstalledRuntimeTables {
         long tableRows=Math.max(1,Math.min(records,Math.max(depth,Math.max(1,profile.cap("native_heap")/32768))));
         directory=allocate("MEMORY_DIRECTORY",1600);registry.allocate(physical,check);Map<String,List<RecordImage>> immutable=registry.rows();
         for(var g:R8NativeSidecars.geometries().stream().filter(x->x.tableOrdinal()!=null).sorted(Comparator.comparingInt(Geometry::tableOrdinal)).toList()){
-            int initial=immutable.get(g.id()).size();int extra=g.id().equals("FreeIntervalRecord")?1:Set.of("AllocationHeader","LeaseRecord").contains(g.id())?R8LinuxPublicCopyGrants.count(publicCopies):0;if(g.id().equals("AllocationHeader"))extra=Math.addExact(extra,registry.pendingStaticAllocations());if(g.id().equals("DescriptorHeader")){if(serviceTokens!=null)extra=Math.addExact(extra,Math.toIntExact(serviceTokens.additionalDescriptorCount()));if(entryIssuance!=null)extra=Math.addExact(extra,Math.multiplyExact(2,entryIssuance.descriptorCount()));}int capacity=Math.toIntExact(Math.max(Math.addExact(initial,extra),tableRows));
+            int initial=immutable.get(g.id()).size();int extra=g.id().equals("FreeIntervalRecord")?1:Set.of("AllocationHeader","LeaseRecord").contains(g.id())?R8LinuxPublicCopyGrants.count(publicCopies):0;if(g.id().equals("AllocationHeader"))extra=Math.addExact(extra,registry.pendingStaticAllocations());if(g.id().equals("DescriptorHeader")){if(serviceTokens!=null)extra=Math.addExact(extra,Math.toIntExact(serviceTokens.additionalDescriptorCount()));if(entryIssuance!=null)extra=Math.addExact(extra,Math.multiplyExact(2,entryIssuance.descriptorCount()));}
+            long required=Math.addExact(initial,extra);require(required<=records,"Actual initial native table population exceeds protected record capacity");
+            // Static aggregate trees already occupy cell and path rows at startup. Retain
+            // bounded capacity for normal subsequent reference projection and allocation.
+            long available=Set.of("TypedCellRecord","SliceDescriptor").contains(g.id())&&initial>0?Math.min(records,Math.addExact(required,tableRows)):Math.max(required,tableRows);
+            int capacity=Math.toIntExact(available);
             capacities.put(g.id(),capacity);generations.put(g.id(),id());tables.put(g.id(),allocate("MEMORY_TABLE_"+g.id(),Math.multiplyExact(capacity,g.stride())));
         }
         if(entryIssuance!=null)entryIssuance.addDescriptors(tables.get("DescriptorHeader"));

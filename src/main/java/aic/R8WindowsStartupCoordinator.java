@@ -32,7 +32,7 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
                          R8WindowsStartupAllocator allocator,LocalPlan plan,R8WindowsStartupAllocator.LocalPrepared receiptBacking,
                          R8WindowsMemoryBootstrapController.Preallocated memory,R8WindowsRuntimeTablesController.Preallocated runtime,
                          R8WindowsServiceTerminalBootstrap.Preallocated serviceTerminals,R8WindowsArenaBootstrap.Prepared arena,
-                         R8NativeStartupSources.Retained startupSources,Map<String,R8LinuxStartupEndpoint.Ids> loaderIds){
+                         R8NativeStartupSources.Retained startupSources,Map<String,R8LinuxStartupEndpoint.Ids> loaderIds,R8WindowsStartupBank inputBank){
         Preallocation{for(Object value:List.of(binding,lease,heap,supervisor,allocator,plan,receiptBacking,memory,runtime,serviceTerminals,startupSources))Objects.requireNonNull(value);loaderIds=Map.copyOf(loaderIds);}
     }
     record Local(Preallocation preallocation,R8NativeMappedLedgerFactory.Initialized ledger){
@@ -52,7 +52,7 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
     }
     record TargetMaterial(TargetScope scope,R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,
                           R8WindowsNativeLedgerCustody.Result ledgerCustody,R8NativeReceiptBootstrap.TargetGrant receipts,
-                          R8WindowsServiceTerminalBootstrap.Result serviceTerminals,Ref actualRootManagedAccounting,Ref actualPrimaryStack){
+                          R8WindowsServiceTerminalBootstrap.Result serviceTerminals,Ref actualRootManagedAccounting,Ref actualPrimaryStack,Ref startupInputMapping){
         TargetMaterial{for(Object value:List.of(scope,memory,runtime,ledgerCustody,receipts,serviceTerminals,actualRootManagedAccounting,actualPrimaryStack))Objects.requireNonNull(value);}
     }
     record Ready(TargetMaterial material,Ref actualNativeStartupEndpoint){
@@ -75,7 +75,7 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
         Ref attachRootAccounting(Local actual,RuntimeTransactions transactions,R8WindowsRootLedgerAccounting.Result rootAccounting,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         /** Actually install and observe the protected startup endpoint used by generated native code. */
         default Ref publishStartup(TargetMaterial actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
-            return R8WindowsStartupEndpoint.publish(actual,null,check);
+            return R8WindowsStartupEndpoint.publish(actual,actual.startupInputMapping(),check);
         }
     }
 
@@ -164,6 +164,9 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
         check=()->{baseCheck.check();require(System.nanoTime()-deadlineNanos<0,"Actual Windows startup lease deadline elapsed");};
         try{
             check.check();heap=new R8NativeBootstrapHeap(binding,lease,supervisor);
+            Ref materialRef=R8LinuxStartupBank.materialRef(heap,supervisor);
+            var input=R8NativeStartupBank.readMaterial(R8EvidenceStore.ContentRef.present(materialRef.artifactId(),materialRef.mediaType(),materialRef.sizeBytes(),materialRef.sha256(),materialRef.location()),supervisor.readNativeAdmissionContent(materialRef));
+            if(!input.protectedArguments().isEmpty())throw new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Windows protected root/token entry authority unavailable",false);
             allocator=new R8WindowsStartupAllocator(heap,supervisor,host,root,actualExclusiveRoot,actualApprovedPins,windows);
             LocalPlan plan=Objects.requireNonNull(provider.select(binding,lease,heap,prior,files,check));
             R8WindowsStartupAllocator.LocalPrepared receipt=allocator.prepareLocal(plan.receipts(),check);
@@ -171,12 +174,14 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
             var runtime=R8WindowsRuntimeTablesController.preallocate(allocator,heap,supervisor,plan.runtime(),check);
             var terminal=R8WindowsServiceTerminalBootstrap.preallocate(allocator,heap,supervisor,plan.serviceTerminals(),check);
             var arena=plan.arena()==null?null:R8WindowsArenaBootstrap.preallocate(allocator,heap,supervisor,plan.arena(),check);
+            var bank=R8WindowsStartupBank.prepare(heap,supervisor,allocator,materialRef,input,check);
             var startupSources=R8NativeStartupSources.read(binding,supervisor,check);
             Map<String,R8LinuxStartupEndpoint.Ids> loaderIds=new LinkedHashMap<>();
             for(var anchor:startupSources.loaderAnchors())require(loaderIds.putIfAbsent(anchor.key(),new R8LinuxStartupEndpoint.Ids(heap.allocateIdentity(),heap.allocateIdentity(),heap.allocateIdentity()))==null,"Actual Windows loader observation reservation repeated");
-            Preallocation preallocation=new Preallocation(binding,lease,heap,supervisor,allocator,plan,receipt,memory,runtime,terminal,arena,startupSources,loaderIds);
+            Preallocation preallocation=new Preallocation(binding,lease,heap,supervisor,allocator,plan,receipt,memory,runtime,terminal,arena,startupSources,loaderIds,bank);
             Map<Allocation,Ref> roles=new LinkedHashMap<>();addRoles(roles,memory.roles());addRoles(roles,runtime.roles());addRoles(roles,terminal.roles());
             if(arena!=null)addRoles(roles,arena.roles());
+            if(bank!=null)addRoles(roles,bank.roles());
             addRoles(roles,Objects.requireNonNull(provider.allocateOtherRoles(preallocation,check)));
             var initialized=allocator.initializeLedger(roles,prior,plan.workers(),plan.stopSignal(),plan.actualStop(),check);
             local=new Local(preallocation,initialized);
@@ -333,6 +338,7 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
                 gate.pinAdmittedSharedImage(actor,supervisor,binding,check);
                 Preallocation pre=local.preallocation();
                 var receiptMappings=allocator.mapTargets(gate,actor,check);
+                if(pre.inputBank()!=null)pre.inputBank().mapTarget(allocator,gate,actor,check);
                 R8NativeLedgerBootstrap.Result ledger=local.ledger().result();
 
                 // The RuntimeContext backing must be an observed target allocation before D08
@@ -362,6 +368,7 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
                 R8NativeRuntimeTablesBootstrap.Result runtime=runtimeController.initialize(memory,runtimeInputs.sources(),runtimeInputs.actual());
                 require(runtime.admission().activeWorkers().size()==1&&runtime.admission().activeWorkers().get(0).worker().equals(worker)
                         &&runtime.admission().activeWorkers().get(0).nativeThreadObservation().equals(primary),"Actual runtime main worker differs from the observed primary native thread");
+                Ref startupInput=pre.inputBank()==null?null:pre.inputBank().publish(gate,actor,runtime.publication().roots().get(worker),check);
 
                 var receiptBacking=pre.receiptBacking();
                 Ref retentionEndpoint=Objects.requireNonNull(provider.retentionEndpoint(scope,memory,runtime,check));
@@ -385,7 +392,7 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
                 }
                 receiptBacking.retention().attach(receipts);
                 Ref primaryStack=observePrimaryStack(scope,runtime);
-                material=new TargetMaterial(scope,memory,runtime,custody,receipts,serviceTerminals,rootManaged,primaryStack);
+                material=new TargetMaterial(scope,memory,runtime,custody,receipts,serviceTerminals,rootManaged,primaryStack,startupInput);
                 Ref startup=Objects.requireNonNull(provider.publishStartup(material,check));
                 verifyStartupPublication(material,startup);
                 supervisor.nativeActorAuthority().registerWindowsStartup(proof,startup);
@@ -416,6 +423,7 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
         same(proof,"actual_root_accounting_completion_ref",actual.ledgerCustody().rootAccounting().completion().wire());
         same(proof,"actual_root_managed_accounting_ref",actual.actualRootManagedAccounting().wire());
         same(proof,"actual_service_terminal_directory_publication_ref",actual.serviceTerminals().actualPublication().wire());
+        same(proof,"actual_startup_input_mapping_ref",actual.startupInputMapping()==null?null:actual.startupInputMapping().wire());
         if(scope.arena()!=null){
             same(proof,"actual_arena_publication_ref",scope.arena().evidence().wire());
             same(proof,"actual_arena_directory_address",scope.arena().directory().address().toString());
@@ -450,6 +458,10 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
             require(Objects.equals(anchor.get("image_relative_address"),actualAnchor.get("image_relative_address")),"Actual loader image-relative placement differs");
             try{
                 List<Object> workerObservations=bindPhysicalStack(Json.array(actualAnchor.get("worker_observations")),primary,physicalStack);
+                for(Object occurrence:workerObservations){
+                    Ref ref=Ref.read(Json.object(occurrence).get("observation_ref"));supervisor.verifyControllerNativeProof(ref);
+                    same(supervisor.readNativeAdmissionContent(ref),"startup_input_mapping_ref",actual.startupInputMapping()==null?null:actual.startupInputMapping().wire());
+                }
                 long publication=R8Budget.unsigned(actualAnchor.get("publication_observation_id"));
                 byte[] exact=R8NativeLoaderRoot.windowsDirectory(anchor,actual,supervisor,publication,workerObservations);
                 byte[] bytes=actual.scope().gate().publishSuspendedLoaderAdmission(actual.scope().root(),new java.math.BigInteger(Json.text(actualAnchor.get("actual_address"))),R8Budget.unsigned(anchor.get("image_relative_address")),exe.sha256(),exact,baseCheck);

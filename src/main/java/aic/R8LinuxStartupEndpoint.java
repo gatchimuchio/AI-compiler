@@ -38,6 +38,7 @@ final class R8LinuxStartupEndpoint {
     private static final class Image {
         final ContentRef ref;final Path path;final FileKey key;final R8NativeImageReader.Bytes in;final List<Segment> loads=new ArrayList<>();
         final Map<Long,Long> dynamic=new LinkedHashMap<>();final Map<String,Set<Symbol>> symbols=new LinkedHashMap<>();
+        final Map<String,Set<Symbol>> dynamicFunctions=new LinkedHashMap<>();
         final Set<Long> barriers=new LinkedHashSet<>();final long entry;final Segment tls,dynamicSegment;final long debugCell;
         Image(ContentRef ref,Path path,byte[] actual,R8Product.Target target,boolean executable,boolean generated,R8SymbolJson.Checkpoint check)throws IOException{
             this.ref=ref;this.path=path;key=FileKey.read(path);require(actual.length==ref.sizeBytes()&&Archive.sha256(actual).equals(ref.sha256()),"Actual loaded ELF source bytes differ");
@@ -66,7 +67,10 @@ final class R8LinuxStartupEndpoint {
                 long h=sh+i*64,kind=in.u32(h+4);if(kind!=2&&kind!=11)continue;
                 long off=in.u64(h+24),bytes=in.u64(h+32),str=in.u32(h+40),stride=in.u64(h+56);require(str<count&&stride==24&&bytes%24==0,"Actual ELF symbol table geometry differs");in.range(off,bytes);
                 long strings=sh+str*64,stringOff=in.u64(strings+24),stringBytes=in.u64(strings+32);in.range(stringOff,stringBytes);
-                for(long at=off;at<off+bytes;at+=24){in.step();long name=in.u32(at);int section=in.u16(at+6),type=in.u8(at+4)&15;if(name==0||section==0||type!=0&&type!=1&&type!=2&&type!=6)continue;require(name<stringBytes,"Actual symbol name outside linked strings");String n=in.string(stringOff+name,stringOff+stringBytes);if(type==0&&!Set.of("aic_consumer_before_call","aic_consumer_after_call","aic_startup_before_private_call","aic_startup_after_private_call").contains(n))continue;symbols.computeIfAbsent(n,k->new LinkedHashSet<>()).add(new Symbol(in.u64(at+8),in.u64(at+16),type,section));}
+                for(long at=off;at<off+bytes;at+=24){in.step();long name=in.u32(at);int section=in.u16(at+6),type=in.u8(at+4)&15;if(name==0||section==0||type!=0&&type!=1&&type!=2&&type!=6)continue;require(name<stringBytes,"Actual symbol name outside linked strings");String n=in.string(stringOff+name,stringOff+stringBytes);if(type==0&&!Set.of("aic_consumer_before_call","aic_consumer_after_call","aic_startup_before_private_call","aic_startup_after_private_call").contains(n))continue;Symbol value=new Symbol(in.u64(at+8),in.u64(at+16),type,section);symbols.computeIfAbsent(n,k->new LinkedHashSet<>()).add(value);
+                    int binding=in.u8(at+4)>>>4,visibility=in.u8(at+5)&3;
+                    if(kind==11&&type==2&&(binding==1||binding==2)&&(visibility==0||visibility==3))dynamicFunctions.computeIfAbsent(n,k->new LinkedHashSet<>()).add(value);
+                }
             }
         }
         private void addCallbacks(long addressTag,long extentTag,R8Product.Target target){
@@ -92,6 +96,25 @@ final class R8LinuxStartupEndpoint {
         long file(long address,long bytes){List<Segment> selected=loads.stream().filter(s->s.hasFile(address,bytes)).toList();require(selected.size()==1,"Actual ELF source field does not occupy a unique file-backed load");Segment p=selected.get(0);return Math.addExact(p.offset(),address-p.address());}
         byte[] instructions(long address,R8Product.Target target){int n=target==R8Product.Target.T_LX?1:4;require(loads.stream().anyMatch(p->(p.flags()&1)!=0&&p.hasFile(address,n)),"Actual generated loader barrier is outside executable source");long off=file(address,n);return Arrays.copyOfRange(in.bytes,Math.toIntExact(off),Math.toIntExact(off+n));}
         Symbol symbol(String name,int type){Set<Symbol> values=new LinkedHashSet<>(symbols.getOrDefault(name,Set.of()));values.removeIf(s->s.type()!=type);require(values.size()==1,"Actual linked ELF symbol identity absent or ambiguous: "+name);return values.iterator().next();}
+        private long dynamicSymbol(long index){require(dynamic.getOrDefault(11L,0L)==24&&dynamic.containsKey(6L),"Actual ELF dynamic symbol geometry differs");return file(Math.addExact(dynamic.get(6L),Math.multiplyExact(index,24L)),24);}
+        private String dynamicSymbolName(long index){long symbol=dynamicSymbol(index),stringSize=dynamic.getOrDefault(10L,0L),name=in.u32(symbol);require(name<stringSize&&dynamic.containsKey(5L),"Actual relocated symbol name differs");long strings=file(dynamic.get(5L),stringSize);return in.string(strings+name,strings+stringSize);}
+        List<Map<String,Object>> tlsRelaSite(long address,long code,String relocation){
+            List<Map<String,Object>> result=new ArrayList<>();
+            for(boolean plt:new boolean[]{false,true}){
+                long extent=dynamic.getOrDefault(plt?2L:8L,0L);if(extent==0)continue;
+                require(extent%24==0&&(plt?dynamic.getOrDefault(20L,0L)==7:dynamic.getOrDefault(9L,0L)==24),"Actual TLS dynamic RELA table geometry differs");
+                long table=file(dynamic.getOrDefault(plt?23L:7L,0L),extent);
+                for(long offset=0;offset<extent;offset+=24){in.step();long at=table+offset;if(in.u64(at)!=address)continue;long info=in.bits64(at+8),index=info>>>32;
+                    require(result.isEmpty()&&(info&0xffff_ffffL)==code,"Actual TLS dynamic relocation site type or uniqueness differs");
+                    result.add(Json.obj("table",plt?"PLT_RELA":"RELA","address",Long.toString(address),"width","8","type",relocation,"code",Long.toString(code),"symbol_index",Long.toString(index),"symbol",dynamicSymbolName(index),"addend",Long.toString(in.bits64(at+16))));
+                }
+            }return List.copyOf(result);
+        }
+        Map<String,Object> resolverJumpSlot(long address,R8Product.Target target){
+            List<Map<String,Object>> candidates=tlsRelaSite(address,target==R8Product.Target.T_LA?1026:5,target==R8Product.Target.T_LA?"R_AARCH64_JUMP_SLOT":"R_RISCV_JUMP_SLOT");
+            require(candidates.size()==1,"Actual resolver JUMP_SLOT absent from linked dynamic metadata");Map<String,Object> row=candidates.get(0);long index=R8Budget.unsigned(row.get("symbol_index")),symbol=dynamicSymbol(index);
+            require(index>0&&in.u16(symbol+6)==0&&(in.u8(symbol+4)>>>4)==1&&"__tls_get_addr".equals(row.get("symbol"))&&"0".equals(row.get("addend")),"Actual resolver JUMP_SLOT import symbol differs");return row;
+        }
         Long bias(List<Vma> maps,long page){
             Set<Long> candidates=new HashSet<>();for(Segment p:loads)if((p.flags()&1)!=0&&p.fileBytes()>0){
                 long filePage=p.offset()&-page,virtualPage=p.address()&-page;
@@ -175,6 +198,83 @@ final class R8LinuxStartupEndpoint {
             observations.add(actual);
         }return List.copyOf(observations);
     }
+    private static Loaded loadedInterpreter(R8LinuxStartupCoordinator.Target target,Map<String,Object> runner,R8NativeRunnerPreparation.LinkedImage caller,
+                                            Function<ContentRef,Map<String,Object>> read,List<Vma> maps,long page,Map<Long,Long> linkMaps,R8SymbolJson.Checkpoint check)throws IOException{
+        var local=target.local();var grant=local.binding().grant();var s=local.supervisor();
+        Map<String,Object> link=read.apply(ContentRef.read(Json.object(runner.get("native_link_evidence")).get("link_record_ref")));
+        Map<String,Object> plan=read.apply(ContentRef.read(link.get("plan_ref")));List<Object> sources=Json.array(plan.get("sdk_and_loader_refs"));
+        require(sources.size()==2,"Actual qualified Linux interpreter source absent");Map<String,Object> loader=read.apply(ContentRef.read(sources.get(1)));
+        ContentRef loaderRef=ContentRef.read(loader.get("actual_file_ref"));Map<String,Object> source=Json.object(loader.get("actual_file_observation"));
+        require("ACTUAL_NATIVE_LOADER_IDENTITY".equals(loader.get("kind"))&&grant.target().id.equals(loader.get("target"))&&"ELF64_ET_DYN_LOADER".equals(loader.get("actual_binary_kind"))
+                &&caller.dependencies().stream().anyMatch(ref->ref.sha256().equals(loaderRef.sha256())&&ref.sizeBytes()==loaderRef.sizeBytes()),"Actual interpreter image is outside the admitted link evidence");
+        s.verifyNativeAdmissionReference(guarded(loaderRef));R8NativeLinkPreparation.verifyOriginalIdentity(grant,loaderRef,source);check.check();
+        Path path=Path.of(Json.text(source.get("physical_path")));require(Path.of(Json.text(loader.get("native_path"))).toRealPath().equals(path.toRealPath()),"Actual Linux interpreter path differs from its approved file");
+        byte[] bytes=R8FileIdentity.read(path,loaderRef.sizeBytes());Image image=new Image(loaderRef,path,bytes,grant.target(),false,false,check);
+        Loaded actual=loaded(image,maps,page,linkMaps);require(actual.bias()==target.initialStack().interpreterBase(),"Actual mapped interpreter differs from kernel initial AT_BASE");return actual;
+    }
+    private static byte[] observedCode(Image image,long bias,long virtual,byte[] proof,List<Vma> maps,R8LinuxGuard.NativeRootGate gate)throws IOException{
+        long file=image.file(virtual,proof.length),address=Math.addExact(bias,virtual);image.fileMapping(maps,bias,virtual,proof.length,"r-xp");
+        require(Arrays.equals(proof,Arrays.copyOfRange(image.in.bytes,Math.toIntExact(file),Math.toIntExact(file+proof.length)))&&Arrays.equals(proof,gate.read(address,proof.length)),"Actual loaded TLS code differs from exact linked file and binding");return proof;
+    }
+    private static int instruction(byte[] bytes,int at){return ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt(at);}
+    private static long signed(long value,int bits){return (value<<(64-bits))>>(64-bits);}
+    private static long armPage(long pc,int word){long immediate=((word>>>5)&0x7ffffL)*4+((word>>>29)&3);return Math.addExact(pc&-4096L,Math.multiplyExact(signed(immediate,21),4096L));}
+    private static long rvRelative(long pc,int high,int low){return Math.addExact(Math.addExact(pc,high&0xfffff000),low>>20);}
+    private static void verifyGdChain(R8Product.Target profile,long recipe,long got,long plt,long resolverGot,byte[] body,byte[] stub){
+        int first=instruction(body,0),second=instruction(body,4),third=instruction(body,8);
+        int p0=instruction(stub,0),p1=instruction(stub,4),p2=instruction(stub,8),p3=instruction(stub,12);
+        if(profile==R8Product.Target.T_LA){
+            require((first&0x9f00001f)==0x90000000&&(second&0xffc003ff)==0x91000000&&(third&0xfc000000)==0x94000000
+                    &&Math.addExact(armPage(recipe,first),(second>>>10)&4095)==got&&Math.addExact(recipe+8,Math.multiplyExact(signed(third&0x03ffffffL,26),4))==plt,"Actual AArch64 TLSGD code does not materialize GOT index and branch to exact PLT");
+            require((p0&0x9f00001f)==0x90000010&&(p1&0xffc003ff)==0xf9400211&&(p2&0xffc003ff)==0x91000210&&p3==0xd61f0220
+                    &&Math.addExact(armPage(plt,p0),Math.multiplyExact((p1>>>10)&4095,8L))==resolverGot&&Math.addExact(armPage(plt,p0),(p2>>>10)&4095)==resolverGot,"Actual AArch64 TLS resolver PLT does not use exact JUMP_SLOT");
+        }else{
+            int fourth=instruction(body,12);require(profile==R8Product.Target.T_LR&&(first&4095)==0x517&&(second&0xfffff)==0x50513&&(third&4095)==0x97&&(fourth&0xfffff)==0x80e7
+                    &&rvRelative(recipe,first,second)==got&&(rvRelative(recipe+8,third,fourth)&-2L)==plt,"Actual RV64 TLSGD code does not materialize GOT index and branch to exact PLT");
+            require((p0&4095)==0xe17&&(p1&0xfffff)==0xe3e03&&p2==0xe0367&&p3==0x13&&rvRelative(plt,p0,p1)==resolverGot,"Actual RV64 TLS resolver PLT does not use exact JUMP_SLOT");
+        }
+    }
+    private static Map<String,Object> observeGdResolver(long address,List<Loaded> providers,R8Product.Target profile,R8LinuxGuard.NativeRootGate gate,List<Vma> maps)throws IOException{
+        List<Map<String,Object>> observed=new ArrayList<>();
+        for(Loaded provider:providers){Set<Symbol> symbols=provider.image().dynamicFunctions.getOrDefault("__tls_get_addr",Set.of());
+            for(Symbol symbol:symbols){if(Math.addExact(provider.bias(),symbol.value())!=address)continue;
+                require(symbols.size()==1,"Actual resolver definition is ambiguous in its approved loaded provider");byte[] entry=provider.image().instructions(symbol.value(),profile);
+                observedCode(provider.image(),provider.bias(),symbol.value(),entry,maps,gate);Vma vma=provider.image().fileMapping(maps,provider.bias(),symbol.value(),entry.length,"r-xp");
+                observed.add(Json.obj("actual_resolver_provider_ref",provider.image().ref.wire(),"actual_resolver_provider_file",provider.image().path.toString(),"actual_resolver_link_map",Long.toString(provider.linkMap()),"actual_resolver_symbol","__tls_get_addr","actual_resolver_symbol_value",Long.toString(symbol.value()),"actual_resolver_symbol_extent",Long.toString(symbol.size()),"actual_resolver_address",Long.toString(address),"actual_resolver_entry_sha256",Archive.sha256(entry),"actual_resolver_mapping",vma.line()));
+            }
+        }
+        require(observed.size()==1,"Actual GD TLS resolver is not the unique exact symbol in the admitted loaded interpreter/libc");return observed.get(0);
+    }
+    /** Observe the pointer-sized TLS-index words actually populated by the dynamic loader.
+     * AArch64 DTPREL uses block-relative offsets, whereas RV64 uses the DTV bias 0x800. */
+    private static List<Map<String,Object>> observeGdTlsBindings(Anchor anchor,Loaded loaded,Loaded libc,Loaded interpreter,R8LinuxStartupCoordinator.Target target,
+                  List<Vma> maps,long slot,Symbol symbol,Tls block,R8SymbolJson.Checkpoint check)throws IOException{
+        require(!anchor.bindings().isEmpty(),"Actual linked GD TLS root recipe proof absent");var gate=target.gate();R8Product.Target profile=target.local().binding().grant().target();
+        boolean arm=profile==R8Product.Target.T_LA;require(arm||profile==R8Product.Target.T_LR,"Actual Linux GD TLS target differs");String recipeId=arm?"D15-TLS-LINUX-A64":"D15-TLS-LINUX-RV64";
+        long bias=arm?0:0x800,dtp=Math.subtractExact(symbol.value(),bias);require(slot==Math.addExact(block.base(),Math.addExact(dtp,bias)),"Actual queried worker TLS slot differs from target ABI block-relative offset");
+        Segment template=anchor.image().tls;List<Map<String,Object>> observations=new ArrayList<>();
+        for(var proof:anchor.bindings()){
+            check.check();long alignment=R8Budget.unsigned(proof.get("tls_symbol_alignment"));var linkedTemplate=Json.object(proof.get("actual_tls_template"));
+            require(recipeId.equals(proof.get("recipe"))&&"GD_UNRELAXED".equals(proof.get("rewrite"))&&anchor.tlsName().equals(proof.get("tls_symbol"))&&symbol.value()==R8Budget.unsigned(proof.get("tls_symbol_offset"))&&symbol.size()==R8Budget.unsigned(proof.get("tls_symbol_bytes"))
+                    &&alignment>0&&(alignment&(alignment-1))==0&&symbol.value()%alignment==0&&slot%alignment==0&&Long.parseLong(Json.text(proof.get("expected_dtp_offset")))==dtp,"Actual GD TLS proof does not identify exact measured aligned root slot");
+            require(template.address()==R8Budget.unsigned(linkedTemplate.get("template_address"))&&template.offset()==R8Budget.unsigned(linkedTemplate.get("file_offset"))&&template.fileBytes()==R8Budget.unsigned(linkedTemplate.get("initialized_bytes"))&&template.memoryBytes()==R8Budget.unsigned(linkedTemplate.get("memory_bytes"))&&template.alignment()==R8Budget.unsigned(linkedTemplate.get("alignment")),"Actual linked GD TLS PT_TLS geometry differs");
+            List<Object> symbolRows=Json.array(proof.get("actual_tls_symbol_rows"));require(!symbolRows.isEmpty()&&symbolRows.stream().map(Json::object).allMatch(row->symbol.section()==R8Budget.unsigned(row.get("section_index"))&&symbol.value()==R8Budget.unsigned(row.get("offset"))&&symbol.size()==R8Budget.unsigned(row.get("size"))),"Actual linked GD TLS symbol table evidence differs");
+            long virtual=R8Budget.unsigned(proof.get("recipe_address")),got=R8Budget.unsigned(proof.get("got_address")),plt=R8Budget.unsigned(proof.get("resolver_plt_address")),resolverGot=R8Budget.unsigned(proof.get("resolver_got_address"));
+            byte[] code=HexFormat.of().parseHex(Json.text(proof.get("recipe_bytes"))),stub=HexFormat.of().parseHex(Json.text(proof.get("resolver_plt_bytes")));
+            require(code.length==(arm?12:16)&&stub.length==16&&R8Budget.unsigned(proof.get("got_bytes"))==16&&got%8==0&&resolverGot%8==0&&Math.abs(Math.subtractExact(got,resolverGot))>=8&&resolverGot!=got+8,"Actual linked GD recipe, index or resolver extent differs");
+            verifyGdChain(profile,virtual,got,plt,resolverGot,code,stub);observedCode(anchor.image(),loaded.bias(),virtual,code,maps,gate);observedCode(anchor.image(),loaded.bias(),plt,stub,maps,gate);
+            List<Map<String,Object>> moduleRows=anchor.image().tlsRelaSite(got,arm?1028:7,arm?"R_AARCH64_TLS_IMPDEF1":"R_RISCV_TLS_DTPMOD64"),offsetRows=anchor.image().tlsRelaSite(Math.addExact(got,8),arm?1029:9,arm?"R_AARCH64_TLS_IMPDEF2":"R_RISCV_TLS_DTPREL64");
+            require(moduleRows.equals(Json.array(proof.get("actual_module_site_records")))&&offsetRows.equals(Json.array(proof.get("actual_offset_site_records"))),"Actual linked GD module/offset relocation metadata differs from binding");
+            long descriptorFile=anchor.image().file(got,16);byte[] fileIndex=Arrays.copyOfRange(anchor.image().in.bytes,Math.toIntExact(descriptorFile),Math.toIntExact(descriptorFile+16));
+            require(HexFormat.of().formatHex(fileIndex).equals(proof.get("actual_got_file_bytes"))&&(!moduleRows.isEmpty()||word(fileIndex,0)==block.module())&&(!offsetRows.isEmpty()||word(fileIndex,8)==dtp),"Actual linked GD static TLS-index bytes differ from proof or loaded module/offset");
+            Map<String,Object> relocation=anchor.image().resolverJumpSlot(resolverGot,profile);require(relocation.equals(Json.object(proof.get("actual_resolver_site_record"))),"Actual resolver JUMP_SLOT independently decoded from linked bytes differs from proof");
+            Vma gotMap=anchor.image().fileMapping(maps,loaded.bias(),got,16,"r--p"),resolverMap=anchor.image().fileMapping(maps,loaded.bias(),resolverGot,8,"r--p");
+            long actualGot=Math.addExact(loaded.bias(),got),actualResolverGot=Math.addExact(loaded.bias(),resolverGot);byte[] index=gate.read(actualGot,16),resolverWord=gate.read(actualResolverGot,8);long resolver=word(resolverWord,0);
+            require(word(index,0)==block.module()&&word(index,8)==dtp&&resolver>0,"Actual dynamic loader TLS index module/offset or resolver differs from measured worker-local TLS");
+            Map<String,Object> actual=Json.obj("rewrite","GD_UNRELAXED","recipe",recipeId,"actual_recipe_address",Long.toString(Math.addExact(loaded.bias(),virtual)),"actual_recipe_sha256",Archive.sha256(code),"actual_resolver_plt_address",Long.toString(Math.addExact(loaded.bias(),plt)),"actual_resolver_plt_sha256",Archive.sha256(stub),"actual_got_address",Long.toString(actualGot),"actual_got_mapping",gotMap.line(),"actual_got_bytes",HexFormat.of().formatHex(index),"actual_resolver_got_address",Long.toString(actualResolverGot),"actual_resolver_got_mapping",resolverMap.line(),"actual_resolver_got_bytes",HexFormat.of().formatHex(resolverWord),"actual_resolver_site_record",relocation,"actual_tls_module_id",Long.toString(block.module()),"actual_tls_dtp_offset",Long.toString(dtp),"actual_tls_dtv_bias",Long.toString(bias),"actual_tls_block",Long.toString(block.base()),"actual_tls_slot",Long.toString(slot));
+            actual.putAll(observeGdResolver(resolver,List.of(libc,interpreter),profile,gate,maps));observations.add(actual);
+        }return List.copyOf(observations);
+    }
     static Ref publish(R8LinuxStartupCoordinator.Target target,R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,
                        Region scratch,long stackGrant,long stackObservation,Ref inputMapping,Map<String,Ids> ids,List<R8LinuxServiceTerminalBootstrap.Installation> serviceInstallations,R8LinuxServiceSourceAuthority.Pool serviceTokens,List<R8LinuxEntryIssuance.Issued> entryIssues,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         var local=target.local();var s=local.supervisor();var binding=local.binding();var gate=target.gate();var profile=binding.grant().target();
@@ -193,6 +293,7 @@ final class R8LinuxStartupEndpoint {
             Map<Long,Long> linkMaps=linkMaps(gate,main,mainBias,actualMaps,target.initialStack().interpreterBase(),check);
             var libc=local.plan().libc();List<ContentRef> libcRefs=caller.dependencies().stream().filter(c->c.sha256().equals(libc.sha256())&&c.sizeBytes()==libc.sizeBytes()).toList();require(libcRefs.size()==1,"Actual linked libc dependency differs from installed query authority");
             ContentRef libcRef=libcRefs.get(0);Path libcPath=libc.path();require(libc.sizeBytes()<=binding.grant().profile().cap("artifact_bytes"),"Actual installed libc exceeds approved artifact extent");byte[] libcBytes=R8FileIdentity.read(libcPath,libc.sizeBytes());Image libcImage=new Image(libcRef,libcPath,libcBytes,profile,false,false,check);Loaded actualLibc=loaded(libcImage,actualMaps,page,linkMaps);Symbol query=libcImage.symbol("dlinfo",2);
+            Loaded actualInterpreter=profile==R8Product.Target.T_LX?null:loadedInterpreter(target,runner,caller,read,actualMaps,page,linkMaps,check);
             long queryAddress=Math.addExact(actualLibc.bias(),query.value());byte[] queryInstruction=libcImage.instructions(query.value(),profile);libcImage.fileMapping(actualMaps,actualLibc.bias(),query.value(),queryInstruction.length,"r-xp");require(Arrays.equals(queryInstruction,gate.read(queryAddress,queryInstruction.length)),"Actual loaded glibc query code differs from approved image");
             require(runtime.publication().roots().size()==1&&runtime.admission().activeWorkers().size()==1,"Actual primary native worker publication differs");
             var seed=runtime.admission().activeWorkers().get(0);var root=runtime.publication().roots().get(seed.worker());require(root!=null&&seed.physicalProcess().equals(target.root())&&seed.nativeThreadIdentity()==gate.primaryThread(),"Actual Linux primary thread and runtime root differ");
@@ -205,7 +306,7 @@ final class R8LinuxStartupEndpoint {
                 Segment template=anchor.image().tls;Symbol slot=anchor.image().symbol(anchor.tlsName(),6);require(slot.size()==8&&slot.value()<=template.memoryBytes()-8,"Actual runtime TLS symbol differs from module template");long address=Math.addExact(block.base(),slot.value());List<Vma> current=maps(gate.mappings());
                 long tlsLo=block.base(),tlsBytes=template.memoryBytes();require(current.stream().anyMatch(v->v.mode().startsWith("rw-")&&v.covers(tlsLo,tlsBytes))&&address%8==0&&word(gate,address)==0,"Actual worker-local TLS mapping or virgin root pointer differs");
                 long virtual=R8Budget.unsigned(anchor.row().get("linked_address"));Vma readonly=anchor.image().fileMapping(current,image.bias(),virtual,R8NativeLoaderRoot.BYTES,"r--p");long actualAddress=Math.addExact(image.bias(),virtual);
-                List<Map<String,Object>> bindings=profile==R8Product.Target.T_LX?observeX64TlsBindings(anchor,image,actualLibc,target,current,address,slot,check):List.of();
+                List<Map<String,Object>> bindings=profile==R8Product.Target.T_LX?observeX64TlsBindings(anchor,image,actualLibc,target,current,address,slot,check):observeGdTlsBindings(anchor,image,actualLibc,actualInterpreter,target,current,address,slot,block,check);
                 Ref workerObservation=s.retainMetadata("linux-native-loader-worker",Json.obj("kind","ACTUAL_LINUX_LOADER_WORKER_ADMISSION","identity",binding.plan().identity(),"lease_id",local.lease().leaseId(),"actual_root_gate_ref",gate.proof().evidence().wire(),"actual_loaded_barrier_ref",loadedBarrier.wire(),"actual_runtime_root_ref",root.actualObservation().wire(),"actual_native_thread_ref",seed.nativeThreadObservation().wire(),"worker",Long.toString(root.worker().id()),"worker_generation",Long.toString(root.worker().generation()),"actual_image_ref",anchor.image().ref.wire(),"actual_link_map",Long.toString(image.linkMap()),"actual_module_query",block.moduleObservation(),"actual_tls_data_query",block.dataObservation(),"actual_linked_tls_bindings",bindings,"tls_module_id",Long.toString(block.module()),"tls_block",Long.toString(tlsLo),"tls_block_extent",Long.toString(tlsBytes),"tls_slot",Long.toString(address),"tls_slot_lower",Long.toString(tlsLo),"tls_slot_extent",Long.toString(tlsBytes),"resolver_observation",Long.toString(anchor.ids().resolver()),"slot_observation",Long.toString(anchor.ids().slot()),"stack_grant",Long.toString(stackGrant),"stack_observation",Long.toString(stackObservation),"stack_lower",Long.toString(stackMap.start()),"stack_extent",Long.toString(stackBytes),"actual_stack_vma",stackMap.line(),"startup_input_mapping_ref",inputMapping==null?null:inputMapping.wire()));
                 byte[] directory=R8NativeLoaderRoot.linuxDirectory(anchor.row(),target,memory,runtime,anchor.ids().publication(),workerObservation);
                 byte[] readback=gate.publishLoaderAnchor(actualAddress,directory,new byte[R8NativeLoaderRoot.BYTES],readonly.line());require(Arrays.equals(directory,readback),"Actual sealed loader directory readback differs");

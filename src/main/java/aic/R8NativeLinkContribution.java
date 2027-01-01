@@ -618,6 +618,91 @@ final class R8NativeLinkContribution {
         long align=Math.max(1,tls.alignment());if(!tls.executable()||(align&(align-1))!=0||tls.address()%align!=0)return null;
         try{return Math.subtractExact(symbolOffset,Math.multiplyExact(Math.floorDiv(Math.addExact(tls.memory(),align-1),align),align));}catch(ArithmeticException overflow){return null;}
     }
+    private record GdPair(Relocation high,Relocation low,Relocation call){}
+    private record GdCoordinates(long descriptor,long resolverPlt){}
+    private static GdPair gdPair(Source source,Relocation member){
+        Target target=source.staged().plan().target();if(target!=Target.T_LA&&target!=Target.T_LR)return null;
+        boolean arm=target==Target.T_LA;String highKind=arm?"R_AARCH64_TLSGD_ADR_PAGE21":"R_RISCV_TLS_GD_HI20",lowKind=arm?"R_AARCH64_TLSGD_ADD_LO12_NC":"R_RISCV_PCREL_LO12_I",callKind=arm?"R_AARCH64_CALL26":"R_RISCV_CALL_PLT";
+        if(!Set.of(highKind,lowKind,callKind).contains(member.kind()))return null;
+        List<Relocation> relocs=source.staged().plan().relocations();List<Relocation> highs=relocs.stream().filter(r->highKind.equals(r.kind())&&r.sectionId().equals(member.sectionId())&&
+                (r==member||lowKind.equals(member.kind())&&Objects.equals(r.pairGroup(),member.pairGroup())||callKind.equals(member.kind())&&r.offset()+8==member.offset())).toList();
+        if(highs.size()!=1)return null;Relocation high=highs.get(0);if(high.pairGroup()==null||high.addend().signum()!=0)return null;
+        List<Relocation> group=relocs.stream().filter(r->high.pairGroup().equals(r.pairGroup())).toList();if(group.size()!=2)return null;
+        Relocation low=group.stream().filter(r->lowKind.equals(r.kind())).findFirst().orElse(null);
+        List<Relocation> calls=relocs.stream().filter(r->callKind.equals(r.kind())&&high.sectionId().equals(r.sectionId())&&r.offset()==high.offset()+8).toList();
+        if(low==null||calls.size()!=1||!low.sectionId().equals(high.sectionId())||low.offset()!=high.offset()+4||low.addend().signum()!=0||!low.targetId().equals(arm?high.targetId():high.pairGroup()))return null;
+        Relocation call=calls.get(0);if(call.addend().signum()!=0||member!=high&&member!=low&&member!=call)return null;
+        SourceSection section=source.sections().get(high.sectionId());int extent=arm?12:16;
+        if(section==null||!section.section().kind().equals("CODE")||high.offset()>section.raw()-extent)return null;
+        int file=integer(section.file()+high.offset());byte[] expected=HexFormat.of().parseHex(arm?"000000900000009100000094":"170500001305050097000000e7800000");
+        if(!Arrays.equals(expected,Arrays.copyOfRange(source.bytes(),file,file+extent)))return null;
+        if(relocs.stream().anyMatch(r->r!=high&&r!=low&&r!=call&&r.sectionId().equals(high.sectionId())&&r.offset()<high.offset()+extent&&high.offset()<r.offset()+r.patchSpan()))return null;
+        return new GdPair(high,low,call);
+    }
+    private static long armPage(long word,long pc){long immediate=((word>>>5)&0x7ffffL)*4+((word>>>29)&3);return Math.addExact(pc&-4096L,((immediate<<43)>>43)*4096);}
+    private static long rvPair(long high,long low,long pc){return Math.addExact(pc,Math.addExact((int)(high&0xfffff000L),(int)low>>20));}
+    private static GdCoordinates gdCoordinates(Bytes image,long file,long address,boolean arm){
+        long hi=image.u32(file),lo=image.u32(file+4),call=image.u32(file+8);
+        if(arm){
+            if((hi&0x9f00001fL)!=0x90000000L||(lo&0xffc003ffL)!=0x91000000L||(call&0xfc000000L)!=0x94000000L)return null;
+            long descriptor=Math.addExact(armPage(hi,address),(lo>>>10)&0xfffL),target=Math.addExact(address+8,(((call&0x3ffffffL)<<38)>>38)*4);
+            return new GdCoordinates(descriptor,target);
+        }
+        long jump=image.u32(file+12);
+        if((hi&0xfffL)!=0x517L||(lo&0xfffffL)!=0x50513L||(call&0xfffL)!=0x97L||(jump&0xfffffL)!=0x80e7L)return null;
+        return new GdCoordinates(rvPair(hi,lo,address),rvPair(call,jump,address+8));
+    }
+    // Standard non-BTI/non-PAC AArch64 PLT (SysV ABI 2025Q1), and the
+    // 16-byte LP64D PLT from RISC-V psABI v1.0. Prove the actual slot, not just a branch into .plt.
+    private static Long resolverGot(Bytes image,long file,long address,boolean arm){
+        long high=image.u32(file),load=image.u32(file+4),third=image.u32(file+8),last=image.u32(file+12);
+        if(arm){
+            if((high&0x9f00001fL)!=0x90000010L||(load&0xffc003ffL)!=0xf9400211L||(third&0xffc003ffL)!=0x91000210L||last!=0xd61f0220L)return null;
+            long offset=((load>>>10)&0xfffL)*8;if(offset!=((third>>>10)&0xfffL))return null;return Math.addExact(armPage(high,address),offset);
+        }
+        if((high&0xfffL)!=0xe17L||(load&0xfffffL)!=0xe3e03L||third!=0x000e0367L||last!=0x00000013L)return null;
+        return rvPair(high,load,address);
+    }
+    private static boolean tlsEntryRecord(Map<String,Object> row,String expected,long symbolOffset,String name,List<ElfTlsSymbol> actualSymbols){
+        if(!expected.equals(row.get("type"))||number(row.get("width"))!=8||row.get("symbol_index")==null||row.get("addend")==null)return false;
+        long index=number(row.get("symbol_index")),addend=Long.parseLong(Json.text(row.get("addend")));
+        return index==0&&"".equals(row.get("symbol"))&&addend==symbolOffset||index>0&&addend==0&&name.equals(row.get("symbol"))&&actualSymbols.stream().anyMatch(s->s.dynamic()&&s.ordinal()==index);
+    }
+    private static boolean exactGot(NativeSection got,long address,long bytes){return got!=null&&!got.execute()&&!got.tls()&&Set.of(".got",".got.plt").contains(got.name())&&address%8==0&&got.material(address,bytes);}
+    private static Map<String,Object> gdRelocation(Map<String,Object> result,Bytes image,Image linked,Source source,GdPair pair,Relocation member,
+            Map<SectionKey,List<Placement>> places,Map<SymbolKey,Symbol> symbols,Map<SymbolKey,SymbolKey> selected,Map<Long,List<Map<String,Object>>> dynamic){
+        boolean arm=source.staged().plan().target()==Target.T_LA;String object=source.staged().objectId();int extent=arm?12:16;
+        Where group=where(places,new SectionKey(object,pair.high().sectionId()),pair.high().offset(),extent);
+        if(group==null||group.place().ownerEvidence()==null||!group.place().nativeSection().execute()||!group.place().nativeSection().material(group.address(),extent))return unresolved(result,"Actual full GD TLS group lacks a unique owner-bound executable placement");
+        if(!arm){TargetValue anchor=target(source,pair.low().targetId(),places,symbols,selected);if(anchor==null||!anchor.value().equals(BigInteger.valueOf(group.address())))return unresolved(result,"Actual RV64 GD low relocation lacks exact linked AUIPC anchor");}
+        Symbol resolver=symbols.get(new SymbolKey(object,pair.call().targetId()));
+        if(resolver==null||!"FUNCTION".equals(resolver.kind())||!"__tls_get_addr".equals(resolver.name())||!"UNDEFINED".equals(resolver.definition())||"WEAK".equals(resolver.binding()))return unresolved(result,"Actual GD TLS source resolver is not the exact admitted native dependency");
+        long file=group.place().nativeSection().fileAt(group.address());GdCoordinates coordinates=gdCoordinates(image,file,group.address(),arm);
+        if(coordinates==null)return unresolved(result,"Actual linked GD TLS instructions differ from the unrelaxed adopted recipe");
+        SymbolKey key=new SymbolKey(object,pair.high().targetId());Symbol original=symbols.get(key);if(original==null||!"TLS".equals(original.kind())||"WEAK".equals(original.binding()))return unresolved(result,"Actual GD TLS target is not a nonweak typed TLS symbol");
+        if("UNDEFINED".equals(original.definition()))key=selected.get(key);Symbol target=key==null?null:symbols.get(key);
+        if(target==null||!"TLS".equals(target.kind())||!"SECTION".equals(target.definition())||target.size()<=0||"WEAK".equals(target.binding())||linked.tls()==null)return unresolved(result,"Actual selected GD TLS definition or template unavailable");
+        Where tls=where(places,new SectionKey(key.object(),target.sectionId()),target.offset(),target.size());if(tls==null||tls.place().ownerEvidence()==null||!tls.place().nativeSection().tls())return unresolved(result,"Actual GD TLS symbol lacks exact owner-bound template placement");
+        ElfTls template=linked.tls();long offset=tls.address()-template.address();if(offset<0||offset>template.memory()||target.size()>template.memory()-offset||offset%target.alignment()!=0)return unresolved(result,"Actual GD TLS symbol exceeds selected template");
+        List<ElfTlsSymbol> actualSymbols=linked.tlsSymbols().stream().filter(s->s.name().equals(target.name())&&s.offset()==offset&&s.size()==target.size()&&s.section()==tls.place().nativeSection().index()&&s.binding()!=2).toList();
+        if(actualSymbols.isEmpty()||actualSymbols.stream().anyMatch(s->s.binding()!=0&&s.visibility()==0&&!template.executable()))return unresolved(result,"Actual GD TLS symbol table does not establish the selected nonpreemptible definition");
+        long descriptor=coordinates.descriptor(),plt=coordinates.resolverPlt();NativeSection got=linked.section(descriptor,16,null,null),pltSection=linked.section(plt,16,null,null);
+        if(!exactGot(got,descriptor,16)||pltSection==null||!pltSection.execute()||!Set.of(".plt",".plt.sec").contains(pltSection.name())||!pltSection.material(plt,16))return unresolved(result,"Actual GD TLS GOT pair or resolver PLT entry lacks exact native placement");
+        long pltFile=pltSection.fileAt(plt);Long resolverGot=resolverGot(image,pltFile,plt,arm);if(resolverGot==null||!exactGot(linked.section(resolverGot,8,null,null),resolverGot,8)||resolverGot>=descriptor&&resolverGot<descriptor+16)return unresolved(result,"Actual GD resolver PLT does not address a separate exact GOT slot");
+        List<Map<String,Object>> resolverRows=dynamic.getOrDefault(resolverGot,List.of());String jumpSlot=arm?"R_AARCH64_JUMP_SLOT":"R_RISCV_JUMP_SLOT";
+        if(resolverRows.size()!=1||!jumpSlot.equals(resolverRows.get(0).get("type"))||number(resolverRows.get(0).get("width"))!=8||!"__tls_get_addr".equals(resolverRows.get(0).get("symbol"))||number(resolverRows.get(0).get("symbol_index"))<=0||!"0".equals(resolverRows.get(0).get("addend")))return unresolved(result,"Actual GD PLT slot does not bind exact __tls_get_addr dependency");
+        List<Map<String,Object>> moduleRows=dynamic.getOrDefault(descriptor,List.of()),offsetRows=dynamic.getOrDefault(descriptor+8,List.of());
+        String moduleKind=arm?"R_AARCH64_TLS_IMPDEF1":"R_RISCV_TLS_DTPMOD64",offsetKind=arm?"R_AARCH64_TLS_IMPDEF2":"R_RISCV_TLS_DTPREL64";
+        if(moduleRows.isEmpty()){if(!template.executable()||image.bits64(got.fileAt(descriptor))<=0)return unresolved(result,"Actual GD TLS static module word lacks a selected executable template");}
+        else if(moduleRows.size()!=1||!tlsEntryRecord(moduleRows.get(0),moduleKind,0,target.name(),actualSymbols))return unresolved(result,"Actual GD TLS descriptor lacks exact module relocation");
+        // RISC-V psABI's DTPREL64 uses S+A-TLS_DTV_OFFSET (0x800).
+        long expectedDtp=Math.subtractExact(offset,arm?0:2048);
+        if(offsetRows.isEmpty()){if(image.bits64(got.fileAt(descriptor+8))!=expectedDtp)return unresolved(result,"Actual GD static DTPREL word differs from the exact typed TLS offset");}
+        else if(offsetRows.size()!=1||!tlsEntryRecord(offsetRows.get(0),offsetKind,offset,target.name(),actualSymbols))return unresolved(result,"Actual GD TLS descriptor lacks exact offset relocation");
+        Map<String,Object> proof=Json.obj("recipe",arm?"D15-TLS-LINUX-A64":"D15-TLS-LINUX-RV64","rewrite","GD_UNRELAXED","pair_group",pair.high().pairGroup(),"high_intent_id",pair.high().id(),"low_intent_id",pair.low().id(),"call_intent_id",pair.call().id(),"recipe_address",num(group.address()),"recipe_bytes",HexFormat.of().formatHex(image.bytes,integer(file),integer(file+extent)),"target_object_id",key.object(),"target_symbol_id",target.id(),"tls_symbol",target.name(),"tls_symbol_offset",num(offset),"tls_symbol_bytes",num(target.size()),"tls_symbol_alignment",num(target.alignment()),"actual_tls_template",template.wire(),"actual_tls_symbol_rows",actualSymbols.stream().map(s->Json.obj("table",s.dynamic()?"ELF_DYNSYM":"ELF_SYMTAB","symbol_index",num(s.ordinal()),"binding",num(s.binding()),"visibility",num(s.visibility()),"section_index",num(s.section()),"offset",num(s.offset()),"size",num(s.size()))).toList(),"got_address",num(descriptor),"got_bytes","16","expected_dtp_offset",Long.toString(expectedDtp),"actual_got_file_bytes",HexFormat.of().formatHex(image.bytes,integer(got.fileAt(descriptor)),integer(got.fileAt(descriptor)+16)),"actual_module_site_records",moduleRows,"actual_offset_site_records",offsetRows,"resolver_plt_address",num(plt),"resolver_plt_bytes",HexFormat.of().formatHex(image.bytes,integer(pltFile),integer(pltFile+16)),"resolver_got_address",num(resolverGot),"actual_resolver_site_record",resolverRows.get(0),"runtime_tls_observation","NOT_RUN");
+        result.put("actual_tls_link_binding",proof);result.put("actual_target_address",num(member==pair.call()?plt:tls.address()));result.put("actual_target_name",member==pair.call()?resolver.name():target.name());
+        return dynamicObserved(result,"Exact GD TLS argument pair and resolver PLT binding observed; actual loaded worker TLS and resolver still required");
+    }
     private static Map<String,Object> relocation(Bytes image,Image linked,Source source,Relocation r,Map<SectionKey,List<Placement>> places,Map<SymbolKey,Symbol> symbols,Map<SymbolKey,SymbolKey> selected,Map<SymbolKey,TargetValue> external,Map<Long,List<Map<String,Object>>> dynamic){
         String object=source.staged().objectId();Map<String,Object> result=Json.obj("object_id",object,"intent_id",r.id(),"kind",r.kind(),"source_section_id",r.sectionId(),"source_offset",num(r.offset()),"target_id",r.targetId(),"pair_group",r.pairGroup(),"logical_addend",r.addend().toString(),"mask",r.mask().toString(16));
         Where field=where(places,new SectionKey(object,r.sectionId()),r.offset(),r.patchSpan());if(field==null||!field.place().nativeSection().material(field.address(),r.patchSpan()))return unresolved(result,"Actual relocated source field has no unique materialized contribution");
@@ -625,6 +710,7 @@ final class R8NativeLinkContribution {
         result.put("linked_field_address",num(address));result.put("staged_field_bytes",HexFormat.of().formatHex(source.bytes(),integer(stagedAt),integer(stagedAt+r.patchSpan())));result.put("linked_field_bytes",HexFormat.of().formatHex(image.bytes,integer(file),integer(file+r.patchSpan())));
         BigInteger observed=readBits(image.bytes,file,r.patchSpan()).and(r.mask());result.put("actual_encoded_field_bits",observed.toString(16));List<Map<String,Object>> actualDynamic=dynamic.getOrDefault(address,List.of());result.put("actual_dynamic_site_records",actualDynamic);
         if(source.staged().plan().target()==Target.T_LX&&Set.of("R_X86_64_GOTPC32_TLSDESC","R_X86_64_TLSDESC_CALL").contains(r.kind()))return tlsRelocation(result,image,linked,source,r,places,symbols,selected,dynamic);
+        GdPair pair=gdPair(source,r);if(pair!=null)return gdRelocation(result,image,linked,source,pair,r,places,symbols,selected,dynamic);
         if(r.width()==0)return unresolved(result,"Zero-patch annotation needs exact linked instruction/optimization group evidence");
         TargetValue value=target(source,r.targetId(),places,symbols,selected,external);Symbol original=symbols.get(new SymbolKey(object,r.targetId()));String expectedName=original==null?null:original.name();
         if(value!=null){result.put("actual_target_address",value.value().toString());result.put("actual_target_name",value.name());}

@@ -662,6 +662,9 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             bind("CreateFileW",P,P,I,I,P,I,I,P);
             bind("CreatePipe",I,P,P,P,I);
             bind("SetHandleInformation",I,P,I,I);
+            bind("PeekNamedPipe",I,P,P,I,P,P,P);
+            bind("GetFileInformationByHandleEx",I,P,I,P,I);
+            bind("GetFileSizeEx",I,P,P);
             bind("ReadFile",I,P,P,I,P,P);
             bind("WriteFile",I,P,P,I,P,P);
             bind("InitializeProcThreadAttributeList",I,P,I,I,P);
@@ -790,6 +793,12 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,spec.stdout(),false);
             grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,spec.stderr(),false);
             if(spec.stdin()!=null)grant.requireRoot(R8Policy.RootAccess.READ_ONLY,spec.stdin(),true);
+            long stderrLimit=streamLimit(spec,spec.stderr(),"stderr_bytes");
+            if(!Boolean.TRUE.equals(c.get("guardWorker"))){
+                long stdoutLimit=streamLimit(spec,spec.stdout(),"stdout_bytes"),total=Math.addExact(stdoutLimit,stderrLimit);
+                var lease=(R8EffectBroker.Lease)c.get("actualNativeEffectLease");
+                if(total>spec.outputLimit()||total>lease.reservation.bound("io_bytes")||total>lease.reservation.bound("filesystem_write_bytes")||total>lease.reservation.bound("total_artifact_bytes"))return blocked("Actual bounded stream captures do not fit the common reservation");
+            }
             Path image=Path.of(spec.argv().get(0)).toRealPath();
             if(!image.equals(Path.of(spec.argv().get(0)))||!hash(image).equals(text(c,"executableSha256")))
                 return blocked("Actual pinned image identity mismatch");
@@ -1057,8 +1066,116 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         }
         @Override public void close(){if(closed.compareAndSet(false,true)){api.close(read);api.close(write);}}
     }
-    private record Born(MemoryAddress process,MemoryAddress thread,long pid,long threadId,Pipes pipes) {
-        void closePipe(){if(pipes!=null)pipes.close();}
+    /** Independently captured actual stdout/stderr. Only the bounded pipe writer is inherited;
+     * the new output file is controller-owned, with no write/delete sharing while held. */
+    private final class StreamCapture {
+        final Path path;final long limit;final MemoryAddress read,file;final String identity;
+        final Thread thread;volatile boolean aborted,started,finished,eof,limitReached,unknown;
+        volatile long written,operations;volatile String hash;volatile boolean closed;private boolean closeAttempted;
+        StreamCapture(Path path,long limit,MemoryAddress read,MemoryAddress file,String identity){
+            this.path=path;this.limit=limit;this.read=read;this.file=file;this.identity=identity;
+            thread=new Thread(this::capture,"aic-win-bounded-output-"+path.getFileName());thread.setDaemon(true);
+        }
+        void start(){thread.start();started=true;}
+        private void capture(){
+            try(ResourceScope s=ResourceScope.newConfinedScope()){
+                MessageDigest digest=MessageDigest.getInstance("SHA-256");MemorySegment available=mem(4,s),count=mem(4,s),data=mem(65536,s);
+                while(!aborted){
+                    setI(available,0,0);
+                    if(api.i("PeekNamedPipe",read,NULL,0,NULL,available.address(),NULL)==0){int error=api.i("GetLastError");if(error==109||error==38){eof=true;break;}throw new IOException("Actual output pipe peek failed: "+error);}
+                    long amount=Integer.toUnsignedLong(getI(available,0));
+                    if(amount==0){Thread.sleep(5);continue;}
+                    long remaining=limit-written;
+                    if(remaining==0){limitReached=true;break;}
+                    int selected=(int)Math.min(Math.min(amount,remaining),data.byteSize());setI(count,0,0);
+                    if(api.i("ReadFile",read,data.address(),selected,count.address(),NULL)==0)throw new IOException("Actual reserved output pipe read failed: "+api.i("GetLastError"));
+                    int accepted=getI(count,0);if(accepted<=0||accepted>selected)throw new IOException("Actual output pipe read count differs");
+                    int offset=0;
+                    while(offset<accepted){
+                        int pending=accepted-offset;setI(count,0,0);
+                        if(pending>limit-written)throw new IOException("Actual output write exceeds reserved extent");
+                        if(api.i("WriteFile",file,data.address().addOffset(offset),pending,count.address(),NULL)==0)throw new IOException("Actual reserved output file write failed: "+api.i("GetLastError"));
+                        int used=getI(count,0);if(used<=0||used>pending)throw new IOException("Actual output file write count differs");
+                        digest.update(data.asSlice(offset,used).toByteArray());offset+=used;written=Math.addExact(written,used);operations=Math.incrementExact(operations);
+                    }
+                }
+                if(aborted&&!eof&&!limitReached)unknown=true;
+                MemorySegment length=mem(8,s);if(api.i("GetFileSizeEx",file,length.address())==0||getJ(length,0)!=written)unknown=true;
+                hash=HexFormat.of().formatHex(digest.digest());
+            }catch(Exception|LinkageError e){unknown=true;}
+            finally{closeOwned();}
+        }
+        private synchronized void closeOwned(){
+            if(closeAttempted)return;closeAttempted=true;
+            boolean a=false,b=false;try{a=api.i("CloseHandle",read)!=0;}catch(RuntimeException e){unknown=true;}
+            try{b=api.i("CloseHandle",file)!=0;}catch(RuntimeException e){unknown=true;}
+            closed=a&&b;if(!closed)unknown=true;finished=true;
+        }
+        boolean await(long deadline){
+            if(!started){unknown=true;closeOwned();return false;}
+            try{long remaining=deadline-System.nanoTime();if(remaining>0&&!finished)thread.join(Math.max(1,remaining/1_000_000L));}
+            catch(InterruptedException e){Thread.currentThread().interrupt();aborted=true;unknown=true;return false;}
+            if(!finished){aborted=true;unknown=true;return false;}
+            return closed&&!unknown&&(eof||limitReached);
+        }
+        void abort(){aborted=true;if(!started)closeOwned();}
+        Map<String,Object> evidence(){return Json.obj("path",path.toString(),"reserved_extent",Long.toString(limit),"file_identity",identity,
+                "physical_write_operations",Long.toString(operations),"physical_write_bytes",Long.toString(written),"sha256",hash,
+                "pipe_eof",eof,"limit_exceeded",limitReached,"known",finished&&closed&&!unknown&&(eof||limitReached));}
+        boolean verifyTerminal(){
+            if(!finished||!closed||unknown||(!eof&&!limitReached)||hash==null)return false;
+            try{
+                if(!identity.equals(R8Policy.stableFileIdentity(path))||Files.size(path)!=written)return false;
+                byte[] exact=R8FileIdentity.read(path,limit);return exact.length==written&&hash.equals(Archive.sha256(exact))&&identity.equals(R8Policy.stableFileIdentity(path))&&Files.size(path)==written;
+            }catch(IOException|RuntimeException failure){return false;}
+        }
+        boolean matches(R8GuardedWriteReceipt r){return r.path().equals(path)&&identity.equals(r.fileEntryIdentity())&&r.cumulativeCreatedEntries()==1
+                &&r.physicalWriteOperations()==operations&&r.physicalWriteBytes()==written&&Long.valueOf(written).equals(r.finalFileBytes())&&hash.equals(r.finalFileSha256())
+                &&r.state()!=R8GuardedWriteReceipt.State.UNKNOWN&&(!limitReached||r.state()==R8GuardedWriteReceipt.State.KNOWN_PARTIAL);}
+    }
+    private record CapturedPipe(MemoryAddress writer,StreamCapture capture){}
+    private long streamLimit(R8ExecutionGuard.Spec spec,Path path,String counter)throws R8ExecutionGuard.GuardFailure{
+        var grant=(R8Policy.Grant)spec.control().get("grant");
+        if(Boolean.TRUE.equals(spec.control().get("guardWorker"))){
+            long selected=Math.min(spec.outputLimit(),grant.profile().cap(counter));
+            if(selected!=spec.outputLimit()||selected>Integer.MAX_VALUE-8L)throw fail("Actual worker stream ceiling differs from reserved output budget",false);
+            return selected;
+        }
+        if(!(spec.control().get("actualNativeEffectLease") instanceof R8EffectBroker.Lease lease)||!(spec.control().get("actualNativeOutputSlots") instanceof List<?> slots))throw fail("Actual native stream lease or slot population unavailable",false);
+        List<R8NativeProcessBrokerProvider.Output> matching=new ArrayList<>();for(Object item:slots)if(item instanceof R8NativeProcessBrokerProvider.Output out&&spec.approvedRoot().resolve(out.slot()).equals(path))matching.add(out);
+        if(matching.size()!=1)throw fail("Actual reserved native stream slot differs",false);
+        var output=matching.get(0);boolean reserved=lease.reservation.files().stream().anyMatch(f->f.slotId().equals(output.slot())&&f.path().equals(path)&&f.writeSlot()&&!f.existing()&&f.maximumEntries()>=1);
+        long bound=Math.min(output.extent(),output.writes());
+        if(!reserved||output.entries()<1||output.extent()>lease.reservation.bound(counter)||bound<0||bound>Integer.MAX_VALUE-8L||bound>spec.outputLimit()||bound>grant.profile().cap("per_file_bytes"))throw fail("Actual reserved native stream bound differs",false);
+        return bound;
+    }
+    private CapturedPipe capturePipe(R8ExecutionGuard.Spec spec,Path path,String counter,ResourceScope s)throws R8ExecutionGuard.GuardFailure{
+        long limit=streamLimit(spec,path,counter);var grant=(R8Policy.Grant)spec.control().get("grant");grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,path,false);
+        if(!Files.notExists(path,java.nio.file.LinkOption.NOFOLLOW_LINKS))throw fail("Actual capture slot not freshly absent",false);
+        MemoryAddress read=NULL,writer=NULL,file=NULL;boolean handed=false;
+        try{
+            MemorySegment sa=mem(24,s),a=mem(8,s),b=mem(8,s);setI(sa,0,24);setI(sa,16,1);
+            api.ok("CreatePipe",a.address(),b.address(),sa.address(),65536);read=getP(a,0);writer=getP(b,0);api.ok("SetHandleInformation",read,1,0);
+            file=api.p("CreateFileW",wstr(path.toString(),s),0x40000000,1,NULL,1,0x00200080,NULL);
+            if(!valid(file))throw fail("Actual controller-only stream file could not be created",false);
+            MemorySegment flags=mem(4,s),tag=mem(8,s),id=mem(24,s);api.ok("GetHandleInformation",file,flags.address());
+            if((getI(flags,0)&1)!=0)throw fail("Actual capture file handle is inheritable",false);
+            api.ok("GetFileInformationByHandleEx",file,9,tag.address(),8);api.ok("GetFileInformationByHandleEx",file,18,id.address(),24);
+            byte[] rawId=Arrays.copyOfRange(id.toByteArray(),8,24);
+            if((getI(tag,0)&0x410)!=0||Arrays.equals(rawId,new byte[16]))throw fail("Actual capture file identity is reparse or unavailable",false);
+            grant.requireRoot(R8Policy.RootAccess.CREATE_PRIVATE,path,true);
+            String identity=Archive.sha256(Json.bytes(List.of("Win32-file-id-v1",Long.toUnsignedString(getJ(id,0))+":"+HexFormat.of().formatHex(rawId),Files.getOwner(path,java.nio.file.LinkOption.NOFOLLOW_LINKS).getName())));
+            if(!identity.equals(R8Policy.stableFileIdentity(path)))throw fail("Actual held capture file identity differs from rooted path",false);
+            StreamCapture capture=new StreamCapture(path,limit,read,file,identity);handed=true;return new CapturedPipe(writer,capture);
+        }catch(IOException e){var failure=fail("Actual capture file identity unavailable",false);failure.addSuppressed(e);throw failure;}
+        finally{if(!handed){api.close(read);api.close(writer);api.close(file);}}
+    }
+    private record Born(MemoryAddress process,MemoryAddress thread,long pid,long threadId,Pipes pipes,List<StreamCapture> captures) {
+        Born{captures=List.copyOf(captures);}
+        void closePipe(){if(pipes!=null)pipes.close();captures.forEach(StreamCapture::abort);}
+        void startCaptures(){captures.forEach(StreamCapture::start);}
+        boolean captureViolation(){return captures.stream().anyMatch(c->c.limitReached);}
+        boolean captureUnknown(){return captures.stream().anyMatch(c->c.unknown);}
         R8ExecutionGuard.WorkerPipe workerPipe(long creation){
             return pipes==null?null:new R8ExecutionGuard.WorkerPipe(pipes.transport,pid,Long.toUnsignedString(creation),
                     Map.of("channel_id",pipes.identity,"kind","WIN32_INHERITED_ANONYMOUS_PIPES",
@@ -1069,6 +1186,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
 
     private Born spawn(R8ExecutionGuard.Spec spec,boolean loaderDebug) throws R8ExecutionGuard.GuardFailure {
         MemoryAddress in=NULL,out=NULL,err=NULL,parentRead=NULL,parentWrite=NULL;
+        List<StreamCapture> captures=new ArrayList<>();
         boolean handed=false;
         try(ResourceScope s=ResourceScope.newConfinedScope()){
             if(Boolean.TRUE.equals(spec.control().get("guardWorker"))){
@@ -1087,9 +1205,9 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 api.close(applicationOut);
             }else{
                 in=stdHandle(spec.stdin()==null?"NUL":spec.stdin().toString(),true,false,s);
-                out=stdHandle(spec.stdout().toString(),false,true,s);
+                CapturedPipe stdout=capturePipe(spec,spec.stdout(),"stdout_bytes",s);out=stdout.writer();captures.add(stdout.capture());
             }
-            err=stdHandle(spec.stderr().toString(),false,true,s);
+            CapturedPipe stderr=capturePipe(spec,spec.stderr(),"stderr_bytes",s);err=stderr.writer();captures.add(stderr.capture());
             MemorySegment sidPointer=mem(8,s);
             api.ok("ConvertStringSidToSidW",wstr(text(spec.control(),"appContainerSid"),s),sidPointer.address());
             MemoryAddress appSid=getP(sidPointer,0);
@@ -1117,10 +1235,10 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                         wstr(spec.workingDirectory().toString(),s),startup.address(),info.address());
                 Pipes pipes=valid(parentRead)&&valid(parentWrite)?new Pipes(parentRead,parentWrite):null;
                 handed=true;
-                return new Born(getP(info,0),getP(info,8),Integer.toUnsignedLong(getI(info,16)),Integer.toUnsignedLong(getI(info,20)),pipes);
+                return new Born(getP(info,0),getP(info,8),Integer.toUnsignedLong(getI(info,16)),Integer.toUnsignedLong(getI(info,20)),pipes,captures);
             }finally{api.call("DeleteProcThreadAttributeList",attrs.address());}
             }finally{api.p("LocalFree",appSid);}
-        }finally{api.close(in);api.close(out);api.close(err);if(!handed){api.close(parentRead);api.close(parentWrite);}}
+        }finally{api.close(in);api.close(out);api.close(err);if(!handed){api.close(parentRead);api.close(parentWrite);captures.forEach(StreamCapture::abort);}}
     }
 
     private record Machine(int process,int nativeMachine) {}
@@ -1206,7 +1324,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 loaderPlan=R8WindowsLoaderPlan.admit(spec,loaderCheck);
                 imagePin=R8FileIdentity.pinWindowsExecutable(Path.of(spec.argv().get(0)),text(c,"executableSha256"),Math.min(268435456L,profile.cap("per_file_bytes")));
             }
-            creationInvoked=true;born=spawn(spec,loaderPlan!=null);debugCreated=loaderPlan!=null;
+            creationInvoked=true;born=spawn(spec,loaderPlan!=null);debugCreated=loaderPlan!=null;born.startCaptures();
             long created=processCreation(born.process());
             if(actor!=null)actor.born(born.pid(),Long.toUnsignedString(created),Map.of("provider",PROVIDER_ID,"pid",Long.toString(born.pid()),"creation_ticks",Long.toUnsignedString(created),"suspended_before_resume",true));
             verifyChild(spec,born.process());verifyAppContainer(api,born.process(),sid);
@@ -1232,11 +1350,11 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             if(armed==null)throw fail("Effect broker not armed for actual PID",false);
             if(nativeGate!=null){
                 nativeGate.bindIsolation(armed);
-                RunJob activeRun=run;
+                RunJob activeRun=run;Born activeBorn=born;
                 R8SymbolJson.Checkpoint guardedLoaderCheck=()->{
                     loaderCheck.check();
                     if(timeNs()-activeRun.lastNs>=250_000_000L)try{parentSample(activeRun);}catch(R8ExecutionGuard.GuardFailure unavailable){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual loader Job monitoring unavailable");}
-                    if(activeRun.incomplete||activeRun.violation)throw new AicException("E_RESOURCE_LIMIT","Actual loader Job admission terminated");
+                    if(activeRun.incomplete||activeRun.violation||activeBorn.captureUnknown()||activeBorn.captureViolation())throw new AicException("E_RESOURCE_LIMIT","Actual loader Job or bounded stream admission terminated");
                 };
                 R8WindowsLoaderPlan actualLoader=java.util.Objects.requireNonNull(loaderPlan);loaderPlan=null;
                 nativeGate.stopAtNativeEntry(actualLoader,guardedLoaderCheck);debugCreated=false;
@@ -1249,7 +1367,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             pending.begin();
             return pending;
         }catch(Exception e){
-            boolean stopped=born==null;
+            boolean stopped=born==null,captureClosed=true;
             if(armed!=null)try{ArmedIsolation losing=armed;bounded(()->{losing.closeAdmissions();return true;},50_000_000L);}catch(Exception x){run.incomplete=true;}
             if(born!=null){
                 try{
@@ -1262,7 +1380,11 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                     }
                     stopped=api.i("WaitForSingleObject",born.process(),5000)==WAIT_OBJECT;
                 }catch(RuntimeException x){stopped=false;}
-                finally{api.close(born.thread());api.close(born.process());born.closePipe();}
+                finally{
+                    long captureDeadline=System.nanoTime()+250_000_000L;
+                    for(StreamCapture capture:born.captures())captureClosed&=capture.await(captureDeadline)&&capture.verifyTerminal();
+                    api.close(born.thread());api.close(born.process());born.closePipe();
+                }
             }
             boolean pinClosed=imagePin==null||imagePin.closeKnown();
             if(loaderPlan!=null)pinClosed&=loaderPlan.retire();
@@ -1271,13 +1393,13 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             api.close(job);
             if(counted)run.sessions--;
             boolean actorKnown=actor==null||actor.terminate(stopped,creationInvoked,Map.of("provider",PROVIDER_ID,"creation_invoked",creationInvoked,"wait_for_terminated",stopped,"reason","Actual guarded arm failure"));
-            run.incomplete |= !stopped||!actorKnown;
+            run.incomplete |= !stopped||!actorKnown||!captureClosed;
             if(newRun&&!run.incomplete&&run.sessions==0){
                 for(MemoryAddress h:run.observed.values())api.close(h);
                 for(GroupJob g:run.groups.values())api.close(g.job);
                 api.close(run.job);runs.remove(spec.runId());
             }
-            throw fail("Windows guarded launch unavailable: "+e.getMessage(),!stopped||!actorKnown||!pinClosed);
+            throw fail("Windows guarded launch unavailable: "+e.getMessage(),!stopped||!actorKnown||!pinClosed||!captureClosed);
         }
     }
 
@@ -1301,7 +1423,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 while(true){
                     synchronized(R8WindowsGuard.this){
                         if(closed||released)return;
-                        try{parentSample(run);if(run.incomplete||run.violation){stop();return;}}
+                        try{parentSample(run);if(run.incomplete||run.violation||born.captureUnknown()||born.captureViolation()){stop();return;}}
                         catch(Exception e){run.incomplete=true;try{stop();}catch(Exception ignored){}return;}
                     }
                     try{Thread.sleep(250);}catch(InterruptedException e){Thread.currentThread().interrupt();close();return;}
@@ -1312,7 +1434,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         @Override public R8ExecutionGuard.WorkerPipe workerPipe(){return born.workerPipe(creation);}
         @Override public R8ExecutionGuard.Session release() throws R8ExecutionGuard.GuardFailure {
             synchronized(R8WindowsGuard.this){
-                if(closed||released||run.incomplete||run.violation)throw fail("Actual suspended admission no longer ready",false);
+                if(closed||released||run.incomplete||run.violation||born.captureUnknown()||born.captureViolation())throw fail("Actual suspended admission no longer ready",false);
                 if(nativeGate!=null)nativeGate.closeForRelease();
                 long startNs=timeNs();
                 int previousSuspendCount=api.i("ResumeThread",born.thread());
@@ -1412,18 +1534,25 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         }
         @Override public R8ExecutionGuard.WorkerPipe workerPipe(){return born.workerPipe(domain.creationTicks());}
 
+        private long observedStream(Path path)throws IOException{
+            for(StreamCapture c:born.captures())if(c.path.equals(path))return c.written;
+            return Files.size(path);
+        }
+
         @Override public R8ExecutionGuard.Sample sample() throws R8ExecutionGuard.GuardFailure {
             synchronized(R8WindowsGuard.this){
                 try{
                     Accounting a=accounting(job);Resident r=resident(job,spec.processLimit(),observed);
                     group.observed.addAll(r.identities());
                     parentSample(run);
-                    long stdout=Files.size(spec.stdout()),stderr=Files.size(spec.stderr());
-                    boolean exceeded=stdout>spec.outputLimit()||stderr>spec.outputLimit()||run.violation
+                    long stdout=observedStream(spec.stdout()),stderr=observedStream(spec.stderr());
+                    if(born.captureUnknown())run.incomplete=true;
+                    boolean exceeded=stdout>spec.outputLimit()||stderr>spec.outputLimit()||run.violation||born.captureViolation()
                             ||a.limitTerminated()>0;
                     Map<String,Object> evidence=new LinkedHashMap<>(run.samples.get(run.samples.size()-1));
                     evidence.put("leaf_cpu_100ns_ticks",Long.toString(a.ticks()));evidence.put("leaf_residents",r.records());
                     evidence.put("stdout_bytes",Long.toString(stdout));evidence.put("stderr_bytes",Long.toString(stderr));
+                    evidence.put("actual_bounded_stream_captures",born.captures().stream().map(StreamCapture::evidence).toList());
                     evidence.put("resource_violation",exceeded);evidence.put("wallNsUpper",Long.toString(Math.max(0,timeNs()-startNs)+100));
                     evidence.put("measuredCpuNs",Long.toString(Math.multiplyExact(a.ticks(),100)));
                     return new R8ExecutionGuard.Sample(timeNs(),a.cpuMs(),r.bytes(),r.pids().size(),r.pids(),
@@ -1486,6 +1615,11 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 boolean nativeActorKnown=actor==null||!actor.isNativeRoot()||actor.terminate(quiet,true,Json.obj("provider",PROVIDER_ID,"actual_pid",Long.toString(domain.pid()),"creation_ticks",Long.toUnsignedString(domain.creationTicks()),"wait_for_exact_handles",waits,"final_active",last.active(),"final_pids",remaining,"total_associated",last.total(),"observed_actors",observed.size(),"termination_observed_at",terminationUtc));
                 if(!nativeActorKnown){brokerComplete=false;evidence.put("actor_retirement","UNKNOWN");}
 
+                boolean captured=quiet;
+                for(StreamCapture capture:born.captures())if(!capture.await(deadline)||!capture.verifyTerminal()){captured=false;capture.abort();}
+                evidence.put("actual_bounded_stream_captures",born.captures().stream().map(StreamCapture::evidence).toList());
+                if(!captured){brokerComplete=false;evidence.put("actual_stream_terminal_custody","UNKNOWN");}
+
                 try{
                     IsolationSettlement settled=bounded(armed::settlementEvidence,deadline-System.nanoTime());
                     if(settled==null||!settled.exact(domain))brokerComplete=false;
@@ -1493,10 +1627,14 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                         evidence.put("effectBroker",settled.evidence());
                         brokerComplete&=settled.state()!=SettlementState.UNKNOWN
                                 && settled.writeReceipts().stream().noneMatch(r->r.state()==R8GuardedWriteReceipt.State.UNKNOWN);
+                        if(!Boolean.TRUE.equals(spec.control().get("guardWorker")))for(StreamCapture capture:born.captures())if(captured){
+                            long matching=settled.writeReceipts().stream().filter(capture::matches).count();
+                            if(matching!=1){brokerComplete=false;evidence.put("actual_stream_broker_receipt_reconciliation","UNKNOWN");}
+                        }
                     }
                 }catch(Exception e){brokerComplete=false;evidence.put("broker_settlement","UNKNOWN");}
                 try{parentSample(run);}catch(Exception e){run.incomplete=true;}
-                boolean breach=last.cpuMs()>spec.cpuMs()||run.violation||last.limitTerminated()>0
+                boolean breach=last.cpuMs()>spec.cpuMs()||run.violation||last.limitTerminated()>0||born.captureViolation()
                         ||Math.max(0,timeNs()-startNs)/1000000>spec.wallMs();
                 try { breach |= Files.size(spec.stdout())>spec.outputLimit()||Files.size(spec.stderr())>spec.outputLimit(); }
                 catch(IOException e){brokerComplete=false;}

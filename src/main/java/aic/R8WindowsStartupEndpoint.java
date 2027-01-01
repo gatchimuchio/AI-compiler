@@ -11,6 +11,7 @@ final class R8WindowsStartupEndpoint {
     private R8WindowsStartupEndpoint(){ }
 
     static Ref publish(R8WindowsStartupCoordinator.TargetMaterial actual,Ref inputMapping,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure {
+        require(Objects.equals(actual.startupInputMapping(),inputMapping),"Actual Windows loader input differs from its guarded startup bank");
         var scope=actual.scope();var pre=scope.local().preallocation();var binding=pre.binding();var supervisor=pre.supervisor();var lease=pre.lease();
         Ref loaderStop=Objects.requireNonNull(scope.gate().actualLoaderStop());supervisor.verifyControllerNativeProof(loaderStop);
         Map<String,Object> stopped=supervisor.readNativeAdmissionContent(loaderStop);
@@ -54,6 +55,7 @@ final class R8WindowsStartupEndpoint {
         var growth=scope.receiptMappings().growthPopulation(pre.receiptBacking());if(!growth.isEmpty())proof.put("actual_receipt_growth_backings",growth);
         if(scope.arena()!=null){proof.put("actual_arena_publication_ref",scope.arena().evidence().wire());proof.put("actual_arena_directory_address",scope.arena().directory().address().toString());}
         if(scope.gate().sharedImagePinEvidence()!=null)proof.put("actual_shared_image_pin_ref",scope.gate().sharedImagePinEvidence().wire());
+        if(inputMapping!=null)proof.put("actual_startup_input_mapping_ref",inputMapping.wire());
         check.check();return supervisor.retainMetadata("actual-windows-native-startup-endpoint",proof);
     }
     private static Map<String,Object> unique(List<Map<String,Object>> symbols,String object,String id,long bytes){

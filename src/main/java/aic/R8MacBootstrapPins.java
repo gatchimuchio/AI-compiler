@@ -14,7 +14,7 @@ final class R8MacBootstrapPins {
     private R8MacBootstrapPins(){}
 
     private record ModulePin(String name,String uuid,String identitySha256,PinnedFile file,String cacheUuid){}
-    record Selection(PinnedFile source,Path sdkRoot,PinnedFile sdkVersion,Map<String,PinnedFile> headers,
+    record Selection(PinnedFile source,Path sdkRoot,PinnedFile sdkVersion,String loaderPath,PinnedFile loaderFile,Map<String,PinnedFile> headers,
                      Map<String,Long> layout,Map<String,String> headerDigests,Map<String,ModulePin> modules){
         Selection{headers=Map.copyOf(headers);layout=Map.copyOf(layout);headerDigests=Map.copyOf(headerDigests);modules=Map.copyOf(modules);}
     }
@@ -31,7 +31,9 @@ final class R8MacBootstrapPins {
         Map<String,Object> sdk=Json.object(Json.parse(R8GuardLauncher.readPinnedMetadata(source)));
         Map<String,Object> target=Json.object(sdk.get("native_target_installation"));
         require(grant.target().id.equals(target.get("target_id")),"Approved Darwin SDK target differs");
-        Map<String,Object> linkSdk=Json.object(Json.object(target.get("native_link_inputs")).get("sdk"));
+        Map<String,Object> linkInputs=Json.object(target.get("native_link_inputs")),linkSdk=Json.object(linkInputs.get("sdk"));
+        Map<String,Object> loader=Json.object(linkInputs.get("loader"));String loaderPath=Json.text(loader.get("native_path"));
+        require("/usr/lib/dyld".equals(loaderPath),"Approved Darwin native loader path differs");PinnedFile loaderFile=pin(loader.get("file"));
         Path root=Path.of(Json.text(linkSdk.get("physical_root")));PinnedFile sdkVersion=pin(linkSdk.get("version_file"));
         // Additional controller ABI evidence belongs to the independently approved SDK identity file.
         // It uses the same layout and image identity fields consumed by R8NativeMappingAuthorities.Mac.
@@ -57,13 +59,15 @@ final class R8MacBootstrapPins {
             modules.put(name,module);
         }
         require(!modules.isEmpty(),"Approved Darwin library population unavailable");
-        return new Selection(source,root,sdkVersion,headers,layout,headerDigests,modules);
+        return new Selection(source,root,sdkVersion,loaderPath,loaderFile,headers,layout,headerDigests,modules);
     }
 
     static Selection gateSelection(R8Policy.Grant grant,PinnedFile source,R8SymbolJson.Checkpoint check)throws IOException{
         require(grant.host()==R8Product.Host.MACOS,"Actual Darwin grant unavailable");Selection selected=approved(grant,source);
         Map<String,String> actual=R8MacProtectedMapping.observeApprovedSdk(grant,selected.sdkRoot(),selected.sdkVersion(),selected.headers(),selected.layout(),check);
-        require(actual.equals(selected.headerDigests()),"Actual Darwin SDK headers differ from approved gate ABI");return selected;
+        require(actual.equals(selected.headerDigests()),"Actual Darwin SDK headers differ from approved gate ABI");
+        require(Path.of(selected.loaderPath()).toRealPath().equals(selected.loaderFile().path()),"Actual Darwin loader path differs from approved file");
+        grant.requireRoot(R8Policy.RootAccess.READ_ONLY,selected.loaderFile().path(),true);observeFile(selected.loaderFile(),grant.profile().cap("per_file_bytes"));check.check();return selected;
     }
 
     /** An actual target header can be compared to independent approval even before the

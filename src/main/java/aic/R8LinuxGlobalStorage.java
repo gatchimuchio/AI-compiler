@@ -3,7 +3,7 @@ package aic;
 import aic.R8EvidenceStore.ContentRef;
 import aic.R8GuardChannel.Ref;
 import aic.R8TypedCore.Decl;
-import aic.R8TypedCore.TypeKind;
+import aic.R8TypedCore.Graph;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
@@ -19,7 +19,11 @@ final class R8LinuxGlobalStorage {
         boolean writable(){return mutability.equals("mutable");}
     }
     record Observed(Source source,long address,Ref evidence,byte[] readback){Observed{readback=readback.clone();}@Override public byte[] readback(){return readback.clone();}}
-    static boolean supportsDeclaration(Decl decl){var syntax=decl.syntax();String storage=R8TypedCore.text(syntax,"storage"),mode=R8TypedCore.text(syntax,"mutability"),init=R8TypedCore.text(R8TypedCore.record(syntax.field("initializer")),"kind");return Set.of(TypeKind.BOOL,TypeKind.INT,TypeKind.FLOAT).contains(decl.type().kind())&&decl.type().copyable()&&Set.of("DATA","BSS","RODATA").contains(storage)&&Set.of("mutable","immutable").contains(mode)&&(!storage.equals("RODATA")||mode.equals("immutable"))&&Set.of("ZERO","CONSTANT").contains(init)&&(!storage.equals("BSS")||init.equals("ZERO"));}
+    static boolean supportsDeclaration(Graph graph,Decl decl){
+        var syntax=decl.syntax();String storage=R8TypedCore.text(syntax,"storage"),mode=R8TypedCore.text(syntax,"mutability"),init=R8TypedCore.text(R8TypedCore.record(syntax.field("initializer")),"kind");
+        return R8NativeOrdinaryDispatch.supportsPlain(graph,decl.type())&&Set.of("DATA","BSS","RODATA").contains(storage)&&Set.of("mutable","immutable").contains(mode)
+                &&(!storage.equals("RODATA")||mode.equals("immutable"))&&Set.of("ZERO","CONSTANT").contains(init)&&(!storage.equals("BSS")||init.equals("ZERO"));
+    }
     static Source retained(R8ModuleResolver.ModuleKey module,Map<String,Object> source,ContentRef planRef,Map<String,Object> plan,
                            Map<String,Object> legal,ContentRef selectedImage,ContentRef contribution,String objectId,Map<String,Object> linked,Function<ContentRef,Map<String,Object>> read,Consumer<Ref> verify){
         String global=Json.text(plan.get("global_id"));same(plan,"kind","NATIVE_GLOBAL_PLAN");same(plan,"runtime_initialization_pending",false);require(plan.get("runtime_initializer_binding_ref")==null&&plan.get("static_import_initialization_ref")==null,"Actual static global requires a different runtime initializer route");
