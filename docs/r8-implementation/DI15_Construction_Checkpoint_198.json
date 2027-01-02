@@ -1,0 +1,48 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_198",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "source_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "prior_checkpoint_sha256": "F9BE109EC0CA1C686446226F23EE340EA8AA11721ECA8B92ECD806269480FC8F",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8NativeLinkCommand.java",
+      "sha256": "43B74F321E96238B99EEE3911C110509D8BA9E3CEF0D1B25692AB89A395A42D5"
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_197.json",
+      "sha256": "F9BE109EC0CA1C686446226F23EE340EA8AA11721ECA8B92ECD806269480FC8F"
+    }
+  ],
+  "construction": {
+    "summary": "Native linker admission now validates that the retained ToolIdentity path and executable bytes exactly match the actual linker qualification, and that the observed linker version matches the identity record. It also requires distinct retained version and option probe references before constructing the target linker command.",
+    "state": "LINKER_IDENTITY_BOUND_TO_ACTUAL_QUALIFICATION",
+    "scope": {
+      "unit": "DI15",
+      "consumer": "R8NativeLinkCommand.verifyTool",
+      "changed_paths": [
+        "src/main/java/aic/R8NativeLinkCommand.java"
+      ]
+    }
+  },
+  "build": {
+    "artifact": {
+      "path": "build/aic.jar",
+      "sha256": "18F1755DCAB3F9632B690675498C367AD0362816891611BB365F456845AF14A8",
+      "bytes": 20502607
+    },
+    "command": "bash ./build.sh",
+    "toolchain": "openjdk version \"17.0.20.1\" 2026-08-18 LTS",
+    "exit_code": 0
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Complete and trace the 4 artifact by 7 target LinkProfile/RuntimeProfile/NativeObservation contracts, link/loader/relocation/ABI behavior, and native consumer connections.",
+    "Complete target-specific linker, loader, runtime initialization, and typical memory/float/exception/thread/effect service paths, with documented authorization, limit, and result handling."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

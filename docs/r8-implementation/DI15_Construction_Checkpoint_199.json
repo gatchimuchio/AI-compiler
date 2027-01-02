@@ -1,0 +1,48 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_199",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "source_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "prior_checkpoint_sha256": "036D5F06C9B7C307735503D6F02B1B92452B3F228ED3CD6905CF993D0AA90B19",
+  "source_refs": [
+    {
+      "sha256": "086941607A58181040269B0BCBDFDFE9D9EFF09D1379707CDF549B633C0D5E8F",
+      "path": "src/main/java/aic/R8NativeLinkCommand.java"
+    },
+    {
+      "sha256": "036D5F06C9B7C307735503D6F02B1B92452B3F228ED3CD6905CF993D0AA90B19",
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_198.json"
+    }
+  ],
+  "construction": {
+    "state": "IN_PROGRESS",
+    "scope": {
+      "consumer": "R8NativeLinkCommand.verifyInput",
+      "changed_paths": [
+        "src/main/java/aic/R8NativeLinkCommand.java"
+      ],
+      "unit": "DI15"
+    },
+    "summary": "Native linker input admission binds the exact locked file path, identity, extent and SHA-256, then validates the parsed object/archive target and reader format against the selected target profile."
+  },
+  "build": {
+    "artifact": {
+      "bytes": 20502994,
+      "path": "build/aic.jar",
+      "sha256": "1BD96F1F253B8221C0F5B1D3B95AD6A604ED47A4D6A1D858E2A53428BD132DB3"
+    },
+    "command": "bash ./build.sh",
+    "exit_code": 0,
+    "toolchain": "OpenJDK 17.0.21.1"
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Complete and trace the 4 artifact by 7 target LinkProfile/RuntimeProfile/NativeObservation contracts, link/loader/relocation/ABI behavior, and native consumer connections.",
+    "Complete target-specific linker, loader, runtime initialization, and typical memory/float/exception/thread/effect service paths, with documented authorization, limit, and result handling."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

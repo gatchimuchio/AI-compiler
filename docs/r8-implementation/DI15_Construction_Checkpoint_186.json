@@ -1,0 +1,59 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_186",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "source_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "prior_checkpoint_sha256": "6bfe614b27a57c2075ca667bcd2ec4f3db4f33af985ed6617d0fa4afee2ee64a",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8NativeManagedLedgerBacking.java",
+      "sha256": "3eb0b9e92611bdbee28dd39b096190cf2e560c2c74a6c516bcac41439618ac64"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeManagedAuthority.java",
+      "sha256": "9d2bb9ebc9852301844f462e1747ceabed11559ea58cf8bf76797b5fc8ed8fa5"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsInstalledNativeAuthority.java",
+      "sha256": "9946a07e210401ce8139ee923847305b61160c66d95f8a36447181d2498d3341"
+    },
+    {
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl",
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a"
+    },
+    {
+      "path": "docs/r8-design/DP20_NativeAccountingContract.jsonl",
+      "sha256": "501258a51ca36af787a0dea614707d71ced75e26272adb7b28f80000e70d115a"
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_185.json",
+      "sha256": "6bfe614b27a57c2075ca667bcd2ec4f3db4f33af985ed6617d0fa4afee2ee64a"
+    }
+  ],
+  "construction": {
+    "summary": "Accepted Windows native-managed settlement now verifies the final mapped ledger prefix against the retained snapshot bytes and propagates its final step gate and next identity to the run-wide native admission. Subsequent Windows native admissions can carry only the proved remaining step allowance. The route remains construction-level evidence.",
+    "state": "WINDOWS_RUN_WIDE_NATIVE_STEP_SETTLEMENT_PROPAGATION"
+  },
+  "build": {
+    "command": "bash ./build.sh",
+    "toolchain": "Microsoft OpenJDK 17.0.20.1",
+    "artifact": {
+      "bytes": 20487101,
+      "path": "build/aic.jar",
+      "sha256": "6ced8f92f75cd39633c3f2b2a12252e1bb3fccbb287493f7226ab57ab41c5c18"
+    },
+    "exit_code": 0
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Windows typed service callback dispatch, rooted identity effect execution, typed terminal settlement and complete D20 reconciliation remain incomplete.",
+    "Darwin service callback dispatch, native effect execution, typed terminal settlement and D20 reconciliation remain incomplete.",
+    "The complete 4 artifact by 7 target link, loader, relocation, ABI, runtime service and native-consumer paths remain incomplete.",
+    "Native product execution and independent quality remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

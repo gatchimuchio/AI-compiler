@@ -16,7 +16,8 @@ import java.util.*;
 final class R8MacInstalledRuntimeTables {
     record Material(R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,
                     R8NativeReceiptBootstrap.Prepared receiptPrepared,Map<R8NativeReceiptBootstrap.Role,R8NativeReceiptBootstrap.Mapped> receiptMappings,
-                    R8NativeReceiptRetention retention,long stackGrant,long stackObservation,Ref arenaPublication,Ref servicePublication){Material{receiptMappings=Map.copyOf(receiptMappings);}}
+                    R8NativeReceiptRetention retention,long stackGrant,long stackObservation,Ref arenaPublication,Ref servicePublication,
+                    R8LinuxServiceSourceAuthority.Pool serviceTokens){Material{receiptMappings=Map.copyOf(receiptMappings);}}
     private final Binding binding;
     private final R8GuardSupervisor supervisor;
     private R8NativeBootstrapHeap heap;
@@ -26,8 +27,9 @@ final class R8MacInstalledRuntimeTables {
     private R8MacStartupCoordinator.Target actual;
     private R8SymbolJson.Checkpoint check;
     private Region directory,workers,actors,workerContext,context,occurrences,outcomeDirectory,outcomeRows,arenaDirectory,arenaTable,arena,guard,eventBacking;
-    private Region serviceBacking,serviceDirectory,serviceProviders;
-    private long serviceDirectoryId,serviceDirectoryGeneration,serviceTableId,serviceTableGeneration,serviceBackingReceipt,servicePublicationId;
+    private R8MacServiceTerminalBootstrap services;
+    private R8MacServiceTerminalBootstrap.Result installedServices;
+    private R8LinuxServiceSourceAuthority.Pool serviceTokens;
     private R8NativeOperationGuardRoot.EventLayout eventLayout;
     private final Map<String,Region> tables=new LinkedHashMap<>();
     private final Map<String,Integer> capacities=new LinkedHashMap<>();
@@ -38,7 +40,7 @@ final class R8MacInstalledRuntimeTables {
     private Worker worker;
     private Ref workerSeedProof,preallocation;
     private int workerCapacity,actorCapacity,outcomeCapacity;
-    private long processScope,domainGeneration,actorIdentity,actorGeneration,ownerScope,scopeIdentity,lifetime,regionContract,contextReceipt,admissionIdentity,lifetimeIdentity,lifecycleIdentity,rootObservation,drainAuthority,arenaId,arenaAuthority,arenaFree,arenaGeneration,registryArenaId,registryArenaAuthority,stackGrant,stackObservation;
+    private long processScope,domainGeneration,actorIdentity,actorGeneration,ownerScope,scopeIdentity,lifetime,regionContract,contextReceipt,admissionIdentity,lifetimeIdentity,lifecycleIdentity,rootObservation,drainAuthority,arenaId,arenaAuthority,arenaFree,arenaGeneration,registryArenaId,registryArenaAuthority,stackGrant,stackObservation,terminalCaptureBytes;
     private List<R8NativeRuntimeTablesBootstrap.Slot> slots;
     private Endpoint serviceEndpoint,guardEndpoint;
     private Ref arenaPublication,servicePublication;
@@ -63,12 +65,12 @@ final class R8MacInstalledRuntimeTables {
     private Ref evidence(String name,String kind,Object... fields){Map<String,Object> body=new LinkedHashMap<>(Json.obj("kind",kind,"identity",binding.plan().identity(),"lease_id",heap.lease().leaseId()));for(int i=0;i<fields.length;i+=2)body.put((String)fields[i],fields[i+1]);return retain(name,body);}
 
     synchronized void preallocate(R8MacStartupCoordinator.LocalPlan plan,R8NativeBootstrapHeap actualHeap,R8MacRuntimeBackings backings,
-                                  R8NativeStartupSources.Retained retained,R8SymbolJson.Checkpoint checkpoint)throws R8ExecutionGuard.GuardFailure{
+                                  R8NativeStartupSources.Retained retained,long commonLedgerBytes,R8SymbolJson.Checkpoint checkpoint)throws R8ExecutionGuard.GuardFailure{
         require(heap==null&&binding.equals(actualHeap.binding())&&plan.workers().size()==1,"Actual Darwin table startup scope differs");
         heap=actualHeap;physical=backings;sources=retained;check=checkpoint;
         // Missing emitted callback registration is an admission failure before
         // the native process is created or any provider state is published.
-        require(sources.services().isEmpty(),"Actual Darwin service provider unavailable");
+        R8MacServiceTerminalBootstrap.verifySelected(binding,sources);
         worker=plan.workers().get(0).worker();workerSeedProof=plan.workers().get(0).actual();
         registry=new R8LinuxRuntimeRegistry(binding,supervisor,heap);
         var profile=binding.grant().profile();registry.readTypes(sources,check);
@@ -92,17 +94,17 @@ final class R8MacInstalledRuntimeTables {
         registry.prepareImmutableConstants(actorIdentity,check);
         registry.prepareStatic(sources.globals(),actorIdentity,check);
         registerBacking(context,regionContract);
-        // An empty actual service registry is valid only when the retained
-        // semantic site population itself contains no service operation.
-        long serviceHeader=R8NativeServiceTerminalGeometry.layout("directory").bytes(),providerStride=R8NativeServiceTerminalGeometry.layout("provider_row").stride();
-        serviceBacking=allocate("SERVICE_TERMINAL_DIRECTORY_AND_TABLES",Math.addExact(serviceHeader,providerStride));registerBacking(serviceBacking,id());
-        serviceDirectory=new Region(serviceBacking.allocation(),serviceBacking.address(),serviceHeader);
-        serviceProviders=new Region(serviceBacking.allocation(),serviceBacking.address().add(n(serviceHeader)),providerStride);
-        serviceDirectoryId=id();serviceDirectoryGeneration=id();serviceTableId=id();serviceTableGeneration=id();serviceBackingReceipt=id();servicePublicationId=id();
+        services=new R8MacServiceTerminalBootstrap(binding,heap,supervisor,physical,registry,sources,actorIdentity,ownerScope,scopeIdentity,lifetime,processScope,this::registerBacking,check);
+        if(!sources.services().isEmpty()){
+            serviceTokens=R8LinuxServiceSourceAuthority.preallocate(binding,supervisor,physical,registry,check);
+            for(var slot:serviceTokens.slots())registry.carrierIssuer("service-token",slot.id());
+            for(var slot:serviceTokens.capabilitySlots())registry.carrierIssuer("service-file",slot.id());
+        }
         long tableRows=Math.max(1,Math.min(records,Math.max(depth,Math.max(1,profile.cap("native_heap")/32768))));
         directory=allocate("MEMORY_DIRECTORY",1600);registry.allocate(allocate("IMMUTABLE_TYPE_IDENTITY_DATA",registry.backingExtent()));Map<String,List<RecordImage>> immutable=registry.rows();
         for(var g:R8NativeSidecars.geometries().stream().filter(x->x.tableOrdinal()!=null).sorted(Comparator.comparingInt(Geometry::tableOrdinal)).toList()){
             int initial=immutable.get(g.id()).size();int extra=g.id().equals("FreeIntervalRecord")?1:0;
+            if(g.id().equals("DescriptorHeader")&&serviceTokens!=null)extra=Math.addExact(extra,Math.toIntExact(serviceTokens.additionalDescriptorCount()));
             long required=Math.addExact(initial,extra);require(required<=records,"Actual initial native table population exceeds protected record capacity");
             // Static aggregate trees already occupy cell and path rows at startup. Retain
             // bounded capacity for normal subsequent reference projection and allocation.
@@ -126,7 +128,8 @@ final class R8MacInstalledRuntimeTables {
         long occupied=physical.regions().stream().map(Region::allocation).distinct().mapToLong(Allocation::chargedBytes).reduce(0,Math::addExact);
         long residual=Math.subtractExact(profile.cap("native_heap"),occupied);long arenaBytes=(residual/4)&~4095L;require(arenaBytes>0,"Actual native arena storage cannot be reserved within heap cap");arena=allocate("NATIVE_HEAP_ARENA",arenaBytes);
         registry.add("FreeIntervalRecord",arenaFree,arenaId,0,arena.bytes(),tables.get("FreeIntervalRecord").charge(),code("ENUM_ALLOC_STATE","LIVE"));initialRows=registry.rows();
-        preallocation=evidence("darwin-native-table-preallocation","ACTUAL_DARWIN_RUNTIME_TABLE_PREALLOCATION","retained_graph_ref",sources.graph().wire(),"semantic_catalog_ref",sources.catalog().wire(),"worker_seed_ref",workerSeedProof.wire(),"process_scope",s(processScope),"domain_generation",s(domainGeneration),"actual_allocations",physical.regions().stream().map(this::view).toList(),"actual_receipt_preparation_ref",receiptPrepared.reservation().wire());
+        terminalCaptureBytes=Math.addExact(commonLedgerBytes,physical.terminalCaptureBytes(supervisor,check));require(terminalCaptureBytes<=profile.cap("artifact_bytes"),"Actual Darwin terminal capture preallocation exceeds the admitted artifact-byte cap");
+        preallocation=evidence("darwin-native-table-preallocation","ACTUAL_DARWIN_RUNTIME_TABLE_PREALLOCATION","retained_graph_ref",sources.graph().wire(),"semantic_catalog_ref",sources.catalog().wire(),"worker_seed_ref",workerSeedProof.wire(),"process_scope",s(processScope),"domain_generation",s(domainGeneration),"actual_allocations",physical.regions().stream().map(this::view).toList(),"actual_receipt_preparation_ref",receiptPrepared.reservation().wire(),"actual_terminal_capture_bytes_reserved",s(terminalCaptureBytes));
     }
     private void registerBacking(Region region,long contract){
         int bitmapBytes=Math.toIntExact(Math.addExact(region.bytes(),7)/8);
@@ -139,16 +142,17 @@ final class R8MacInstalledRuntimeTables {
         require(!initialized&&preallocation!=null&&target.local().binding().equals(binding)&&target.local().heap()==heap&&target.local().runtimeBackings()==physical&&target.local().startupSources().equals(sources),"Actual Darwin target startup table scope differs");
         initialized=true;actual=target;check=checkpoint;supervisor.nativeActorAuthority().verifyNativeGate(binding.plan().operationId(),target.gate().proof());
         try{
-            require(sources.services().isEmpty(),"Actual Darwin unavailable service population reached runtime initialization");
             staticRegistration=registry.registerStatic(R8MacGlobalStorage.observe(target,sources.globals(),check),actorIdentity,check);initialRows=registry.rows();
             Ref registryPublication=publishWholeBacking(registry.backing(),registry.backingBytes(),"darwin-immutable-runtime-registry");
             immutableConstantRegistration=registry.immutableConstantRegistration(registryPublication,check);
+            if(serviceTokens!=null)publishWholeBacking(serviceTokens.backing(),new byte[Math.toIntExact(serviceTokens.backing().bytes())],"darwin-service-token-continuation-backing");
+            if(serviceTokens!=null&&serviceTokens.capabilityBacking()!=null)publishWholeBacking(serviceTokens.capabilityBacking(),new byte[Math.toIntExact(serviceTokens.capabilityBacking().bytes())],"darwin-service-capability-continuation-backing");
             Map<R8NativeReceiptBootstrap.Role,R8NativeReceiptBootstrap.Mapped> mapped=mapReceipts();publishArena(mapped);
             memory=R8NativeMemoryBootstrap.initialize(binding,target.local().ledger().result(),new MemoryController(),check);publishServices();
             Ref serviceRegistry=evidence("darwin-native-service-registry-binding","ACTUAL_NATIVE_RUNTIME_SERVICE_REGISTRY_BINDING","adopted_asset_sha256",Archive.sha256(R8Product.current().asset(R8ServiceRegistry.ASSET)),"actual_source_catalog_ref",sources.catalog().wire(),"actual_service_publication_ref",servicePublication.wire());
             var first=sources.modules().get(0).inputs();Sources runtimeSources=new Sources(sources,first.get("runtime_profile_ref"),serviceRegistry,first.get("guard_ref"));
             runtime=R8NativeRuntimeTablesBootstrap.initialize(binding,target.local().ledger().result(),memory,runtimeSources,new RuntimeController(),check);
-            return new Material(memory,runtime,receiptPrepared,mapped,retention,stackGrant,stackObservation,arenaPublication,servicePublication);
+            return new Material(memory,runtime,receiptPrepared,mapped,retention,stackGrant,stackObservation,arenaPublication,servicePublication,serviceTokens);
         }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){physical.hold();retention.holdUnknown();throw failure;}
     }
     synchronized void holdUnknown(){if(retention!=null)retention.holdUnknown();}
@@ -201,20 +205,8 @@ final class R8MacInstalledRuntimeTables {
         guardEndpoint=new Endpoint(EndpointKind.GUARD,guard,layout,arenaPublication,Archive.sha256(rootImage),List.of());
     }
     private void publishServices()throws R8ExecutionGuard.GuardFailure{
-        require(sources.services().isEmpty(),"Actual Darwin native service callback provider unavailable");
-        var run=binding.runtime();var layout=R8NativeServiceTerminalGeometry.layout("directory");Map<String,Long> fields=new LinkedHashMap<>();
-        fields.put("magic",magic("AICSTE2\0"));fields.put("version",2L);fields.put("header_bytes",layout.bytes());
-        fields.put("runtime_instance",run.runtimeInstance());fields.put("run_ledger_identity",run.ledgerId());fields.put("ledger_generation",run.generation());fields.put("authority_id",run.authorityId());fields.put("process_scope",processScope);
-        fields.put("directory_identity",serviceDirectoryId);fields.put("directory_generation",serviceDirectoryGeneration);fields.put("provider_table_identity",serviceTableId);fields.put("provider_table_generation",serviceTableGeneration);
-        fields.put("provider_base",serviceProviders.address().longValueExact());fields.put("provider_used",0L);fields.put("provider_capacity",1L);fields.put("provider_extent",serviceProviders.bytes());fields.put("provider_charge_id",serviceProviders.charge());fields.put("provider_backing_receipt_id",serviceBackingReceipt);
-        fields.put("directory_gate",memory.publication().directoryAddress().add(n(R8NativeSidecars.fieldOffset("MemoryDirectoryPrefix","directory_lock"))).longValueExact());fields.put("root_publication_receipt_id",servicePublicationId);
-        require(layout.fields().keySet().equals(fields.keySet()),"Actual adopted empty Darwin service terminal directory fields differ");ByteBuffer bytes=ByteBuffer.allocate(Math.toIntExact(layout.bytes())).order(ByteOrder.LITTLE_ENDIAN);fields.forEach((name,value)->bytes.putLong(Math.toIntExact(layout.offset(name)),value));
-        Ref reservation=evidence("darwin-native-service-initialization","ACTUAL_NATIVE_SERVICE_TERMINAL_INITIALIZATION_RESERVATION","preallocation_ref",preallocation.wire(),"actual_gate_ref",actual.gate().proof().evidence().wire(),"actual_root_birth_ref",actual.root().birth().observation().wire(),"actual_memory_publication_ref",memory.publication().observed().wire(),"actual_site_plans",List.of(),"allocation_refs",List.of(serviceBacking.allocation().receipt().wire()));
-        Claim claim=physical.claim(reservation,List.of(serviceBacking),check);physical.write(claim,serviceDirectory,0,bytes.array());physical.fence(claim);
-        require(Arrays.equals(bytes.array(),physical.read(serviceDirectory,0,bytes.capacity(),check))&&Arrays.equals(new byte[Math.toIntExact(serviceProviders.bytes())],physical.read(serviceProviders,0,Math.toIntExact(serviceProviders.bytes()),check)),"Actual Darwin empty service terminal readback differs");
-        Ref observed=physical.publish(claim,check).publication();Ref layoutRef=evidence("darwin-native-service-terminal-layout","ACTUAL_NATIVE_SERVICE_TERMINAL_LAYOUT","supplement_sha256",R8Product.DP15_SERVICE_TERMINAL_TRANSPORT_SUPPLEMENT_SHA256,"directory_bytes",s(layout.bytes()),"provider_stride",s(serviceProviders.bytes()));
-        servicePublication=evidence("darwin-native-service-terminal-publication","ACTUAL_NATIVE_SERVICE_TERMINAL_DIRECTORY_PUBLICATION","actual_gate_ref",actual.gate().proof().evidence().wire(),"actual_root_birth_ref",actual.root().birth().observation().wire(),"actual_memory_publication_ref",memory.publication().observed().wire(),"actual_initialization_ref",observed.wire(),"actual_layout_ref",layoutRef.wire(),"actual_source_catalog_ref",sources.catalog().wire(),"provider_registration_refs",List.of(),"directory_address",serviceDirectory.address().toString(),"directory_identity",s(serviceDirectoryId),"directory_generation",s(serviceDirectoryGeneration),"root_publication_receipt_id",s(servicePublicationId),"actual_provider_backing_receipt_id",s(serviceBackingReceipt),"callback_installation_state","NOT_REQUIRED");
-        serviceEndpoint=new Endpoint(EndpointKind.EFFECTS_SERVICES,serviceDirectory,layoutRef,servicePublication,Archive.sha256(bytes.array()),List.of());
+        installedServices=services.publish(actual,memory,preallocation,check);
+        serviceEndpoint=installedServices.endpoint();servicePublication=installedServices.publication();
     }
     private static long magic(String text){return ByteBuffer.wrap(text.getBytes(StandardCharsets.US_ASCII)).order(ByteOrder.LITTLE_ENDIAN).getLong();}
     private static byte[] words(long... values){ByteBuffer result=ByteBuffer.allocate(values.length*8).order(ByteOrder.LITTLE_ENDIAN);for(long v:values)result.putLong(v);return result.array();}

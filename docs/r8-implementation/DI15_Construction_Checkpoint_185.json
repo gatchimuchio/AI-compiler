@@ -1,0 +1,51 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_185",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "source_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "prior_checkpoint_sha256": "f06c09a0b22c1d0a6c5d81007fd67b629e8070920f04682b5d3fb5bf2b53dc20",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8WindowsGuard.java",
+      "sha256": "2938d992cdcd7e7d867307d6504f89137c55332a6389af1e71b7d9cfd45bc6b7"
+    },
+    {
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl",
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalLinkAndObservationContract.jsonl",
+      "sha256": "7e5e1b5b1bc514b34fc29d433a8609466c54278bebb373bea8d0abec1b0d94ea"
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_184.json",
+      "sha256": "f06c09a0b22c1d0a6c5d81007fd67b629e8070920f04682b5d3fb5bf2b53dc20"
+    }
+  ],
+  "construction": {
+    "summary": "Windows identity callback installation now assigns physical debug-register slots by unique linked callback entry address, while retaining each service site under its exact immutable HelperPlan address. A stopped event is resolved to its retained plan before selecting site-specific provider, ticket, receipt, and typed-frame backings. Shared callback code no longer consumes one hardware breakpoint per source site. Typed ticket dispatch, rooted identity effect execution, typed terminal settlement, and D20 reconciliation remain incomplete.",
+    "state": "WINDOWS_SHARED_CALLBACK_ENTRY_AND_PLAN_SITE_BINDING"
+  },
+  "build": {
+    "command": "bash ./build.sh",
+    "toolchain": "Microsoft OpenJDK 17.0.20.1",
+    "artifact": {
+      "bytes": 20486512,
+      "path": "build/aic.jar",
+      "sha256": "c8ea7c57b48f0f13644cb758a8f24e2aa589d290b99174da3462aef952152972"
+    },
+    "exit_code": 0
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Windows typed ticket dispatch, rooted identity effect execution, typed terminal settlement, and D20 reconciliation remain incomplete.",
+    "Darwin selected-service callback dispatch, native POSIX effect execution, typed terminal settlement, and D20 reconciliation remain incomplete.",
+    "Complete the 4 artifact by 7 target link, loader, relocation, ABI, runtime service, and native-consumer paths.",
+    "Native product execution and independent quality remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

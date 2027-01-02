@@ -103,6 +103,28 @@ final class R8NativeProcessBrokerProvider implements Provider {
     private void observeTerminal(Active active){
         Lease lease=active.lease;R8ExecutionGuard.Outcome actual=active.outcome;
         require(actual.started()&&actual.stop()!=null&&actual.stop().complete()&&actual.stop().quiescent(),"Actual native terminal containment observation unavailable");
+        if(lease.reservation.managed()!=null&&host.grant.host()==R8Product.Host.MACOS){
+            R8GuardChannel.Ref outcome=R8GuardChannel.Ref.read(actual.stop().evidence().get("actual_native_outcome_terminal_ref"));
+            supervisor().verifyControllerNativeProof(outcome);Map<String,Object> terminal=supervisor().readNativeAdmissionContent(outcome);
+            require("ACTUAL_DARWIN_NATIVE_OUTCOME_TERMINAL".equals(terminal.get("kind"))
+                    &&lease.id.equals(terminal.get("lease_id"))
+                    &&lease.plan.operationId().equals(terminal.get("operation_id"))
+                    &&Boolean.TRUE.equals(terminal.get("actual_complete_prefix")),
+                    "Actual Darwin shared outcome prefix is not bound to this terminal native lease");
+            R8GuardChannel.Ref receipts=R8GuardChannel.Ref.read(actual.stop().evidence().get("actual_native_receipt_terminal_ref"));
+            supervisor().verifyControllerNativeProof(receipts);Map<String,Object> receiptTerminal=supervisor().readNativeAdmissionContent(receipts);
+            require("ACTUAL_DARWIN_NATIVE_PRIVATE_RECEIPT_TERMINAL".equals(receiptTerminal.get("kind"))
+                    &&lease.id.equals(receiptTerminal.get("lease_id"))
+                    &&lease.plan.operationId().equals(receiptTerminal.get("operation_id"))
+                    &&Objects.equals(actual.stop().evidence().get("actual_native_terminal_boundary_ref"),receiptTerminal.get("actual_native_terminal_boundary_ref"))
+                    &&Objects.equals(actual.stop().evidence().get("actual_native_backing_terminal_capture_ref"),receiptTerminal.get("actual_wait4_backing_capture_ref"))
+                    &&Boolean.TRUE.equals(receiptTerminal.get("actual_all_target_actors_retired"))
+                    &&Boolean.TRUE.equals(receiptTerminal.get("actual_receipts_closed"))
+                    &&Boolean.TRUE.equals(receiptTerminal.get("all_native_receipts_known_and_retained"))
+                    &&Boolean.TRUE.equals(receiptTerminal.get("native_receipt_admissions_closed"))
+                    &&Boolean.FALSE.equals(receiptTerminal.get("actual_managed_settlement_verified")),
+                    "Actual Darwin private receipt closure is not bound to this terminal native lease");
+        }
         Map<String,Object> broker=Json.object(actual.stop().evidence().get("effectBroker"));Map<String,Object> counters=Json.object(broker.get("observations"));
         same(lease.id,counters.get("leaseId"),"terminal lease");same(lease.plan.ref().artifactId(),counters.get("actionId"),"terminal action");same(lease.plan.actorId(),counters.get("actorId"),"terminal actor");
         active.lease.bindNativeProcessTerminal(actual);

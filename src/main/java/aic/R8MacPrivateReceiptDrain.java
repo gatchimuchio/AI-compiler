@@ -22,6 +22,7 @@ final class R8MacPrivateReceiptDrain {
     private final List<Map<String,Object>> reservedSlots;
     private final Set<String> attemptedSlots=new HashSet<>();
     private final Map<Ticket,Ack> acknowledgements=new LinkedHashMap<>();
+    private boolean terminalFinished;
     private static final int ROW=Math.toIntExact(R8NativePrivateReceipts.recordBytes(1)),PHASE_HEADER=R8WindowsPrivatePhaseCapture.HEADER,PHASE_ROW=R8WindowsPrivatePhaseCapture.ROW;
 
     R8MacPrivateReceiptDrain(R8MacStartupCoordinator.Local local,R8MacInstalledRuntimeTables.Material tables,R8MacStartupCoordinator.Target target,R8MacOutcomeDrain outcomes,R8NativeReceiptBootstrap.TargetGrant actualGrant){
@@ -83,6 +84,23 @@ final class R8MacPrivateReceiptDrain {
             supervisor.retainMetadata("darwin-private-call-acknowledgement",Json.obj("kind","ACTUAL_DARWIN_PRIVATE_CALL_ACKNOWLEDGEMENT_PUBLISHED","identity",local.binding().plan().identity(),"lease_id",local.lease().leaseId(),"target_grant_ref",grant.observed().wire(),"actual_acknowledgement",ack.wire(),"actual_row_address",Long.toString(at),"actual_acknowledged_row_sha256",Archive.sha256(acknowledged),"actual_durable_acknowledgement_readback",true));drained++;
         }
         return drained;
+    }
+    Ref finishAtTerminal(R8MacGuard.NativeRootGate.LiveReader reader,Ref terminalBoundary,Ref terminalCapture,R8SymbolJson.Checkpoint checkpoint)throws IOException{
+        require(!terminalFinished,"Actual Darwin private receipt terminal closure repeated");terminalFinished=true;check=checkpoint;
+        try{
+            var prepared=grant.prepared();byte[] directory=read(reader,grant.directory().longValueExact(),prepared.directory().bytes());
+            byte[] rows=read(reader,grant.records().longValueExact(),prepared.records().bytes());byte[] phase=read(reader,grant.retention().longValueExact(),prepared.retention().bytes());
+            Ref closure=tables.retention().finishDarwinQuiescent(terminalBoundary,terminalCapture,directory,rows,phase);
+            supervisor.verifyControllerNativeProof(closure);Map<String,Object> proof=supervisor.readNativeAdmissionContent(closure);
+            require("ACTUAL_NATIVE_PRIVATE_CALL_RETENTION_CLOSURE".equals(proof.get("kind"))&&terminalBoundary.wire().equals(proof.get("actual_terminal_boundary_ref"))
+                    &&terminalCapture.wire().equals(proof.get("actual_terminal_backing_capture_ref"))&&Boolean.TRUE.equals(proof.get("actual_receipts_closed")),
+                    "Actual Darwin private receipt terminal closure differs");
+            return closure;
+        }catch(IOException|RuntimeException failure){
+            try{holdUnknown();}catch(RuntimeException hold){failure.addSuppressed(hold);}
+            if(failure instanceof IOException io)throw io;
+            throw new IOException("Actual Darwin private receipt terminal closure unavailable",failure);
+        }
     }
     private Capture capture(Ticket ticket,int offset,byte[] directory,byte[] row,byte[] plan,Map<String,Object> planSource,Map<String,Observation> facts,Ref reservation,Ref admission,Ref ticketReservation,String slot,long ackId){
         var p=grant.prepared();String identity=ticket.identity().toString(),generation=ticket.generation().toString(),ordinal=Integer.toString(offset/ROW),rowHash=Archive.sha256(row),ack=Long.toString(ackId);

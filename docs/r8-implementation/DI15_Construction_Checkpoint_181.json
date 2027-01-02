@@ -1,0 +1,62 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-181",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "source_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "prior_checkpoint_sha256": "c4d2728e56ec53c76c50ae9319a0efb30a8b0bc70359486a98f1027a837b6422",
+  "source_refs": [
+    {
+      "sha256": "bb981ec10640871e28ad642d5c2fabf7d64e282486211ec9d789c1d4055561a8",
+      "path": "src/main/java/aic/R8MacGuard.java"
+    },
+    {
+      "sha256": "f54082346fa256c9d4782fd34317634edb92472665f4102d7870449db3f255da",
+      "path": "src/main/java/aic/R8MacServiceTerminalBootstrap.java"
+    },
+    {
+      "sha256": "f6b9d48e1d3fd8317e3b9d8917f1aef5dd3d745634d8f17fe3bcbb5ed4f0f8b2",
+      "path": "src/main/java/aic/R8MacInstalledRuntimeTables.java"
+    },
+    {
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a",
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl"
+    },
+    {
+      "sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "path": "docs/r8/02_AICompiler_R8_設計仕様.jsonl"
+    },
+    {
+      "sha256": "7e5e1b5b1bc514b34fc29d433a8609466c54278bebb373bea8d0abec1b0d94ea",
+      "path": "docs/r8-design/DP15_FinalLinkAndObservationContract.jsonl"
+    },
+    {
+      "sha256": "c4d2728e56ec53c76c50ae9319a0efb30a8b0bc70359486a98f1027a837b6422",
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_180.json"
+    }
+  ],
+  "construction": {
+    "state": "DARWIN_SERVICE_TERMINAL_CAPTURE_BOUND",
+    "summary": "Darwin terminal backing registration and post-wait4 protected capture now include the service terminal directory/index/provider table plus NATIVE_SERVICE provider and counted-cell backing roles. The captured service backing count and exact bytes are retained alongside the existing terminal observation. Capture still proves bytes only and does not claim callback execution, service settlement, or managed result settlement."
+  },
+  "build": {
+    "command": "bash ./build.sh",
+    "artifact": {
+      "path": "build/aic.jar",
+      "bytes": 20474654,
+      "sha256": "91a22ed3c12e44c2be0080e7b40a50bcdee6583f90b2f46d63d0e9c92f864f94"
+    },
+    "jdk": "17.0.20.1",
+    "exit_code": 0
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Darwin loader-gate callback binding, actual POSIX rooted-file and owned-stream effect dispatch, typed adapter settlement, ABI call/return witness, and terminal reconciliation remain incomplete. The startup coordinator still blocks payload start while these authorities are unavailable.",
+    "Complete and trace the adopted 4 artifact by 7 target link, loader, relocation, ABI, native-consumer, and observation paths.",
+    "Native product execution and independent quality remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

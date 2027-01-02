@@ -117,6 +117,10 @@ final class R8HostProviders {
             case "riscv64"->Architecture.RISCV64;default->throw blocked("Unqualified actual architecture");
         };
     }
+    static boolean windowsControlRouteAllowed(Architecture control,Architecture nativeArchitecture){
+        return nativeArchitecture==Architecture.X86_64&&control==Architecture.X86_64
+                ||nativeArchitecture==Architecture.AARCH64&&(control==Architecture.X86_64||control==Architecture.AARCH64);
+    }
     private static void verify(PinnedFile pin){
         try{
             Path p=pin.path();
@@ -201,8 +205,8 @@ final class R8HostProviders {
     private static void platform(Installation i,R8Product.Host host){
         HostFacts f=i.facts();
         if(host==R8Product.Host.WINDOWS&&i.facilities() instanceof WindowsFacilities w){
-            require(f.controlArchitecture()==f.nativeArchitecture()&&f.nativeArchitecture()!=Architecture.RISCV64,
-                    "Actual Windows native x86-64 or ARM64 control ABI required");
+            require(windowsControlRouteAllowed(f.controlArchitecture(),f.nativeArchitecture()),
+                    "Actual Windows Java17 control ABI and native machine route unavailable");
             systemDll(w.kernel32(),"kernel32.dll");systemDll(w.psapi(),"psapi.dll");systemDll(w.advapi(),"advapi32.dll");
             require(w.appContainerSid()!=null&&w.appContainerSid().matches("S-1-15-2(?:-[0-9]+)+")
                     &&w.cpuQuotaCpus()>0&&w.cpuQuotaCpus()<=w.eligibleCpuCount(),"Actual AppContainer/CPU scope unavailable");
@@ -418,6 +422,7 @@ final class R8HostProviders {
                 c.put("advapi32.dllSha256",w.advapi().sha256());c.put("appContainerSid",w.appContainerSid());
                 c.put("eligibleCpuCount",w.eligibleCpuCount());c.put("cpuQuotaCpus",w.cpuQuotaCpus());
                 c.put("hostNativeMachine",windowsMachine(i.facts().nativeArchitecture()));
+                c.put("controlProcessMachine",windowsMachine(i.facts().controlArchitecture()));
                 c.put("expectedProcessMachine",windowsMachine(l.processArchitecture()));c.put("isolationVerifier",adapters.windowsIsolation());
             }else if(i.facilities() instanceof LinuxFacilities f){
                 putPin(c,"systemdRun",f.systemdRun());putPin(c,"systemctl",f.systemctl());

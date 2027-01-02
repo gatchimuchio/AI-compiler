@@ -117,6 +117,7 @@ final class R8NativeLinkPipeline {
         require(operation.stage()==R8Product.Stage.LINK&&java.util.Set.of(R8StageJournal.Status.READY,R8StageJournal.Status.RUNNING).contains(view.status()),"Actual admitted LINK operation required");
         require(action.operation()==R8EffectBroker.Operation.LINK&&operation.id().equals(action.operationId())&&java.util.Objects.equals(operation.attemptId(),action.attemptId())&&linkPlan.equals(action.payload()),"Native link action differs from actual stage and frozen link plan");
         store.verifyPresent(view.latestStageRef());store.verifyPresent(staging.selection());store.verifyPresent(buildBasis);for(ContentRef profile:profiles)store.verifyPresent(profile);
+        R8NativeLinkCommand.verifyCurrentInputs(store,command);check.check();
         R8NativeProcessClient.Result process=client.execute(action,prefix+"-process",startDeadline,terminalDeadline,(plan,actualAction,start)->journal.recordNativeStart(operation,actualAction,plan.reservation(),start));view=journal.view(operation);
         R8NativeToolQualification.recordEvents(journal,operation,process);
         ContentRef invocation=absent("No actual native tool invocation"),structure=absent("Linked structure unvalidated"),contribution=absent("Linked contribution unvalidated"),image=absent("No validated native linked artifact"),build=absent("Native build record unavailable");

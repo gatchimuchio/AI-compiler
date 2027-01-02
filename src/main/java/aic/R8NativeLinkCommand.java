@@ -39,6 +39,7 @@ final class R8NativeLinkCommand {
                         row.get("RunAdmission_artifact_kind"),"DP15 run admission artifact mapping differs");
                 require(row.get("profile_version") instanceof String version&&!version.isBlank(),"DP15 target artifact profile version is unavailable");
                 Map<String,Object> format=Json.object(row.get("format"));require(format.get("family") instanceof String family&&!family.isBlank(),"DP15 target object format is unavailable");
+                same(expectedFormatFamily(target,kind),format.get("family"),"DP15 target artifact format family differs from its target and artifact kind");
                 Map<String,Object> abi=Json.object(row.get("abi_ref")),wireAbi=Json.object(row.get("wire_abi_ref"));
                 same("DP09-ABI-"+target.id,abi.get("id"),"DP15 target ABI reference differs");same("DP09-ABI-"+target.id,wireAbi.get("id"),"DP15 target wire ABI reference differs");
                 require(row.get("target_specific_args") instanceof Map<?,?>&&row.get("candidate_native_link_argv") instanceof List<?>,"DP15 target-specific linker profile is incomplete");
@@ -56,6 +57,40 @@ final class R8NativeLinkCommand {
             require(profiles.keySet().equals(expected),"DP15 target artifact profile matrix is incomplete or contains an extra profile");
             return Map.copyOf(profiles);
         }
+    }
+    private static String expectedFormatFamily(Target target,ArtifactKind kind){
+        return switch(kind){
+            case OBJECT -> switch(target){
+                case T_LX,T_LA,T_LR -> "ELF64";
+                case T_WX,T_WA -> "COFF";
+                case T_MX,T_MA -> "MACH_O64";
+            };
+            case STATIC_LIBRARY -> switch(target){
+                case T_LX,T_LA,T_LR -> "SYSTEM_V_AR";
+                case T_WX,T_WA -> "COFF_ARCHIVE";
+                case T_MX,T_MA -> "DARWIN_BSD_AR";
+            };
+            case EXE,SHARED_LIBRARY -> switch(target){
+                case T_LX,T_LA,T_LR -> "ELF64";
+                case T_WX,T_WA -> "PE32_PLUS";
+                case T_MX,T_MA -> "MACH_O64";
+            };
+        };
+    }
+    private static String expectedObjectReaderFormat(Target target){
+        return switch(target){
+            case T_LX,T_LA,T_LR -> "ELF64_RELA";
+            case T_WX,T_WA -> "COFF";
+            case T_MX,T_MA -> "MACHO64";
+        };
+    }
+    private static boolean admittedArchiveReaderFormat(Target target,Object observed){
+        if(!(observed instanceof String format))return false;
+        return switch(target){
+            case T_LX,T_LA,T_LR -> Set.of("ELF_SVR4_GNU","ELF_SVR4_GNU_SYM64").contains(format);
+            case T_WX,T_WA -> Set.of("COFF_DUAL_LINKER","COFF_DUAL_LINKER_IMPORT_DEPENDENCY").contains(format);
+            case T_MX,T_MA -> Set.of("MACH_BSD_ALIGNED","MACH_BSD_ALIGNED_RANLIB64").contains(format);
+        };
     }
     static Map<String,Object> artifactProfile(Target target,ArtifactKind kind){
         Objects.requireNonNull(target);Objects.requireNonNull(kind);
@@ -110,15 +145,57 @@ final class R8NativeLinkCommand {
         LinkEvidence{for(ContentRef ref:List.of(dependencyLock,ordersAndSymbols,sectionPlan,relocations,runtimeRegistry,authorization,guardProof))Objects.requireNonNull(ref);resourceProfile=Map.copyOf(resourceProfile);}
     }
 
-    private static void verifyInput(R8EvidenceStore store,Input input){
+    private static byte[] verifyCurrentInput(R8EvidenceStore store,Input input){
         store.verifyPresent(input.artifact());Map<String,Object> binding=store.readJson(input.pathBinding());
         require("LINK_INPUT_PATH".equals(binding.get("kind"))&&input.artifact().wire().equals(binding.get("source_ref"))&&path(input.argumentPath()).equals(binding.get("execution_path")),"Actual native linker input path binding differs from locked artifact");
         ContentRef actual=ContentRef.read(binding.get("actual_file_observation_ref"));store.verifyPresent(actual);
+        Map<String,Object> readback=store.readJson(actual);require("ACTUAL_LINK_INPUT_FILE_READBACK".equals(readback.get("kind"))&&input.artifact().wire().equals(readback.get("source_ref")),"Actual native linker input readback is not bound to its locked artifact");
+        Map<String,Object> file=Json.object(readback.get("actual_file"));Path observedPath=Path.of(Json.text(file.get("physical_path")));
+        String fileIdentity=Json.text(file.get("file_identity")),rootIdentity=Json.text(file.get("root_identity"));
+        require(path(observedPath).equals(path(input.argumentPath()))&&!fileIdentity.isBlank()&&!rootIdentity.isBlank()
+                &&R8Budget.unsigned(file.get("size_bytes"))==input.artifact().sizeBytes()
+                &&input.artifact().sha256().equals(file.get("sha256")),"Actual native linker input file observation differs from its exact locked path, identity, extent, or bytes");
+        store.checkpointGuarded();String currentIdentity=R8FileIdentity.identity(observedPath);
+        byte[] currentBytes=R8FileIdentity.read(observedPath,input.artifact().sizeBytes());
+        require(fileIdentity.equals(currentIdentity)&&currentBytes.length==input.artifact().sizeBytes()
+                &&input.artifact().sha256().equals(Archive.sha256(currentBytes))
+                &&fileIdentity.equals(R8FileIdentity.identity(observedPath)),
+                "Actual native linker input changed after its retained readback or differs from locked bytes");
+        store.checkpointGuarded();
+        return currentBytes;
+    }
+    static void verifyCurrentInputs(R8EvidenceStore store,Command command){
+        for(Input input:command.orderedInputs())verifyCurrentInput(store,input);
+        if(command.startup().exportFile()!=null)verifyCurrentInput(store,command.startup().exportFile());
+    }
+    private static void verifyInput(R8EvidenceStore store,Input input,Target target){
+        byte[] currentBytes=verifyCurrentInput(store,input);
+        if(input.role().equals("OBJECT")||input.role().equals("RUNTIME_OBJECT")){
+            Map<String,Object> observed=switch(target){
+                case T_LX,T_LA,T_LR->R8Elf64Object.read(target,currentBytes,input.artifact().sizeBytes(),store::checkpointGuarded);
+                case T_WX,T_WA->R8CoffObject.read(target,currentBytes,input.artifact().sizeBytes(),store::checkpointGuarded);
+                case T_MX,T_MA->R8MachO64Object.read(target,currentBytes,input.artifact().sizeBytes(),store::checkpointGuarded);
+            };
+            same(target.id,observed.get("target"),"Actual generated object does not match selected DP15 target profile");
+            same(expectedObjectReaderFormat(target),observed.get("format"),"Actual generated object reader format differs from its selected DP15 target profile");
+        }else if(input.role().equals("ARCHIVE")){
+            Map<String,Object> observed=R8NativeArchive.read(target,currentBytes,input.artifact().sizeBytes(),store::checkpointGuarded);
+            same(target.id,observed.get("target"),"Actual static archive does not match selected DP15 target profile");
+            require(admittedArchiveReaderFormat(target,observed.get("format_profile")),"Actual static archive reader format differs from its selected DP15 target profile");
+        }
     }
     private static void verifyTool(R8EvidenceStore store,Tool tool,Target target){
-        store.verifyPresent(tool.identity());store.verifyPresent(tool.executableBytes());Map<String,Object> proof=store.readJson(tool.actualQualification());
+        store.verifyPresent(tool.identity());store.verifyPresent(tool.executableBytes());Map<String,Object> identity=store.readJson(tool.identity());
+        R8Schema.ofAsset(R8EvidenceStore.EVIDENCE_SCHEMA).validate("ToolIdentity",identity);Map<String,Object> identityPath=Json.object(identity.get("path")),identityVersion=Json.object(identity.get("version"));
+        Map<String,Object> proof=store.readJson(tool.actualQualification());
         fact("ADMITTED_NATIVE_LINKER".equals(proof.get("kind"))&&target.id.equals(proof.get("target_id"))&&path(tool.executable()).equals(proof.get("execution_path"))&&tool.executableBytes().wire().equals(proof.get("actual_executable_ref")),"Actual installed target linker qualification unavailable");
-        fact("OBSERVED".equals(proof.get("state"))&&proof.get("actual_version") instanceof String version&&!version.isBlank(),"Actual installed linker version has no observation");
+        fact("KNOWN".equals(identityPath.get("state"))&&path(tool.executable()).equals(identityPath.get("value"))
+                &&tool.executableBytes().wire().equals(identity.get("binary")),"Actual native linker identity does not bind its exact path and executable bytes");
+        fact("OBSERVED".equals(proof.get("state"))&&proof.get("actual_version") instanceof String version&&!version.isBlank()
+                &&"KNOWN".equals(identityVersion.get("state"))&&version.equals(identityVersion.get("value")),"Actual installed linker version has no matching identity observation");
+        R8GuardChannel.Ref versionTerminal=R8GuardChannel.Ref.read(proof.get("version_terminal_ref")),versionOutput=R8GuardChannel.Ref.read(proof.get("version_output_record_ref"));
+        R8GuardChannel.Ref optionTerminal=R8GuardChannel.Ref.read(proof.get("map_option_terminal_ref")),optionOutput=R8GuardChannel.Ref.read(proof.get("map_option_output_record_ref"));
+        fact(!versionTerminal.equals(optionTerminal)&&!versionOutput.equals(optionOutput),"Actual native linker version and option probes are not distinct retained observations");
         store.verifyPresent(ContentRef.read(proof.get("actual_installation_ref")));
     }
 
@@ -128,10 +205,10 @@ final class R8NativeLinkCommand {
         artifactProfile(target,kind);
         verifyTool(store,tool,target);store.verifyPresent(startup.startupAndExport());
         Set<String> seen=new LinkedHashSet<>();require(!ordered.isEmpty(),"Native link input population is empty");
-        for(Input input:ordered){require(seen.add(input.id())&&!input.role().equals("EXPORT_MAP"),"Repeated or invalid actual ordered native input");verifyInput(store,input);}
+        for(Input input:ordered){require(seen.add(input.id())&&!input.role().equals("EXPORT_MAP"),"Repeated or invalid actual ordered native input");verifyInput(store,input,target);}
         require(ordered.stream().anyMatch(i->i.role().equals("OBJECT")),"Native link requires actual AICompiler object bytes");
         boolean shared=kind==ArtifactKind.SHARED_LIBRARY,elf=target==Target.T_LX||target==Target.T_LA||target==Target.T_LR,windows=target==Target.T_WX||target==Target.T_WA;
-        if(shared){atom(startup.imageName());require(startup.exportFile()!=null&&startup.exportFile().role().equals("EXPORT_MAP")&&seen.add(startup.exportFile().id()),"Shared native image requires distinct exact export file");verifyInput(store,startup.exportFile());byte[] actual=store.readVerified(startup.exportFile().artifact()),required=exportBytes(store,target,startup.imageName(),startup.exports());require(java.util.Arrays.equals(actual,required),"Actual linker export file differs from approved export declarations");}
+        if(shared){atom(startup.imageName());require(startup.exportFile()!=null&&startup.exportFile().role().equals("EXPORT_MAP")&&seen.add(startup.exportFile().id()),"Shared native image requires distinct exact export file");verifyInput(store,startup.exportFile(),target);byte[] actual=store.readVerified(startup.exportFile().artifact()),required=exportBytes(store,target,startup.imageName(),startup.exports());require(java.util.Arrays.equals(actual,required),"Actual linker export file differs from approved export declarations");}
         else require(startup.exports().isEmpty()&&startup.exportFile()==null,"Executable native link carries unexpected dynamic export declarations");
         if(elf){
             fact(startup.loaderIdentity().present(),"Actual selected ELF loader identity unavailable");store.verifyPresent(startup.loaderIdentity());

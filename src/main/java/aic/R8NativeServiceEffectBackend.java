@@ -10,6 +10,25 @@ import java.util.Map;
 
 /** Native side-effect operations consumed by the shared service terminal publisher. */
 abstract class R8NativeServiceEffectBackend {
+    abstract R8LinuxServiceEffects.OpenAdmission inspectOpen(EffectKey effect, Path root, byte[] relative,
+            R8LinuxServiceEffects.OpenMode mode, R8Policy.RootAccess rootAccess, String expectedRoot, long deadline) throws IOException;
+    abstract R8LinuxServiceEffects.OpenAdmission inspectIdentity(EffectKey effect, Path root, byte[] relative,
+            R8Policy.RootAccess rootAccess, String expectedRoot, long deadline) throws IOException;
+    abstract R8LinuxServiceCallback.DeleteRefusal deleteStartPermission(EffectKey effect, long deadline);
+    abstract R8LinuxServiceEffects.DeleteInspection inspectDelete(EffectKey effect, Path root, byte[] relative,
+            R8Policy.RootAccess rootAccess, String expectedRoot, long deadline) throws IOException;
+    abstract R8LinuxServiceEffects.IdentityKey identityForClaim(Path root, byte[] relative, String observationId,
+            String rootIdentity, String identitySha256) throws IOException;
+    abstract EffectKey countedEffect(R8LinuxServiceEffects.HandleKey handle, String effectId, String service);
+    abstract EffectKey seekEffect(R8LinuxServiceEffects.HandleKey handle, String effectId);
+    abstract EffectKey flushEffect(R8LinuxServiceEffects.HandleKey handle, String effectId);
+    abstract EffectKey closeEffect(R8LinuxServiceEffects.HandleKey handle, String effectId);
+    abstract R8LinuxServiceEffects.IdentityKey heldIdentity(R8LinuxServiceEffects.Result terminal) throws IOException;
+    abstract void verifyIdentityRetired(R8LinuxServiceEffects.IdentityKey key);
+    abstract void verifyIdentityHeld(R8LinuxServiceEffects.IdentityKey key) throws IOException;
+    abstract R8LinuxServiceEffects.HandleKey verifyOpened(EffectKey effect, R8LinuxServiceEffects.OpenAdmission expected,
+            R8LinuxServiceEffects.OpenMode mode, R8LinuxServiceEffects.Result terminal) throws IOException;
+    abstract void verifyClosed(R8LinuxServiceEffects.HandleKey handle, EffectKey effect, R8LinuxServiceEffects.Result terminal);
     abstract R8LinuxServiceEffects.Result open(Ticket ticket, EffectKey effect, Path root, byte[] relative,
             R8LinuxServiceEffects.OpenMode mode, Map<String,Long> otherCounters, Map<String,Long> otherFiles,
             R8LinuxServiceEffects.OpenAdmission expected, long deadline);
@@ -39,7 +58,6 @@ abstract class R8NativeServiceEffectBackend {
             long deadline) throws IOException;
     abstract R8LinuxServiceEffects.FlushAdmission inspectFlush(R8LinuxServiceEffects.HandleKey handle, EffectKey effect,
             long deadline) throws IOException;
-    abstract R8LinuxServiceCallback.DeleteRefusal deleteStartPermission(EffectKey effect, long deadline);
     abstract Ref holdOpenUnresolved(Key ticket, EffectKey effect, R8LinuxServiceEffects.Result terminal, Ref observation);
     abstract Ref holdCountedUnresolved(R8LinuxServiceEffects.CountedAdmission admitted,
             R8LinuxServiceEffects.Result terminal, Ref controllerObservation);

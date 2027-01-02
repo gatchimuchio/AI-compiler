@@ -28,6 +28,12 @@ record R8NativeServiceTerminalContext(
         return new R8NativeServiceTerminalContext(pre.binding(), pre.lease().leaseId(), pre.supervisor(), pre.startupSources());
     }
 
+    static R8NativeServiceTerminalContext fromDarwin(R8MacStartupCoordinator.Target target) {
+        Objects.requireNonNull(target);
+        var local = target.local();
+        return new R8NativeServiceTerminalContext(local.binding(), local.lease().leaseId(), local.supervisor(), local.startupSources());
+    }
+
     private static void require(boolean valid, String message) {
         if (!valid) throw new AicException("E_ENFORCEMENT_UNAVAILABLE", message);
     }

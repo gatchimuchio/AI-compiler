@@ -130,6 +130,15 @@ final class R8MacRuntimeBackings {
         byte[] readback=read(region,0,Math.toIntExact(region.bytes()),check);require(Arrays.equals(readback,new byte[readback.length]),"Actual Darwin resolver scratch not virgin");
         return supervisor.retainMetadata("darwin-native-loader-query-scratch",Json.obj("kind","ACTUAL_DARWIN_LOADER_QUERY_SCRATCH","identity",heap.binding().plan().identity(),"lease_id",heap.lease().leaseId(),"actual_root_gate_ref",gate.proof().evidence().wire(),"allocation_ref",region.allocation().receipt().wire(),"actual_role_ref",actualRole.wire(),"actual_backing_ref",mapped.observed().wire(),"scratch_address",region.address().toString(),"scratch_bytes",Long.toString(region.bytes()),"actual_virgin_sha256",Archive.sha256(readback)));
     }
+    static boolean terminalCaptureRole(String role){return role.equals("COMMON_LEDGER")||role.startsWith("PRIVATE_CALL_")||Set.of("NATIVE_OUTCOME_DIRECTORY","NATIVE_OUTCOME_ROWS","NATIVE_ROOT_OCCURRENCES","NATIVE_OPERATION_GUARD","NATIVE_OPERATION_EVENT_TABLES","SERVICE_TERMINAL_DIRECTORY_AND_TABLES").contains(role)||role.startsWith("NATIVE_SERVICE_");}
+    synchronized long terminalCaptureBytes(R8GuardSupervisor supervisor,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        Set<Allocation> selected=new LinkedHashSet<>();long bytes=0;
+        for(Region region:regions()){
+            check.check();String role=Json.text(supervisor.readNativeAdmissionContent(role(region)).get("role"));
+            if(terminalCaptureRole(role)){require(selected.add(region.allocation()),"Actual Darwin terminal capture allocation repeated");bytes=Math.addExact(bytes,region.bytes());}
+        }
+        return bytes;
+    }
     synchronized List<Region> regions(){return slots.values().stream().map(Slot::region).toList();}
     synchronized void retireAfterProcess(Ref history,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         require(!unknown&&active.isEmpty()&&fresh.size()==slots.size(),"Actual Darwin target runtime retirement unavailable");

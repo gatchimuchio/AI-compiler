@@ -9,12 +9,16 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
     @FunctionalInterface interface Bootstrap {
         Prepared prepare(LeaseIdentity lease,Binding binding,R8NativeBudgetBridge.Prior actualCommonPrior,List<R8EffectBroker.FileAllowance> files,long deadlineNanos)throws R8ExecutionGuard.GuardFailure;
     }
-    interface WindowsBootstrap extends Bootstrap {R8WindowsStartupCoordinator coordinator();}
+    interface WindowsBootstrap extends Bootstrap {
+        R8WindowsStartupCoordinator coordinator();
+        void settlementAccepted(LeaseIdentity lease,Receipt settlement,R8NativeSidecars.Gate finalGate,long nextIdentity);
+    }
     /** Actual installed Darwin bootstrap must supply and finish the other mapped runtime roots. */
     interface DarwinBootstrap extends Bootstrap {
         R8MacRuntimeBackings runtimeBackings();
         DarwinLoaderMaterial initializeTarget(Prepared prepared,LeaseIdentity lease,R8NativeLocalLedgerReservation.Result reservation,R8MacProtectedMapping.TargetView originalLedger,R8MacRootLedgerAccounting.Result rootAccounting,R8MacGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
         Ref completeTarget(Prepared prepared,LeaseIdentity lease,R8NativeLocalLedgerReservation.Result reservation,R8MacProtectedMapping.TargetView originalLedger,R8MacRootLedgerAccounting.Result rootAccounting,R8MacGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,DarwinLoaderMaterial material,Ref actualAnchorPublication,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure;
+        void settlementAccepted(LeaseIdentity lease,Receipt settlement,R8NativeSidecars.Gate finalGate,long nextIdentity);
     }
     record DarwinLoaderMaterial(R8NativeStartupSources.Retained sources,R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,R8NativeLedgerBootstrap.Region scratch,long stackGrant,long stackObservation,Ref inputMapping,Map<String,R8MacGuard.NativeRootGate.LoaderIds> loaderIds){
         DarwinLoaderMaterial{Objects.requireNonNull(sources);Objects.requireNonNull(memory);Objects.requireNonNull(runtime);Objects.requireNonNull(scratch);loaderIds=Map.copyOf(loaderIds);}
@@ -162,9 +166,11 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
         own(actual);require(binding.equals(requested)&&settlementAttempted&&settlement.transition()==Transition.SETTLE&&settlement.equals(verified.get(settlement.evidence())),"Actual verified native settlement occurrence unavailable");prepared.heap().acceptVerifiedManagedSettlement(settlement.evidence());
         try{
             R8NativeSidecars.Gate finalGate=null;long nextIdentity=0;
-            if(bootstrap instanceof LinuxBootstrap){var captured=capture(actual,settlement.afterSnapshot());captured.verifyCaptured(actual,binding.actualControllerAdmission());var source=prepared.supervisor().readNativeAdmissionContent(settlement.afterSnapshot());var address=new java.math.BigInteger(Json.text(source.get("ledger_address")));var charge=new java.math.BigInteger(Json.text(source.get("ledger_charge")));byte[] bytes=captured.read(address,R8ManagedMeter.LEDGER_HEADER_BYTES,charge);Ref retained=Ref.read(source.get("ledger_bytes_ref"));require(Arrays.equals(bytes,prepared.supervisor().readNativeAdmissionBytes(retained)),"Actual accepted terminal native step gate readback differs");var record=R8NativeSidecars.decode("LedgerDirectoryPrefix",bytes,0);finalGate=R8NativeSidecars.verifyLedger(record,address,R8ManagedMeter.Limits.fromCaps(binding.grant().profile()::cap),captured);nextIdentity=record.word("next_identity").longValueExact();}
+            if(bootstrap instanceof LinuxBootstrap||bootstrap instanceof WindowsBootstrap||bootstrap instanceof DarwinBootstrap){var captured=capture(actual,settlement.afterSnapshot());captured.verifyCaptured(actual,binding.actualControllerAdmission());var source=prepared.supervisor().readNativeAdmissionContent(settlement.afterSnapshot());var address=new java.math.BigInteger(Json.text(source.get("ledger_address")));var charge=new java.math.BigInteger(Json.text(source.get("ledger_charge")));byte[] bytes=captured.read(address,R8ManagedMeter.LEDGER_HEADER_BYTES,charge);Ref retained=Ref.read(source.get("ledger_bytes_ref"));require(Arrays.equals(bytes,prepared.supervisor().readNativeAdmissionBytes(retained)),"Actual accepted terminal native step gate readback differs");var record=R8NativeSidecars.decode("LedgerDirectoryPrefix",bytes,0);finalGate=R8NativeSidecars.verifyLedger(record,address,R8ManagedMeter.Limits.fromCaps(binding.grant().profile()::cap),captured);nextIdentity=record.word("next_identity").longValueExact();}
             prepared.runtime().acceptVerifiedSettlement(actual,settlement);
             if(bootstrap instanceof LinuxBootstrap linux)linux.settlementAccepted(actual,settlement,finalGate,nextIdentity);
+            else if(bootstrap instanceof WindowsBootstrap windows)windows.settlementAccepted(actual,settlement,finalGate,nextIdentity);
+            else if(bootstrap instanceof DarwinBootstrap darwin)darwin.settlementAccepted(actual,settlement,finalGate,nextIdentity);
         }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){uncertain=true;AicException error=new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual native local backing retirement unresolved");error.addSuppressed(failure);throw error;}
     }
     private void own(LeaseIdentity actual){require(lease!=null&&lease.equals(actual)&&prepared!=null&&local!=null,"Actual native managed ledger lease unavailable");}

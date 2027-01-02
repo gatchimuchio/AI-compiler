@@ -43,7 +43,7 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
         volatile ActorRecord root;
         volatile R8ManagedMeter.RunIdentity meter;
         volatile Ref meterBinding;
-        NativeGate gate;Object hostGateAccess;Ref startupPublication,releaseStart,resumeObservation;
+        NativeGate gate;Object hostGateAccess;Ref startupPublication,releaseStart,resumeObservation,terminalBoundary,terminalReceiptClosure;
         boolean uncertain,payloadReleaseStarted;
         NativeState(NativeAdmission slice,NativeSource source){this.slice=slice;this.source=source;next=slice.generation();}
     }
@@ -325,6 +325,85 @@ final class R8ProtectedActorAuthority implements R8ActorLedger.Authority {
         return emit("actor-linux-native-terminal-boundary",Json.obj("kind","ACTUAL_LINUX_NATIVE_TERMINAL_BOUNDARY","run_id",runId,"operation_id",operation,"lease_id",observed.get("lease_id"),
                 "actual_root_birth_ref",initialRoot.birth().observation().wire(),"actual_root_gate_ref",n.gate.evidence().wire(),"actual_startup_ref",n.startupPublication.wire(),
                 "actual_resume_ref",n.resumeObservation.wire(),"actual_root_retirement_ref",retired.terminal().observation().wire(),"actual_trace_terminal_ref",trace.wire(),"actual_all_target_actors_retired",true));
+    }
+    /** Bind the retained Darwin wait4 backing capture to the exact actor retirement.
+     * The capture is only raw terminal evidence. It does not assert that private
+     * receipts were closed or that the managed ledger was settled. */
+    synchronized Ref darwinTerminalBoundary(String operation,ActorRecord initialRoot,Ref capture){
+        NativeState n=nativeState(activeNativeAdmission(operation));
+        require(host==R8Product.Host.MACOS&&n.root.equals(initialRoot)&&n.payloadReleaseStarted&&n.resumeObservation!=null
+                &&n.startupPublication!=null&&n.children.isEmpty()&&!n.actors.isEmpty()&&n.terminalBoundary==null
+                &&n.actors.values().stream().allMatch(actor->actor.terminal()!=null)
+                &&n.hostGateAccess instanceof R8MacGuard.NativeRootGate,
+                "Actual completed Darwin actor tree is not fully retired");
+        ActorRecord retired=n.actors.get(initialRoot.birth().identity());
+        require(retired!=null&&retired.terminal()!=null&&retired.birth().equals(initialRoot.birth()),
+                "Actual Darwin root retirement unavailable");
+        Map<String,Object> observed=read(capture),exit=read(retired.terminal().observation()),provider=Json.object(exit.get("actual_exact_exit_observation"));
+        require("ACTUAL_DARWIN_NATIVE_TERMINAL_BACKING_CAPTURE".equals(observed.get("kind"))&&runId.equals(observed.get("run_id"))
+                &&operation.equals(observed.get("operation_id"))&&retired.birth().observation().wire().equals(observed.get("actual_root_birth_ref"))
+                &&n.gate.evidence().wire().equals(observed.get("actual_root_gate_ref"))&&Boolean.TRUE.equals(observed.get("physical_root_reaped"))
+                &&provider.get("waitStatus") instanceof Number&&provider.get("waitUserNs") instanceof Number&&provider.get("waitSystemNs") instanceof Number
+                &&Integer.toUnsignedString(((Number)provider.get("waitStatus")).intValue()).equals(observed.get("actual_wait4_status"))
+                &&Long.toString(((Number)provider.get("waitUserNs")).longValue()).equals(observed.get("actual_wait4_user_ns"))
+                &&Long.toString(((Number)provider.get("waitSystemNs")).longValue()).equals(observed.get("actual_wait4_system_ns"))
+                &&Boolean.FALSE.equals(observed.get("actual_terminal_receipts_verified"))
+                &&Boolean.FALSE.equals(observed.get("actual_managed_settlement_verified")),
+                "Actual Darwin wait4 capture and exact retired-root observation differ");
+        List<Map<String,Object>> directStops=Json.array(observed.get("actual_child_stop_refs")).stream().map(Json::object).toList();
+        Set<String> directIdentities=directStops.stream().map(row->Json.text(row.get("pid"))+"/"+Json.text(row.get("generation"))).collect(java.util.stream.Collectors.toSet());
+        Set<String> childActors=n.actors.values().stream().filter(actor->actor.admission().intent().childStart())
+                .map(actor->Long.toString(actor.birth().identity().pid())+"/"+actor.birth().identity().generation()).collect(java.util.stream.Collectors.toSet());
+        Map<String,Object> providerChildren=Json.object(provider.get("childStops"));
+        require(Boolean.TRUE.equals(observed.get("actual_direct_children_quiescent"))
+                &&R8Budget.unsigned(observed.get("actual_direct_child_count"))==directStops.size()
+                &&directIdentities.size()==directStops.size()&&childActors.containsAll(directIdentities)
+                &&providerChildren.size()==directStops.size()
+                &&directStops.stream().allMatch(row->providerChildren.containsValue(row.get("actual_stop_evidence"))),
+                "Actual Darwin wait4 capture lacks its exact direct-child stop population");
+        Map<String,Object> resume=read(n.resumeObservation);
+        require("ACTUAL_NATIVE_DARWIN_ROOT_SIGCONT_RESULT".equals(resume.get("kind"))&&n.gate.evidence().wire().equals(resume.get("actual_gate_ref"))
+                &&initialRoot.birth().observation().wire().equals(resume.get("actual_root_birth_ref"))&&Boolean.TRUE.equals(resume.get("actual_sigcont_accepted")),
+                "Actual Darwin payload release and terminal capture are not from the same gated root");
+        List<Map<String,Object>> actorRetirements=n.actors.values().stream().map(actor->Json.obj(
+                "actor_identity",wire(actor.birth().identity()),"actual_birth_ref",actor.birth().observation().wire(),
+                "actual_retirement_ref",actor.terminal().observation().wire(),
+                "child_start",actor.admission().intent().childStart())).toList();
+        int childCount=Math.toIntExact(n.actors.values().stream().filter(actor->actor.admission().intent().childStart()).count());
+        Ref boundary=emit("actor-darwin-native-terminal-boundary",Json.obj("kind","ACTUAL_DARWIN_NATIVE_TERMINAL_BOUNDARY","run_id",runId,
+                "operation_id",operation,"lease_id",observed.get("lease_id"),"actual_root_birth_ref",initialRoot.birth().observation().wire(),
+                "actual_root_gate_ref",n.gate.evidence().wire(),"actual_startup_ref",n.startupPublication.wire(),"actual_resume_ref",n.resumeObservation.wire(),
+                "actual_root_retirement_ref",retired.terminal().observation().wire(),"actual_wait4_backing_capture_ref",capture.wire(),
+                "actual_actor_retirements",actorRetirements,"actual_process_count",Integer.toString(n.actors.size()),
+                "actual_child_count",Integer.toString(childCount),"actual_all_target_actors_retired",true,
+                "actual_receipts_closed",false,"actual_managed_settlement_verified",false));
+        n.terminalBoundary=boundary;return boundary;
+    }
+    /** Add durable private-receipt closure to the raw Darwin wait4 boundary without
+     * rewriting that earlier observation or asserting managed-ledger settlement. */
+    synchronized Ref reconcileDarwinPrivateReceipts(String operation,ActorRecord initialRoot,Ref boundary,Ref actualClosure){
+        NativeState n=nativeState(activeNativeAdmission(operation));
+        require(host==R8Product.Host.MACOS&&n.root.equals(initialRoot)&&n.terminalBoundary!=null&&n.terminalBoundary.equals(boundary)
+                &&n.terminalReceiptClosure==null&&n.children.isEmpty()&&!n.actors.isEmpty()&&n.actors.values().stream().allMatch(actor->actor.terminal()!=null),
+                "Actual Darwin terminal receipt reconciliation scope differs");
+        Map<String,Object> terminal=read(boundary);require("ACTUAL_DARWIN_NATIVE_TERMINAL_BOUNDARY".equals(terminal.get("kind"))&&runId.equals(terminal.get("run_id"))
+                &&operation.equals(terminal.get("operation_id"))&&initialRoot.birth().observation().wire().equals(terminal.get("actual_root_birth_ref"))
+                &&Boolean.TRUE.equals(terminal.get("actual_all_target_actors_retired"))&&Boolean.FALSE.equals(terminal.get("actual_receipts_closed")),
+                "Actual Darwin raw terminal boundary differs");
+        Ref capture=Ref.read(terminal.get("actual_wait4_backing_capture_ref"));Map<String,Object> retained=read(capture),closure=read(actualClosure);
+        require("ACTUAL_DARWIN_NATIVE_TERMINAL_BACKING_CAPTURE".equals(retained.get("kind"))&&operation.equals(retained.get("operation_id"))
+                &&initialRoot.birth().observation().wire().equals(retained.get("actual_root_birth_ref"))&&capture.wire().equals(terminal.get("actual_wait4_backing_capture_ref"))
+                &&"ACTUAL_NATIVE_PRIVATE_CALL_RETENTION_CLOSURE".equals(closure.get("kind"))&&Objects.equals(retained.get("identity"),closure.get("identity"))
+                &&terminal.get("lease_id").equals(closure.get("lease_id"))&&boundary.wire().equals(closure.get("actual_terminal_boundary_ref"))
+                &&capture.wire().equals(closure.get("actual_terminal_backing_capture_ref"))&&Boolean.TRUE.equals(closure.get("all_native_receipts_known_and_retained"))
+                &&Boolean.TRUE.equals(closure.get("native_receipt_admissions_closed"))&&Boolean.TRUE.equals(closure.get("actual_receipts_closed")),
+                "Actual Darwin terminal receipt closure is not tied to the retired root and captured backing");
+        Ref reconciled=emit("actor-darwin-private-receipt-terminal",Json.obj("kind","ACTUAL_DARWIN_NATIVE_PRIVATE_RECEIPT_TERMINAL","run_id",runId,"operation_id",operation,
+                "lease_id",terminal.get("lease_id"),"actual_root_birth_ref",initialRoot.birth().observation().wire(),"actual_root_gate_ref",terminal.get("actual_root_gate_ref"),
+                "actual_native_terminal_boundary_ref",boundary.wire(),"actual_wait4_backing_capture_ref",capture.wire(),"actual_private_receipt_closure_ref",actualClosure.wire(),
+                "actual_all_target_actors_retired",true,"actual_receipts_closed",true,"all_native_receipts_known_and_retained",true,
+                "native_receipt_admissions_closed",true,"actual_managed_settlement_verified",false));
+        n.terminalReceiptClosure=reconciled;return reconciled;
     }
     synchronized Ref reconcileLinuxTerminal(String operation,ActorRecord initialRoot,Ref boundary,long meterProcesses,long meterChildren){
         NativeState n=nativeState(activeNativeAdmission(operation));Map<String,Object> proof=read(boundary);

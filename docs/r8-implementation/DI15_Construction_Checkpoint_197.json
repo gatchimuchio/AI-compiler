@@ -1,0 +1,55 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_197",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "source_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "prior_checkpoint_sha256": "E05DAFF173DBE6504BC3F09BEFF33EC462E58A8F17A0FBF1E2CBBF08B8FCF2B5",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8NativeLinkCommand.java",
+      "sha256": "9DD51C0760ED23A05CDBC3BFF93E934E6A414BE8B729793A60127B9BF193A611"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeLinkPipeline.java",
+      "sha256": "977DFCCCE08B2F25ECAD807CE1FCF0C2EFC657B0727F4520E040B0987AD1CC62"
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_196.json",
+      "sha256": "E05DAFF173DBE6504BC3F09BEFF33EC462E58A8F17A0FBF1E2CBBF08B8FCF2B5"
+    }
+  ],
+  "construction": {
+    "summary": "The native linker input gate verifies the retained ACTUAL_LINK_INPUT_FILE_READBACK is bound to the exact locked ContentRef and argv path, then re-observes the current physical file identity and bytes before parsing. Object/archive format validation uses those current bytes. The LINK pipeline repeats current-file identity, byte extent, and SHA-256 verification immediately before invoking the external linker.",
+    "state": "CURRENT_LINK_INPUT_IDENTITY_AND_BYTES_BOUND_AT_PREPARE_AND_LINK_START",
+    "scope": {
+      "unit": "DI15",
+      "consumer": "R8NativeLinkCommand.create",
+      "changed_paths": [
+        "src/main/java/aic/R8NativeLinkCommand.java",
+        "src/main/java/aic/R8NativeLinkPipeline.java"
+      ],
+      "applies_to": "All admitted target/artifact native-link input roles routed through verifyInput",
+      "preserved_behavior": "Target-specific object/archive parsing and existing fail-closed linker qualification remain in force"
+    }
+  },
+  "build": {
+    "artifact": {
+      "path": "build/aic.jar",
+      "sha256": "0179E6C0D9439F8CAA13D36B336E9588E8DE8F10BCBA0FECD83A9BD6B8A44C5B",
+      "bytes": 20502160
+    },
+    "command": "bash ./build.sh",
+    "toolchain": "OpenJDK 17.0.20.1 Microsoft-14940689",
+    "exit_code": 0
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Complete and trace the 4 artifact by 7 target LinkProfile/RuntimeProfile/NativeObservation contracts, link/loader/relocation/ABI behavior, and native consumer connections.",
+    "Complete target-specific linker, loader, runtime initialization, and typical memory/float/exception/thread/effect service paths, with documented authorization, limit, and result handling."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

@@ -429,9 +429,12 @@ final class R8MacNative {
                 success(integer(Calls.THREAD_SET_STATE,thread,image.flavor(),bytes.address(),image.count()),"actual Mach register-state write");
             }
         }
-        /** Request the widest kernel-supported x86 floating/vector state. A
-         * different kernel failure is never treated as an unsupported flavor. */
-        private static RegisterImage extendedRegisters(int thread)throws Exception{
+        /** Preserve x86 extended state across the controlled resolver call. */
+        private static RegisterImage extendedRegisters(int thread,R8Product.Target target,R8MacBootstrapPins.Debugger debugger)throws Exception{
+            // DP15 permits the ordinary ABI caller-clobber set for the resolver.
+            // Keep the existing x86 extended-state preservation without adding a
+            // separate ARM NEON pin or preservation contract.
+            if(target==R8Product.Target.T_MA)return null;
             // XNU mach/i386/thread_status.h and _structs.h, LP64 word counts.
             for(int flavor:new int[]{20,17,5}){int words=switch(flavor){case 20->611;case 17->211;default->131;};
                 RegisterImage image=registers(thread,flavor,words,true);if(image!=null){require(image.count()==words,"Actual Darwin floating/vector state word count differs");return image;}}
@@ -439,91 +442,119 @@ final class R8MacNative {
         }
         ResolverCall enterTlvResolver(R8MacBootstrapPins.Selection sdk,long expectedThread,long returnPc,long thunk,long descriptor,long scratch,long extent)throws Exception{
             require(thunk>0&&descriptor>0&&scratch>0&&extent>=65536&&extent<=Integer.MAX_VALUE&&scratch<=Long.MAX_VALUE-extent,"Actual Darwin TLV resolver call geometry differs");
-            ThreadState saved=primaryThreadState(sdk,R8Product.Target.T_MX);require(saved.id()==expectedThread&&saved.pc()==returnPc,"Actual Darwin resolver call must start from selected primary barrier");
+            R8Product.Target target=sdk.layout().containsKey("arm_debug_state64_flavor")?R8Product.Target.T_MA:R8Product.Target.T_MX;
+            ThreadState saved=primaryThreadState(sdk,target);require(saved.id()==expectedThread&&saved.pc()==returnPc,"Actual Darwin resolver call must start from selected primary barrier");
             Region mapping=nextRegion(scratch,sdk);require(mapping!=null&&mapping.includes(scratch,extent)&&(mapping.protection()&7)==3,"Actual dedicated Darwin resolver scratch mapping unavailable");
-            long stackPointer=((scratch+extent)&~15L)-8;
-            require(stackPointer-scratch>=65528,"Actual Darwin resolver scratch stack is too small");
-            byte[] returnWord=ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(returnPc).array();
+            long stackPointer=target==R8Product.Target.T_MX?((scratch+extent)&~15L)-8:saved.sp();
+            if(target==R8Product.Target.T_MX)require(stackPointer-scratch>=65528,"Actual Darwin resolver scratch stack is too small");
+            byte[] returnWord=target==R8Product.Target.T_MX?ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(returnPc).array():null;
             return withPrimaryThread(thread->{
-                require(threadId(thread)==expectedThread,"Actual Darwin resolver call worker changed");RegisterImage floating=extendedRegisters(thread);
+                require(threadId(thread)==expectedThread,"Actual Darwin resolver call worker changed");RegisterImage floating=extendedRegisters(thread,target,sdk.debugger());
                 byte[] raw=HexFormat.of().parseHex(saved.rawState());ByteBuffer values=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
-                require((values.getLong(136)&0x500)==0,"Actual Darwin resolver entry has trap or direction flag set");
-                values.putLong(32,descriptor);values.putLong(56,stackPointer);values.putLong(128,thunk);values.putLong(136,values.getLong(136)&~0x10000L);
-                writeRemote(stackPointer,returnWord);setRegisters(thread,new RegisterImage(saved.flavor(),saved.count(),raw));
+                if(target==R8Product.Target.T_MX){
+                    require((values.getLong(136)&0x500)==0,"Actual Darwin resolver entry has trap or direction flag set");
+                    values.putLong(32,descriptor);values.putLong(56,stackPointer);values.putLong(128,thunk);values.putLong(136,values.getLong(136)&~0x10000L);writeRemote(stackPointer,returnWord);
+                }else{
+                    require((saved.sp()&15)==0&&(thunk&3)==0&&(returnPc&3)==0,"Actual Darwin ARM64 resolver call alignment differs");
+                    values.putLong(0,descriptor);values.putLong(240,returnPc);values.putLong(248,saved.sp());values.putLong(256,thunk);
+                }
+                setRegisters(thread,new RegisterImage(saved.flavor(),saved.count(),raw));
                 RegisterImage actual=registers(thread,saved.flavor(),saved.count(),false);require(Arrays.equals(raw,actual.bytes()),"Actual Darwin TLV resolver call register readback differs");
                 return new ResolverCall(saved,floating,stackPointer,descriptor,thunk);
             });
         }
         long restoreTlvResolver(R8MacBootstrapPins.Selection sdk,ResolverCall call)throws Exception{
-            ThreadState actual=primaryThreadState(sdk,R8Product.Target.T_MX);
-            require(actual.id()==call.saved().id()&&actual.pc()==call.saved().pc()&&actual.sp()==call.stackPointer()+8,"Actual Darwin TLV resolver did not return by the selected call ABI");
+            R8Product.Target target=sdk.layout().containsKey("arm_debug_state64_flavor")?R8Product.Target.T_MA:R8Product.Target.T_MX;
+            ThreadState actual=primaryThreadState(sdk,target);
+            require(actual.id()==call.saved().id()&&actual.pc()==call.saved().pc()&&actual.sp()==(target==R8Product.Target.T_MX?call.stackPointer()+8:call.saved().sp()),"Actual Darwin TLV resolver did not return by the selected call ABI");
             byte[] raw=HexFormat.of().parseHex(actual.rawState());long slot=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).getLong(0);
             require(slot>0&&(slot&7)==0,"Actual Darwin TLV resolver returned an invalid slot pointer");
             return withPrimaryThread(thread->{
                 require(threadId(thread)==call.saved().id(),"Actual Darwin resolver return worker differs");
                 RegisterImage saved=new RegisterImage(call.saved().flavor(),call.saved().count(),HexFormat.of().parseHex(call.saved().rawState()));
-                setRegisters(thread,call.extended());setRegisters(thread,saved);
-                require(Arrays.equals(saved.bytes(),registers(thread,saved.flavor(),saved.count(),false).bytes())&&Arrays.equals(call.extended().bytes(),registers(thread,call.extended().flavor(),call.extended().count(),false).bytes()),"Actual Darwin resolver register retirement readback differs");
+                if(call.extended()!=null)setRegisters(thread,call.extended());
+                setRegisters(thread,saved);
+                require(Arrays.equals(saved.bytes(),registers(thread,saved.flavor(),saved.count(),false).bytes()),"Actual Darwin resolver register retirement readback differs");
+                if(call.extended()!=null)require(Arrays.equals(call.extended().bytes(),registers(thread,call.extended().flavor(),call.extended().count(),false).bytes()),"Actual Darwin resolver extended-state retirement readback differs");
                 return slot;
             });
         }
-        record DebugState(long thread,List<Long> addresses,long dr6,long dr7,byte[] raw){
+        record DebugState(long thread,List<Long> addresses,long status,long control,byte[] raw){
             DebugState{addresses=List.copyOf(addresses);raw=raw.clone();}
         }
         record Breakpoints(long thread,List<Long> addresses,byte[] original,DebugState installed){
             Breakpoints{addresses=List.copyOf(addresses);original=original.clone();}
         }
         private static DebugState debugState(int thread,R8MacBootstrapPins.Debugger sdk)throws Exception{
-            long id=threadId(thread);int flavor=Math.toIntExact(sdk.layout().get("x86_debug_state64_flavor")),count=Math.toIntExact(sdk.layout().get("x86_debug_state64_count"));
-            require(flavor==11&&count==16&&sdk.layout().get("x86_debug_state64_dr0")==0&&sdk.layout().get("x86_debug_state64_dr6")==48&&sdk.layout().get("x86_debug_state64_dr7")==56,"Actual Darwin debug thread-state geometry differs");
+            boolean arm=sdk.layout().containsKey("arm_debug_state64_flavor");long id=threadId(thread);
+            int flavor=Math.toIntExact(sdk.layout().get(arm?"arm_debug_state64_flavor":"x86_debug_state64_flavor")),count=Math.toIntExact(sdk.layout().get(arm?"arm_debug_state64_count":"x86_debug_state64_count"));
+            if(arm)require(flavor==15&&count==130&&sdk.layout().get("arm_debug_state64_bvr")==0&&sdk.layout().get("arm_debug_state64_bcr")==128&&sdk.layout().get("arm_debug_state64_mdscr_el1")==512&&sdk.layout().get("arm_debug_state64_execute_control")==0x1e5L,"Actual Darwin ARM64 debug thread-state geometry differs");
+            else require(flavor==11&&count==16&&sdk.layout().get("x86_debug_state64_dr0")==0&&sdk.layout().get("x86_debug_state64_dr6")==48&&sdk.layout().get("x86_debug_state64_dr7")==56,"Actual Darwin x86-64 debug thread-state geometry differs");
             try(ResourceScope scope=ResourceScope.newConfinedScope()){
-                MemorySegment bytes=nativeBuffer(64,scope),words=nativeBuffer(4,scope);MemoryAccess.setInt(words,count);
-                success(integer(Calls.THREAD_GET_STATE,thread,flavor,bytes.address(),words.address()),"actual x86_DEBUG_STATE64 readback");
+                MemorySegment bytes=nativeBuffer(Math.multiplyExact(4,count),scope),words=nativeBuffer(4,scope);MemoryAccess.setInt(words,count);
+                success(integer(Calls.THREAD_GET_STATE,thread,flavor,bytes.address(),words.address()),arm?"actual ARM_DEBUG_STATE64 readback":"actual x86_DEBUG_STATE64 readback");
                 require(MemoryAccess.getInt(words)==count&&threadId(thread)==id,"Actual Darwin debug thread identity or extent differs");
                 byte[] raw=bytes.toByteArray();ByteBuffer body=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+                if(arm){List<Long> addresses=new ArrayList<>();long enabled=0;for(int i=0;i<16;i++){addresses.add(body.getLong(i*8));if((body.getLong(128+i*8)&1)!=0)enabled|=1L<<i;}return new DebugState(id,addresses,body.getLong(512),enabled,raw);}
                 return new DebugState(id,List.of(body.getLong(0),body.getLong(8),body.getLong(16),body.getLong(24)),body.getLong(48),body.getLong(56),raw);
             }
         }
         private static void setDebugState(int thread,R8MacBootstrapPins.Debugger sdk,byte[] raw)throws Exception{
-            require(raw.length==64,"Actual Darwin debug state extent differs");
+            boolean arm=sdk.layout().containsKey("arm_debug_state64_flavor");int flavor=Math.toIntExact(sdk.layout().get(arm?"arm_debug_state64_flavor":"x86_debug_state64_flavor")),count=Math.toIntExact(sdk.layout().get(arm?"arm_debug_state64_count":"x86_debug_state64_count"));
+            require(raw.length==Math.multiplyExact(4,count),"Actual Darwin debug state extent differs");
             try(ResourceScope scope=ResourceScope.newConfinedScope()){
                 MemorySegment state=nativeBuffer(raw.length,scope);state.copyFrom(MemorySegment.ofArray(raw));
-                success(integer(Calls.THREAD_SET_STATE,thread,Math.toIntExact(sdk.layout().get("x86_debug_state64_flavor")),state.address(),Math.toIntExact(sdk.layout().get("x86_debug_state64_count"))),"actual stopped x86_DEBUG_STATE64 write");
+                success(integer(Calls.THREAD_SET_STATE,thread,flavor,state.address(),count),arm?"actual stopped ARM_DEBUG_STATE64 write":"actual stopped x86_DEBUG_STATE64 write");
             }
         }
-        /** Real per-primary-thread x64 execute breakpoints; no target code or
+        /** Real per-primary-thread execute breakpoints; no target code or
          * page protection is changed. Existing debug authority is never replaced. */
         Breakpoints armExecuteBreakpoints(R8MacBootstrapPins.Debugger sdk,long expectedThread,List<Long> addresses)throws Exception{
-            require(!addresses.isEmpty()&&addresses.size()<=4&&new java.util.HashSet<>(addresses).size()==addresses.size()&&addresses.stream().allMatch(a->a>0),"Actual Darwin execute breakpoint population differs");
+            boolean arm=sdk.layout().containsKey("arm_debug_state64_flavor");
+            require(!addresses.isEmpty()&&addresses.size()<=4&&new java.util.HashSet<>(addresses).size()==addresses.size()&&addresses.stream().allMatch(a->a>0&&(!arm||(a&3)==0)),"Actual Darwin execute breakpoint population differs");
             return withPrimaryThread(thread->{
-                var before=debugState(thread,sdk);require(before.thread()==expectedThread&&(before.dr7()&0xff)==0&&(before.dr6()&0xe000)==0,"Actual Darwin primary thread already owns enabled debug breakpoints or pending debug state");
+                var before=debugState(thread,sdk);require(before.thread()==expectedThread,"Actual Darwin primary thread identity differs before debugger installation");
                 byte[] raw=before.raw().clone();ByteBuffer data=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);long enabled=0;
-                for(int i=0;i<addresses.size();i++){data.putLong(i*8,addresses.get(i));enabled|=1L<<(2*i);}
-                data.putLong(48,before.dr6()&~15L);data.putLong(56,(before.dr7()&~0xffff00ffL)|enabled);
+                if(arm){
+                    require((before.status()&1)==0&&before.control()==0,"Actual Darwin ARM64 primary thread already owns enabled breakpoints or single-step state");
+                    for(int i=0;i<addresses.size();i++){data.putLong(i*8,addresses.get(i));data.putLong(128+i*8,sdk.layout().get("arm_debug_state64_execute_control"));enabled|=1L<<i;}
+                }else{
+                    require((before.control()&0xff)==0&&(before.status()&0xe000)==0,"Actual Darwin primary thread already owns enabled debug breakpoints or pending debug state");
+                    for(int i=0;i<addresses.size();i++){data.putLong(i*8,addresses.get(i));enabled|=1L<<(2*i);}
+                    data.putLong(48,before.status()&~15L);data.putLong(56,(before.control()&~0xffff00ffL)|enabled);
+                }
                 setDebugState(thread,sdk,raw);var installed=debugState(thread,sdk);
-                require(installed.thread()==expectedThread&&(installed.dr7()&0xffff00ffL)==enabled&&(installed.dr6()&15L)==0&&installed.addresses().subList(0,addresses.size()).equals(addresses),"Actual Darwin execute breakpoint readback differs");
+                if(arm){
+                    require(installed.thread()==expectedThread&&installed.control()==enabled&&(installed.status()&1)==0&&installed.addresses().subList(0,addresses.size()).equals(addresses),"Actual Darwin ARM64 execute breakpoint readback differs");
+                    ByteBuffer actual=ByteBuffer.wrap(installed.raw()).order(ByteOrder.LITTLE_ENDIAN);for(int i=0;i<addresses.size();i++)require(actual.getLong(128+i*8)==sdk.layout().get("arm_debug_state64_execute_control"),"Actual Darwin ARM64 breakpoint control readback differs");
+                }else require(installed.thread()==expectedThread&&(installed.control()&0xffff00ffL)==enabled&&(installed.status()&15L)==0&&installed.addresses().subList(0,addresses.size()).equals(addresses),"Actual Darwin execute breakpoint readback differs");
                 return new Breakpoints(expectedThread,addresses,before.raw(),installed);
             });
         }
         DebugState observeExecuteBreakpoint(R8MacBootstrapPins.Debugger sdk,Breakpoints armed,long pc)throws Exception{
             return withPrimaryThread(thread->{
-                DebugState observed=debugState(thread,sdk);int index=armed.addresses().indexOf(pc);long status=observed.dr6()&15,enabled=0;
-                for(int i=0;i<armed.addresses().size();i++)enabled|=1L<<(2*i);
-                require(index>=0&&observed.thread()==armed.thread()&&status==(1L<<index)&&(observed.dr6()&0xe000)==0&&(observed.dr7()&0xffff00ffL)==enabled
-                        &&observed.addresses().subList(0,armed.addresses().size()).equals(armed.addresses()),"Actual Darwin hardware execute breakpoint occurrence differs");return observed;
+                DebugState observed=debugState(thread,sdk);int index=armed.addresses().indexOf(pc);long enabled=0;boolean arm=sdk.layout().containsKey("arm_debug_state64_flavor");
+                if(arm){for(int i=0;i<armed.addresses().size();i++)enabled|=1L<<i;ByteBuffer actual=ByteBuffer.wrap(observed.raw()).order(ByteOrder.LITTLE_ENDIAN);
+                    require(index>=0&&observed.thread()==armed.thread()&&observed.control()==enabled&&(observed.status()&1)==0&&observed.addresses().subList(0,armed.addresses().size()).equals(armed.addresses()),"Actual Darwin ARM64 hardware execute breakpoint occurrence differs");
+                    for(int i=0;i<armed.addresses().size();i++)require(actual.getLong(128+i*8)==sdk.layout().get("arm_debug_state64_execute_control"),"Actual Darwin ARM64 breakpoint control changed at stop");
+                }else{long status=observed.status()&15;for(int i=0;i<armed.addresses().size();i++)enabled|=1L<<(2*i);
+                    require(index>=0&&observed.thread()==armed.thread()&&status==(1L<<index)&&(observed.status()&0xe000)==0&&(observed.control()&0xffff00ffL)==enabled&&observed.addresses().subList(0,armed.addresses().size()).equals(armed.addresses()),"Actual Darwin hardware execute breakpoint occurrence differs");}
+                return observed;
             });
         }
         void clearExecuteBreakpointStatus(R8MacBootstrapPins.Debugger sdk,Breakpoints armed,long pc)throws Exception{
             DebugState hit=observeExecuteBreakpoint(sdk,armed,pc);
-            withPrimaryThread(thread->{require(threadId(thread)==armed.thread(),"Actual Darwin execute breakpoint worker differs");byte[] raw=hit.raw().clone();ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).putLong(48,hit.dr6()&~15L);
-                setDebugState(thread,sdk,raw);DebugState readback=debugState(thread,sdk);require((readback.dr6()&15)==0&&readback.dr7()==hit.dr7()&&readback.addresses().equals(hit.addresses()),"Actual Darwin breakpoint status retirement differs");return null;});
+            if(sdk.layout().containsKey("arm_debug_state64_flavor"))return;
+            withPrimaryThread(thread->{require(threadId(thread)==armed.thread(),"Actual Darwin execute breakpoint worker differs");byte[] raw=hit.raw().clone();ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).putLong(48,hit.status()&~15L);
+                setDebugState(thread,sdk,raw);DebugState readback=debugState(thread,sdk);require((readback.status()&15)==0&&readback.control()==hit.control()&&readback.addresses().equals(hit.addresses()),"Actual Darwin breakpoint status retirement differs");return null;});
         }
         DebugState restoreExecuteBreakpoints(R8MacBootstrapPins.Debugger sdk,Breakpoints armed)throws Exception{
             return withPrimaryThread(thread->{
                 require(threadId(thread)==armed.thread(),"Actual Darwin debugger restore target thread differs");
                 setDebugState(thread,sdk,armed.original());DebugState actual=debugState(thread,sdk);
-                ByteBuffer before=ByteBuffer.wrap(armed.original()).order(ByteOrder.LITTLE_ENDIAN);
-                require(actual.thread()==armed.thread()&&(actual.dr7()&0xff)==0&&actual.addresses().equals(List.of(before.getLong(0),before.getLong(8),before.getLong(16),before.getLong(24))),"Actual Darwin execute breakpoint retirement unavailable");return actual;
+                if(sdk.layout().containsKey("arm_debug_state64_flavor"))require(actual.thread()==armed.thread()&&actual.control()==0&&Arrays.equals(armed.original(),actual.raw()),"Actual Darwin ARM64 execute breakpoint retirement unavailable");
+                else{ByteBuffer before=ByteBuffer.wrap(armed.original()).order(ByteOrder.LITTLE_ENDIAN);require(actual.thread()==armed.thread()&&(actual.control()&0xff)==0&&actual.addresses().equals(List.of(before.getLong(0),before.getLong(8),before.getLong(16),before.getLong(24))),"Actual Darwin execute breakpoint retirement unavailable");}
+                return actual;
             });
         }
         /** Only decode the selected LP64 register state from the stopped owned target.

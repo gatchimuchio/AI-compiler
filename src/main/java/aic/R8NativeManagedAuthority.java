@@ -91,7 +91,7 @@ final class R8NativeManagedAuthority implements R8NativeProcessAuthority.Managed
         Objects.requireNonNull(supervisor);Objects.requireNonNull(host);Objects.requireNonNull(installed);require(host.grant.host()==R8Product.Host.LINUX,"Actual Linux runtime installation host differs");
         return (plan,launch,grant,bounds,files,effects,deadline)->{LinuxSelection selected=Objects.requireNonNull(installed.admit(plan,launch,grant,bounds,files,effects,deadline));require(selected.binding().plan().equals(plan)&&selected.binding().grant()==grant&&grant==host.grant,"Actual Linux protected runtime selection differs from native effect");return new Registration(selected.binding(),new R8LinuxStartupCoordinator(selected.binding(),Objects.requireNonNull(supervisor.get()),host,selected.source()));};
     }
-    record WindowsSelection(Binding binding,WindowsLeaseSource actualLeaseSource){WindowsSelection{Objects.requireNonNull(binding);Objects.requireNonNull(actualLeaseSource);}}
+    record WindowsSelection(Binding binding,WindowsLeaseSource actualLeaseSource,RunAdmission admission){WindowsSelection{Objects.requireNonNull(binding);Objects.requireNonNull(actualLeaseSource);Objects.requireNonNull(admission);}}
     @FunctionalInterface interface WindowsSelectionProducer {
         WindowsSelection admit(R8EffectBroker.Plan plan,R8HostProviders.Launch launch,R8Policy.Grant grant,Map<String,Long> verifiedBounds,List<R8EffectBroker.FileAllowance> verifiedFiles,Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> verifiedEffects,long deadline);
     }
@@ -125,6 +125,50 @@ final class R8NativeManagedAuthority implements R8NativeProcessAuthority.Managed
             return coordinator.prepare(lease,binding,prior,files,deadline);
         }
         @Override public synchronized R8WindowsStartupCoordinator coordinator(){return coordinator;}
+        @Override public synchronized void settlementAccepted(LeaseIdentity lease,R8ProtectedNativeManagedPlan.Receipt settlement,R8NativeSidecars.Gate finalGate,long nextIdentity){
+            require(coordinator!=null&&selection.binding().plan().operationId().equals(lease.operationId()),"Actual Windows run-wide native settlement owner unavailable");
+            selection.admission().settlementAccepted(selection.binding(),lease,settlement,finalGate,nextIdentity);
+        }
+    }
+    record DarwinSelection(Binding binding,DarwinLeaseSource actualLeaseSource,RunAdmission admission){DarwinSelection{Objects.requireNonNull(binding);Objects.requireNonNull(actualLeaseSource);Objects.requireNonNull(admission);}}
+    @FunctionalInterface interface DarwinSelectionProducer {
+        DarwinSelection admit(R8EffectBroker.Plan plan,R8HostProviders.Launch launch,R8Policy.Grant grant,Map<String,Long> verifiedBounds,List<R8EffectBroker.FileAllowance> verifiedFiles,Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> verifiedEffects,long deadline);
+    }
+    @FunctionalInterface interface DarwinLeaseSource {
+        R8MacStartupCoordinator.InstalledSource materialize(LeaseIdentity lease,Binding binding,R8NativeBudgetBridge.Prior actualPrior,List<R8EffectBroker.FileAllowance> files,long deadline)throws R8ExecutionGuard.GuardFailure;
+    }
+    /** Bind the installed Darwin native startup source to the same managed-ledger admission used by other hosts. */
+    static AdmissionProducer darwin(Supplier<R8GuardSupervisor> supervisor,R8HostProviders.Bound host,DarwinSelectionProducer installed){
+        Objects.requireNonNull(supervisor);Objects.requireNonNull(host);Objects.requireNonNull(installed);
+        require(host.grant.host()==R8Product.Host.MACOS,"Actual Darwin runtime installation host differs");
+        return (plan,launch,grant,bounds,files,effects,deadline)->{
+            DarwinSelection selected=Objects.requireNonNull(installed.admit(plan,launch,grant,bounds,files,effects,deadline));
+            require(selected.binding().plan().equals(plan)&&selected.binding().grant()==grant&&grant==host.grant,"Actual Darwin startup admission differs from selected native effect");
+            return new Registration(selected.binding(),new DeferredDarwinBootstrap(supervisor,host,selected));
+        };
+    }
+    private static final class DeferredDarwinBootstrap implements R8NativeManagedLedgerBacking.DarwinBootstrap {
+        private final Supplier<R8GuardSupervisor> supervisors;private final R8HostProviders.Bound host;private final DarwinSelection selection;
+        private R8MacStartupCoordinator coordinator;private boolean attempted;
+        DeferredDarwinBootstrap(Supplier<R8GuardSupervisor> supervisors,R8HostProviders.Bound host,DarwinSelection selection){this.supervisors=supervisors;this.host=host;this.selection=selection;}
+        @Override public synchronized R8NativeManagedLedgerBacking.Prepared prepare(LeaseIdentity lease,Binding binding,R8NativeBudgetBridge.Prior prior,List<R8EffectBroker.FileAllowance> files,long deadline)throws R8ExecutionGuard.GuardFailure{
+            require(!attempted&&selection.binding().equals(binding)&&prior.matches(lease)&&System.nanoTime()-deadline<0,"Actual Darwin startup source scope or one-shot lease differs");attempted=true;
+            R8GuardSupervisor guard=Objects.requireNonNull(supervisors.get());
+            R8MacStartupCoordinator.InstalledSource source=Objects.requireNonNull(selection.actualLeaseSource().materialize(lease,binding,prior,List.copyOf(files),deadline));
+            coordinator=new R8MacStartupCoordinator(binding,guard,host,source,selection.admission());
+            return coordinator.prepare(lease,binding,prior,files,deadline);
+        }
+        private R8MacStartupCoordinator coordinator(){if(coordinator==null)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual Darwin startup coordinator unavailable");return coordinator;}
+        @Override public synchronized R8MacRuntimeBackings runtimeBackings(){return coordinator().runtimeBackings();}
+        @Override public synchronized R8NativeManagedLedgerBacking.DarwinLoaderMaterial initializeTarget(R8NativeManagedLedgerBacking.Prepared prepared,LeaseIdentity lease,R8NativeLocalLedgerReservation.Result reservation,R8MacProtectedMapping.TargetView ledger,R8MacRootLedgerAccounting.Result accounting,R8MacGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+            return coordinator().initializeTarget(prepared,lease,reservation,ledger,accounting,gate,root,check);
+        }
+        @Override public synchronized R8GuardChannel.Ref completeTarget(R8NativeManagedLedgerBacking.Prepared prepared,LeaseIdentity lease,R8NativeLocalLedgerReservation.Result reservation,R8MacProtectedMapping.TargetView ledger,R8MacRootLedgerAccounting.Result accounting,R8MacGuard.NativeRootGate gate,R8ActorLedger.ActorRecord root,R8NativeManagedLedgerBacking.DarwinLoaderMaterial material,R8GuardChannel.Ref actualAnchorPublication,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+            return coordinator().completeTarget(prepared,lease,reservation,ledger,accounting,gate,root,material,actualAnchorPublication,check);
+        }
+        @Override public synchronized void settlementAccepted(LeaseIdentity lease,R8ProtectedNativeManagedPlan.Receipt settlement,R8NativeSidecars.Gate finalGate,long nextIdentity){
+            coordinator().settlementAccepted(lease,settlement,finalGate,nextIdentity);
+        }
     }
     private final Supplier<R8GuardSupervisor> supervisor;private final AdmissionProducer producer;
     R8NativeManagedAuthority(Supplier<R8GuardSupervisor> supervisor,AdmissionProducer producer){this.supervisor=Objects.requireNonNull(supervisor);this.producer=Objects.requireNonNull(producer);}

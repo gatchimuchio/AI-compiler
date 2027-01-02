@@ -1,0 +1,59 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_187",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "source_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "prior_checkpoint_sha256": "429096b353a8362c070256246e80f6c052a410e9a501903bbd560ddbd540c0a1",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8NativeManagedLedgerBacking.java",
+      "sha256": "95665443a83192548def3a953dea21f01edaad65ec30a7d482a9fb72566c33ff"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeManagedAuthority.java",
+      "sha256": "4b0848c9af31a82a0fd81ef2a30d619d205f262c8911bfa2ee42dd2ceee87622"
+    },
+    {
+      "path": "src/main/java/aic/R8MacStartupCoordinator.java",
+      "sha256": "7259bf5c8185765b1388605721a6fbf3167bb36b4959b506dea7d6bbe6928962"
+    },
+    {
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl",
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a"
+    },
+    {
+      "path": "docs/r8-design/DP20_NativeAccountingContract.jsonl",
+      "sha256": "501258a51ca36af787a0dea614707d71ced75e26272adb7b28f80000e70d115a"
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_186.json",
+      "sha256": "429096b353a8362c070256246e80f6c052a410e9a501903bbd560ddbd540c0a1"
+    }
+  ],
+  "construction": {
+    "summary": "Accepted Darwin managed settlement now verifies the final mapped ledger snapshot and propagates its remaining native-step gate and next identity to the same run-wide admission used for subsequent native work. This is source-construction evidence only.",
+    "state": "DARWIN_RUN_WIDE_NATIVE_STEP_SETTLEMENT_PROPAGATION"
+  },
+  "build": {
+    "command": "bash ./build.sh",
+    "toolchain": "Microsoft OpenJDK 17.0.20.1",
+    "artifact": {
+      "bytes": 20487752,
+      "path": "build/aic.jar",
+      "sha256": "f451517b3447f507a421f1a5acd28378bbeaca6aa6246b7c131d66aa5341ebe4"
+    },
+    "exit_code": 0
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Darwin installed native admission remains unavailable in R8InstalledGuardRuntime, so the product runtime path is not connected end to end.",
+    "Darwin callback dispatch, native effect execution, typed terminal settlement and complete D20 reconciliation remain incomplete.",
+    "The complete 4 artifact by 7 target link, loader, relocation, ABI, runtime service and native-consumer paths remain incomplete.",
+    "Native product execution and independent quality remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

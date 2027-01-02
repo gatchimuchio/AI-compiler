@@ -182,16 +182,19 @@ final class R8WindowsSupervisorPeer {
         if(image!=null)same(image,identity.image(),"Actual process image differs");
     }
     private static Map<String,Object> actualControlMachine(Win w,MemoryAddress self,R8HostProviders.HostFacts facts){
-        require(facts.controlArchitecture()==facts.nativeArchitecture()&&facts.nativeArchitecture()!=R8HostProviders.Architecture.RISCV64,
-                "Approved Windows supervisor must use the native target architecture");
+        require(R8HostProviders.windowsControlRouteAllowed(facts.controlArchitecture(),facts.nativeArchitecture()),
+                "Approved Windows supervisor control ABI and native machine route unavailable");
         int expected=switch(facts.nativeArchitecture()){
             case X86_64->0x8664;case AARCH64->0xaa64;default->throw blocked("Actual Windows native machine outside approved scope");
+        };
+        int expectedProcess=facts.controlArchitecture()==facts.nativeArchitecture()?0:switch(facts.controlArchitecture()){
+            case X86_64->0x8664;case AARCH64->0xaa64;default->throw blocked("Actual Windows control machine outside approved scope");
         };
         try(ResourceScope s=ResourceScope.newConfinedScope()){
             MemorySegment process=mem(4,s),host=mem(4,s);w.ok("IsWow64Process2",self,process.address(),host.address());
             int processMachine=Short.toUnsignedInt(MemoryAccess.getShort(process)),nativeMachine=Short.toUnsignedInt(MemoryAccess.getShort(host));
-            require(nativeMachine==expected&&processMachine==0,
-                    "Actual native Windows control process or physical host differs");
+            require(nativeMachine==expected&&processMachine==expectedProcess,
+                    "Actual Windows control process or physical host differs from the approved route");
             return Json.obj("process_machine",Integer.toUnsignedString(processMachine),"native_machine",Integer.toUnsignedString(nativeMachine));
         }
     }
@@ -434,7 +437,7 @@ final class R8WindowsSupervisorPeer {
             case RISCV64->false;
         };
         require(claim.host()==R8Product.Host.WINDOWS&&Runtime.version().feature()==17
-                &&nativeJava&&facts.controlArchitecture()==facts.nativeArchitecture()
+                &&nativeJava&&R8HostProviders.windowsControlRouteAllowed(facts.controlArchitecture(),facts.nativeArchitecture())
                 &&claim.installation().facilities() instanceof R8HostProviders.WindowsFacilities,
                 "Actual qualified native Windows Java17 supervisor required");
         var windows=(R8HostProviders.WindowsFacilities)claim.installation().facilities();

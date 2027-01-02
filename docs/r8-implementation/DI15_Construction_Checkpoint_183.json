@@ -1,0 +1,71 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_183",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "source_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "prior_checkpoint_sha256": "db44d68ecadc260db4df0c21bc3b139828272339a91643d420ca35eb2f00359a",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8MacStartupCoordinator.java",
+      "sha256": "ae46a8fde6f9265ddb7b0965a641ad596888937d31ab6711fcc297dbd67d5bd0"
+    },
+    {
+      "path": "src/main/java/aic/R8MacGuard.java",
+      "sha256": "2ffacd628bedf6f05efa010caaa9a8ce9b8b300423c6e021148b6cb0ce5f5f4b"
+    },
+    {
+      "path": "src/main/java/aic/R8MacInstalledRuntimeTables.java",
+      "sha256": "6e3afaaf5c0473e5e3634df4b4b48000023c4597a31f185f4e343800313af2a3"
+    },
+    {
+      "path": "src/main/java/aic/R8MacRuntimeBackings.java",
+      "sha256": "b1067130e0b3ab2e75dddd1f7aaa8c9b3c1e5b5045f559a52a8145289dc4a035"
+    },
+    {
+      "path": "docs/r8/02_AICompiler_R8_設計仕様.jsonl",
+      "sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f"
+    },
+    {
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl",
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalLinkAndObservationContract.jsonl",
+      "sha256": "7e5e1b5b1bc514b34fc29d433a8609466c54278bebb373bea8d0abec1b0d94ea"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStartupHelperGuardContract.jsonl",
+      "sha256": "22c672fd3be15a2656bb2c0606864949745574c088655ec2c536a31aff427510"
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_182.json",
+      "sha256": "db44d68ecadc260db4df0c21bc3b139828272339a91643d420ca35eb2f00359a"
+    }
+  ],
+  "construction": {
+    "state": "DARWIN_EFFECT_FREE_STARTUP_ENDPOINT_BOUND",
+    "summary": "Darwin completeTarget now binds and returns the protected startup endpoint when the selected service-site set is empty. The endpoint carries the observed loader, runtime, memory, ledger custody/meter, receipt and startup-call-source references. ABI call/return evidence is observed only after the native release path and was not executed here. Runs with selected service sites remain fail-closed until their guarded callback/effect dispatcher and terminal settlement are connected."
+  },
+  "build": {
+    "command": "wsl.exe bash -lc (JDK 17.0.21.1; bash ./build.sh)",
+    "artifact": {
+      "path": "build/aic.jar",
+      "bytes": 20482442,
+      "sha256": "1c648764eae645da1275f6e7fbc866da210b9f3e757e67626173adc723824b46"
+    },
+    "jdk": "17.0.21.1",
+    "exit_code": 0
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Connect and observe guarded Darwin callback dispatch for selected POSIX file and owned-stream services, including typed adapter settlement and terminal reconciliation.",
+    "Complete the 4 artifact by 7 target link, loader, relocation, ABI and native-consumer paths.",
+    "Observe the Darwin ABI call/return witness on an actual native target.",
+    "Native product execution and independent quality remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

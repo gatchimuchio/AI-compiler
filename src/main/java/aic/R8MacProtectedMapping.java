@@ -281,6 +281,98 @@ final class R8MacProtectedMapping {
             observe(check);permit.verify();return actual;
         }catch(RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
     }
+    /** Mutate only the selected shared ledger after the Darwin guard has
+     * captured the exact wait4 terminal boundary and proved the child reaped. */
+    synchronized <T>R8NativeLedgerReservationAccess.Result<T> terminalMutation(
+            R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,Ref boundary,
+            R8MacGuard.NativeRootGate.TerminalPermit permit,
+            R8NativeBootstrapHeap.LocalLedgerTransaction transaction,
+            R8NativeLedgerReservationAccess.Mutation<T> mutation,
+            R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        try{
+            verifyTerminalBoundary(heap,supervisor,boundary,permit);observe(check);
+            Map<String,Object> proof=supervisor.readNativeAdmissionContent(transaction.evidence());
+            require("ACTUAL_DARWIN_NATIVE_TERMINAL_LEDGER_TRANSACTION".equals(proof.get("kind"))
+                    &&boundary.wire().equals(proof.get("actual_terminal_boundary_ref"))
+                    &&heap.lease().leaseId().equals(proof.get("lease_id"))
+                    &&allocation.receipt().wire().equals(proof.get("allocation_ref")),
+                    "Actual Darwin terminal ledger mutation authority differs");
+            var result=R8NativeLedgerReservationAccess.perform(transaction,allocation,mutation,check,
+                    (offset,count)->memory.asSlice(offset,count).toByteArray(),
+                    (offset,value)->memory.asSlice(offset,value.length).copyFrom(MemorySegment.ofArray(value)));
+            observe(check);verifyTerminalBoundary(heap,supervisor,boundary,permit);return result;
+        }catch(RuntimeException|LinkageError|R8ExecutionGuard.GuardFailure failure){throw unresolved(failure);}
+    }
+    /** Compare-and-write a selected runtime acknowledgement word after the
+     * exact Darwin process-retirement boundary. The transaction reserves only
+     * the caller-selected span and is re-read across the full local mapping. */
+    synchronized void terminalCompareAndWrite(R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,Ref boundary,
+                                               R8MacGuard.NativeRootGate.TerminalPermit permit,Region region,long offset,
+                                               String role,byte[] expected,byte[] update,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        Objects.requireNonNull(expected);Objects.requireNonNull(update);
+        require(expected.length==update.length&&expected.length>0&&region.allocation().equals(allocation)
+                &&offset>=0&&offset<=region.bytes()-expected.length,
+                "Actual Darwin terminal compare-and-write extent differs");
+        boolean allowed=role.equals("COMMON_LEDGER")&&offset==R8NativeSidecars.fieldOffset("LedgerDirectoryPrefix","next_identity")&&expected.length==8
+                ||role.equals("NATIVE_OUTCOME_DIRECTORY")&&offset==R8NativeActorLowering.offset(R8NativeActorLowering.OUTCOMES,"retained_through")&&expected.length==16;
+        require(allowed,"Actual Darwin terminal compare-and-write outside runtime acknowledgement fields");
+        byte[] before=terminalRead(region,offset,expected.length,permit,check);
+        require(Arrays.equals(before,expected),"Actual Darwin terminal compare-and-write prior bytes differ");
+        var span=new R8NativeLedgerReservationAccess.Span(region,offset,expected.length);
+        Ref evidence=supervisor.retainMetadata("darwin-terminal-runtime-acknowledgement",Json.obj(
+                "kind","ACTUAL_DARWIN_NATIVE_TERMINAL_LEDGER_TRANSACTION",
+                "identity",heap.binding().plan().identity(),"lease_id",heap.lease().leaseId(),
+                "allocation_ref",allocation.receipt().wire(),"actual_terminal_boundary_ref",boundary.wire(),
+                "phase","OUTCOME_RETENTION_ACKNOWLEDGEMENT","role",role,
+                "fields",List.of(Json.obj("address",region.address().add(BigInteger.valueOf(offset)).toString(),
+                        "offset",Long.toString(offset),"bytes",Integer.toString(expected.length),
+                        "before_sha256",Archive.sha256(expected),"after_sha256",Archive.sha256(update)))));
+        var transaction=new R8NativeBootstrapHeap.LocalLedgerTransaction(
+                R8NativeBootstrapHeap.LocalTransactionKind.SETTLE,allocation,List.of(region),List.of(span),evidence);
+        var result=terminalMutation(heap,supervisor,boundary,permit,transaction,access->{
+            require(Arrays.equals(access.read(region,offset,expected.length),expected),
+                    "Actual Darwin terminal acknowledgement changed before write");
+            access.write(span,update);access.fence();return Boolean.TRUE;
+        },check);
+        require(result.actualFullBackingSha256()!=null&&!result.actualFullBackingSha256().isBlank(),
+                "Actual Darwin terminal acknowledgement full-backing readback missing");
+        require(Arrays.equals(terminalRead(region,offset,update.length,permit,check),update),
+                "Actual Darwin terminal acknowledgement write readback differs");
+    }
+    private void verifyTerminalBoundary(R8NativeBootstrapHeap heap,R8GuardSupervisor supervisor,Ref boundary,
+                                        R8MacGuard.NativeRootGate.TerminalPermit permit)throws R8ExecutionGuard.GuardFailure{
+        require((state==State.LOCALLY_PUBLISHED||state==State.ALLOCATED)&&peer!=null
+                &&request.binding().equals(heap.binding())&&permit.gate().evidence().equals(peer.actual().gateProof())
+                &&permit.gate().root().birth().identity().equals(peer.actual().root()),
+                "Actual Darwin published target backing unavailable at terminal boundary");
+        supervisor.verifyControllerNativeProof(boundary);permit.verify();Map<String,Object> proof=supervisor.readNativeAdmissionContent(boundary);
+        require("ACTUAL_DARWIN_NATIVE_TERMINAL_BACKING_CAPTURE".equals(proof.get("kind"))
+                &&heap.lease().runId().equals(proof.get("run_id"))
+                &&heap.lease().operationId().equals(proof.get("operation_id"))
+                &&heap.lease().leaseId().equals(proof.get("lease_id"))
+                &&permit.gate().evidence().wire().equals(proof.get("actual_root_gate_ref"))
+                &&permit.gate().root().birth().observation().wire().equals(proof.get("actual_root_birth_ref"))
+                &&Boolean.TRUE.equals(proof.get("physical_root_reaped")),
+                "Actual Darwin terminal owner or wait4 boundary differs");
+        Ref actorBoundary=permit.actorBoundary();supervisor.verifyControllerNativeProof(actorBoundary);
+        Map<String,Object> retired=supervisor.readNativeAdmissionContent(actorBoundary);
+        require("ACTUAL_DARWIN_NATIVE_TERMINAL_BOUNDARY".equals(retired.get("kind"))
+                &&heap.lease().runId().equals(retired.get("run_id"))
+                &&heap.lease().operationId().equals(retired.get("operation_id"))
+                &&heap.lease().leaseId().equals(retired.get("lease_id"))
+                &&boundary.wire().equals(retired.get("actual_wait4_backing_capture_ref"))
+                &&permit.gate().evidence().wire().equals(retired.get("actual_root_gate_ref"))
+                &&permit.gate().root().birth().observation().wire().equals(retired.get("actual_root_birth_ref"))
+                &&Boolean.TRUE.equals(retired.get("actual_all_target_actors_retired")),
+                "Actual Darwin ledger transaction lacks the matching exact root-retirement boundary");
+        List<Map<String,Object>> selected=Json.array(proof.get("actual_selected_shared_backing_readbacks")).stream().map(Json::object)
+                .filter(row->allocation.receipt().wire().equals(row.get("allocation_ref"))).toList();
+        require(selected.size()==1&&peer.observed().wire().equals(selected.get(0).get("actual_target_mapping_ref"))
+                &&actual.address().toString().equals(selected.get(0).get("actual_region_address"))
+                &&Long.toString(actual.mappedBytes()).equals(selected.get(0).get("actual_region_bytes")),
+                "Actual Darwin terminal capture does not contain this exact shared allocation");
+        permit.verify();
+    }
     synchronized byte[] liveRead(Region region,long offset,int bytes,R8MacGuard.NativeRootGate.LivePermit permit,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         require(peer!=null&&state!=State.UNKNOWN&&state!=State.RETIRED&&peer.actual().gateProof().equals(permit.gate().evidence())&&region.allocation().equals(allocation)&&offset>=0&&bytes>0&&offset<=region.bytes()-bytes,"Actual Darwin live protected read custody differs");
         long at=Math.addExact(region.address().subtract(allocation.base()).longValueExact(),offset);require(at>=0&&at<=allocation.mappedBytes()-bytes,"Actual Darwin live protected read extent differs");

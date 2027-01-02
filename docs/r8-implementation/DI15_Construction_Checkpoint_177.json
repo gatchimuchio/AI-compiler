@@ -1,0 +1,52 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-177",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "source_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "prior_checkpoint_sha256": "b40847913b92a262dd3f284c75a251ac7157e833adc29823ebdb09059c5137bc",
+  "source_refs": [
+    {
+      "sha256": "f4201fb3961b15fe0cbe2be1c45d53692330da8bc74fd678cc7af9cc99e2e169",
+      "path": "src/main/java/aic/R8MacBootstrapPins.java"
+    },
+    {
+      "sha256": "b7221209021a712bed3f2ec3640b9f5504998fd785aa646fdd4855892954f9fd",
+      "path": "src/main/java/aic/R8MacNative.java"
+    },
+    {
+      "sha256": "e756fa1d639650c46b8ecbe5510ae9482333a4a6677f75e989c444bd47e1bae2",
+      "path": "docs/r8-design/DP15_NativeTLSAccessRecipes.jsonl"
+    },
+    {
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a",
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl"
+    }
+  ],
+  "construction": {
+    "summary": "Removed the additional T-MA NEON state pin and preservation path. The adopted DP15 Darwin TLV recipe permits the ordinary ABI caller-clobber set. Existing general-register restore and T-MX extended-state preservation remain.",
+    "state": "DARWIN_TLV_CALL_USES_ADOPTED_CALLER_CLOBBER"
+  },
+  "build": {
+    "exit_code": 0,
+    "artifact": {
+      "sha256": "535a459675f4654958e7660ac6513f21d2acab0cbb229be12b917bcfc000fb5e",
+      "bytes": 20455349,
+      "path": "build/aic.jar"
+    },
+    "command": "bash ./build.sh",
+    "jdk": "17.0.20.1"
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Complete and trace the adopted 4 artifact by 7 target LinkProfile, RuntimeProfile, NativeObservation, link, loader, relocation, ABI, and native-consumer coverage.",
+    "Complete target-specific linker, loader, runtime initialization, and the adopted memory, float, exception, thread, and effect service paths with authorization, limit, and result handling.",
+    "Complete the required native consumer and observation paths for all applicable target and artifact combinations.",
+    "Native product execution and independent quality remain NOT_RUN."
+  ],
+  "external_references": [],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

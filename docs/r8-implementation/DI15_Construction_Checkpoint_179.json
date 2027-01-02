@@ -1,0 +1,62 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-179",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "source_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "prior_checkpoint_sha256": "90ca1b5c11e34e745af9457b1638c68a89d540d3f2842c7f592d720df476c008",
+  "source_refs": [
+    {
+      "sha256": "c82530a69b909a2fc439bedb9b48c3d582edb9f3cd8d5397d022af1a1f03dfe5",
+      "path": "src/main/java/aic/R8MacGuard.java"
+    },
+    {
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a",
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl"
+    },
+    {
+      "sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "path": "docs/r8/02_AICompiler_R8_設計仕様.jsonl"
+    },
+    {
+      "sha256": "7e5e1b5b1bc514b34fc29d433a8609466c54278bebb373bea8d0abec1b0d94ea",
+      "path": "docs/r8-design/DP15_FinalLinkAndObservationContract.jsonl"
+    },
+    {
+      "sha256": "90ca1b5c11e34e745af9457b1638c68a89d540d3f2842c7f592d720df476c008",
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_178.json"
+    }
+  ],
+  "construction": {
+    "state": "DARWIN_WAIT4_SIGNAL_CLASSIFICATION_BOUNDED_TO_ADOPTED_SIGNAL_SET",
+    "summary": "Darwin wait4 terminal evidence now reports SIGNAL only for signal values 1 through 31, the signal IDs defined by the adopted Darwin signal namespace. Stopped wait status and out-of-range signal values remain UNKNOWN with the actual wait status preserved. This implements the D15 requirement that an unidentified signal cannot be classified as SIGNAL."
+  },
+  "build": {
+    "command": "bash ./build.sh",
+    "artifact": {
+      "path": "build/aic.jar",
+      "bytes": 20460387,
+      "sha256": "de749c5448faaf143c5bcf5bf466aa17839e23f6b07641bc5929d2fbdd71308b"
+    },
+    "jdk": "17.0.20.1",
+    "exit_code": 0
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Complete and trace the adopted 4 artifact by 7 target LinkProfile, RuntimeProfile, NativeObservation, link, loader, relocation, ABI, and native-consumer coverage.",
+    "Complete target-specific linker, loader, runtime initialization, and the adopted memory, float, exception, thread, and effect service paths with authorization, limit, and result handling.",
+    "Connect Darwin selected service sources to an actual service terminal/provider and complete native consumer/observation paths for all applicable target and artifact combinations.",
+    "Complete Darwin terminal settlement and actual native startup effect authority.",
+    "Native product execution and independent quality remain NOT_RUN."
+  ],
+  "external_references": [
+    {
+      "url": "https://github.com/apple-oss-distributions/xnu/blob/main/bsd/sys/signal.h",
+      "use": "Darwin __DARWIN_NSIG definition and signal IDs; the header defines 32 including signal zero."
+    }
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

@@ -12,6 +12,7 @@ import java.util.*;
 
 /** Actual supervisor reservation and durable evidence drain for the adopted private-call receipt directory. */
 final class R8NativeReceiptRetention {
+    private static final int PRIVATE_PHASE_HEADER=R8WindowsPrivatePhaseCapture.HEADER,PRIVATE_PHASE_ROW=R8WindowsPrivatePhaseCapture.ROW;
     record SlotDemand(long maximumBytes,long maximumWriteBytes,long maximumRecords){
         SlotDemand{require(maximumBytes>0&&maximumWriteBytes>=maximumBytes&&maximumRecords>0,"Invalid bounded receipt retention slot demand");}
     }
@@ -351,6 +352,68 @@ final class R8NativeReceiptRetention {
             }else require(acknowledged.isEmpty()&&attemptedTickets.isEmpty(),"Actual virgin receipt backing conflicts with observed tickets");
             Ref closure=supervisor.retainMetadata("linux-private-call-retention-closure",Json.obj("kind","ACTUAL_NATIVE_PRIVATE_CALL_RETENTION_CLOSURE","identity",binding.plan().identity(),"lease_id",heap.lease().leaseId(),"retention_reservation_ref",reservation.wire(),"target_grant_ref",target.observed().wire(),"retention_admission_ref",admission.wire(),"actual_terminal_boundary_ref",terminalBoundary.wire(),"actual_live_capture_ref",liveCapture.wire(),"actual_virgin_directory",virgin,"all_native_receipts_known_and_retained",true,"native_receipt_admissions_closed",true,"acknowledged_tickets",acknowledged.values().stream().sorted(Comparator.comparing((Ack a)->a.ticket().identity()).thenComparing(a->a.ticket().generation())).map(Ack::wire).toList(),"unused_slot_artifact_ids",slots.stream().filter(x->!x.attempted).map(x->x.actual.artifact()).toList()));finishKnown(closure);return true;
         }catch(RuntimeException unresolved){holdUnknown();return false;}
+    }
+    /** Close Darwin private-call retention only after the reaped-process backing capture
+     * is reconciled byte-for-byte with the shared receipt population and prior durable ACKs. */
+    synchronized Ref finishDarwinQuiescent(Ref terminalBoundary,Ref terminalCapture,byte[] directory,byte[] rows,byte[] phase){
+        require(binding.grant().host()==R8Product.Host.MACOS&&state==State.ACTIVE,"Actual Darwin private receipt endpoint not active");
+        try{
+            supervisor.verifyControllerNativeProof(terminalBoundary);Map<String,Object> boundary=supervisor.readNativeAdmissionContent(terminalBoundary);
+            same(boundary,"kind","ACTUAL_DARWIN_NATIVE_TERMINAL_BOUNDARY");same(boundary,"run_id",binding.plan().identity().get("run_id"));
+            same(boundary,"operation_id",binding.plan().operationId());same(boundary,"lease_id",heap.lease().leaseId());
+            same(boundary,"actual_all_target_actors_retired",true);same(boundary,"actual_wait4_backing_capture_ref",terminalCapture.wire());
+            Map<String,Object> captured=proof(terminalCapture,"ACTUAL_DARWIN_NATIVE_TERMINAL_BACKING_CAPTURE");
+            same(captured,"operation_id",binding.plan().operationId());same(captured,"physical_root_reaped",true);same(captured,"actual_direct_children_quiescent",true);
+            require(directory.length==R8NativePrivateReceipts.directoryBytes()&&rows.length==target.prepared().records().bytes()
+                    &&phase.length==target.prepared().retention().bytes(),"Actual Darwin private receipt backing extent differs");
+            require(Arrays.equals(directory,capturedBacking(captured,"PRIVATE_CALL_DIRECTORY",target.prepared().directory()))
+                    &&Arrays.equals(rows,capturedBacking(captured,"PRIVATE_CALL_RECORDS",target.prepared().records()))
+                    &&Arrays.equals(phase,capturedBacking(captured,"PRIVATE_CALL_RETENTION",target.prepared().retention())),
+                    "Actual Darwin terminal shared receipt bytes differ from retained wait4 capture");
+            boolean virgin=allZero(directory)&&allZero(rows)&&allZero(phase);Set<BigInteger> ticketPopulation=new HashSet<>();
+            if(!virgin){
+                require(Arrays.equals(Arrays.copyOfRange(directory,0,8),"AICPCD1\0".getBytes(StandardCharsets.US_ASCII))&&directory.length==168,"Actual Darwin receipt directory initialization unavailable");
+                exact(directory,16,binding.runtime().runtimeInstance());exact(directory,24,binding.runtime().ledgerId());exact(directory,32,binding.runtime().generation());exact(directory,40,binding.runtime().authorityId());
+                exact(directory,48,target.memoryGeneration());exact(directory,56,target.prepared().directoryIdentity());exact(directory,72,target.prepared().directory().allocation().charge());
+                exact(directory,80,target.prepared().tableIdentity());exact(directory,88,1);require(read(directory,104).equals(target.records()),"Actual Darwin receipt table moved outside observed backing");
+                exact(directory,112,target.prepared().capacity());exact(directory,120,R8NativePrivateReceipts.recordBytes(1));exact(directory,128,target.prepared().records().bytes());exact(directory,136,target.prepared().records().allocation().charge());
+                require(phase.length>=PRIVATE_PHASE_HEADER,"Actual Darwin phase retention header unavailable");exact(phase,16,target.prepared().retention().bytes());
+                exact(phase,24,binding.runtime().runtimeInstance());exact(phase,32,binding.runtime().ledgerId());exact(phase,40,binding.runtime().generation());exact(phase,48,binding.runtime().authorityId());
+                exact(phase,56,target.prepared().retentionAuthority());exact(phase,64,target.prepared().retention().allocation().charge());exact(phase,72,slots.size());exact(phase,88,2);
+                int used=read(phase,80).intValueExact();require(used>=0&&(long)PRIVATE_PHASE_HEADER+(long)PRIVATE_PHASE_ROW*used<=phase.length,"Actual Darwin native retention extent exceeded");
+                for(int i=0;i<used;){int at=PRIVATE_PHASE_HEADER+i*PRIVATE_PHASE_ROW;long kind=read(phase,at+8).longValueExact();if(kind==4){
+                        require(i+R8WindowsPrivatePhaseCapture.GROUP_ROWS<=used&&read(phase,at+16).longValueExact()==2,"Actual Darwin private receipt phase remains unresolved");
+                        BigInteger ticket=read(phase,at+72);positive(ticket);require(ticketPopulation.add(ticket),"Duplicate actual Darwin retained private ticket");i+=R8WindowsPrivatePhaseCapture.GROUP_ROWS;
+                    }else i++;}
+                int stride=Math.toIntExact(R8NativePrivateReceipts.recordBytes(1));
+                for(int offset=0;offset<rows.length;offset+=stride){byte[] row=Arrays.copyOfRange(rows,offset,offset+stride);if(allZero(row))continue;Ticket ticket=new Ticket(read(row,0),read(row,8));Ack ack=acknowledged.get(ticket);
+                    require(ack!=null&&ticketPopulation.contains(ticket.identity())&&ack.identity().equals(read(row,1040)),"Actual Darwin private ticket has no durable acknowledgement");}
+                require(ticketPopulation.equals(acknowledged.keySet().stream().map(Ticket::identity).collect(java.util.stream.Collectors.toSet())),"Actual Darwin ticket population has unretained phase evidence");
+            }else require(acknowledged.isEmpty()&&attemptedTickets.isEmpty(),"Actual virgin Darwin receipt backing conflicts with observed tickets");
+            Ref directoryRef=supervisor.retainNativeWitnessBytes("darwin-native-private-directory-at-terminal","application/octet-stream",directory);
+            Ref rowsRef=supervisor.retainNativeWitnessBytes("darwin-native-private-rows-at-terminal","application/octet-stream",rows);
+            Ref phaseRef=supervisor.retainNativeWitnessBytes("darwin-native-private-phase-log-at-terminal","application/octet-stream",phase);
+            Ref closure=supervisor.retainMetadata("darwin-private-call-retention-closure",Json.obj("kind","ACTUAL_NATIVE_PRIVATE_CALL_RETENTION_CLOSURE","identity",binding.plan().identity(),
+                    "lease_id",heap.lease().leaseId(),"retention_reservation_ref",reservation.wire(),"target_grant_ref",target.observed().wire(),"retention_admission_ref",admission.wire(),
+                    "actual_terminal_boundary_ref",terminalBoundary.wire(),"actual_terminal_backing_capture_ref",terminalCapture.wire(),"actual_directory_ref",directoryRef.wire(),
+                    "actual_rows_ref",rowsRef.wire(),"actual_phase_log_ref",phaseRef.wire(),"actual_virgin_directory",virgin,"all_native_receipts_known_and_retained",true,
+                    "native_receipt_admissions_closed",true,"actual_receipts_closed",true,"acknowledged_tickets",acknowledged.values().stream()
+                            .sorted(Comparator.comparing((Ack a)->a.ticket().identity()).thenComparing(a->a.ticket().generation())).map(Ack::wire).toList(),
+                    "unused_slot_artifact_ids",slots.stream().filter(x->!x.attempted).map(x->x.actual.artifact()).toList()));
+            finishKnown(closure);return closure;
+        }catch(RuntimeException unresolved){holdUnknown();throw unresolved;}
+    }
+    private byte[] capturedBacking(Map<String,Object> capture,String role,Backing expected){
+        List<Map<String,Object>> found=Json.array(capture.get("actual_selected_shared_backing_readbacks")).stream().map(Json::object)
+                .filter(row->role.equals(row.get("role"))).toList();require(found.size()==1,"Actual Darwin terminal private backing role absent or repeated: "+role);
+        Map<String,Object> row=found.get(0);same(row,"allocation_ref",expected.allocation().receipt().wire());same(row,"actual_region_address",expected.allocation().base().toString());
+        same(row,"actual_region_bytes",Long.toString(expected.bytes()));require(expected.bytes()<=Integer.MAX_VALUE,"Actual Darwin captured private backing exceeds addressable evidence extent");
+        byte[] result=new byte[Math.toIntExact(expected.bytes())];List<Map<String,Object>> chunks=Json.array(row.get("actual_local_shared_readbacks")).stream().map(Json::object)
+                .sorted(Comparator.comparingLong(chunk->R8Budget.unsigned(chunk.get("offset")))).toList();long offset=0;
+        for(Map<String,Object> chunk:chunks){long actualOffset=R8Budget.unsigned(chunk.get("offset"));long size=R8Budget.unsigned(chunk.get("size_bytes"));require(actualOffset==offset&&size>0&&size<=result.length-offset,"Actual Darwin captured private backing chunk extent differs");
+            Ref bytesRef=Ref.read(chunk.get("actual_bytes_ref"));supervisor.verifyControllerNativeProof(bytesRef);byte[] bytes=supervisor.readNativeAdmissionBytes(bytesRef);
+            require(bytes.length==size,"Actual Darwin retained private backing chunk length differs");System.arraycopy(bytes,0,result,Math.toIntExact(offset),bytes.length);offset=Math.addExact(offset,size);}
+        require(offset==expected.bytes(),"Actual Darwin captured private backing has a gap");return result;
     }
     private static boolean allZero(byte[] bytes){for(byte b:bytes)if(b!=0)return false;return true;}
     synchronized void cancelLinuxBeforeTarget(){require(binding.grant().host()==R8Product.Host.LINUX&&state==State.RESERVED,"Actual unexposed Linux receipt retention unavailable");Ref proof=supervisor.retainMetadata("linux-private-call-retention-unused",Json.obj("kind","ACTUAL_NATIVE_PRIVATE_CALL_RETENTION_PROVED_UNUSED","identity",binding.plan().identity(),"lease_id",heap.lease().leaseId(),"retention_reservation_ref",reservation.wire(),"actual_target_retention_endpoint_unpublished",true,"actual_native_receipt_effect_unstarted",true,"unused_slot_artifact_ids",slots.stream().map(x->x.actual.artifact()).toList()));cancelBeforeTarget(proof);}

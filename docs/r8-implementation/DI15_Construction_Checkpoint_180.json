@@ -1,0 +1,62 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-180",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "source_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "prior_checkpoint_sha256": "ab17ea86abbde1376fa995bca68e7f0d194db433f0670bacec101b64d8bf75e4",
+  "source_refs": [
+    {
+      "sha256": "f54082346fa256c9d4782fd34317634edb92472665f4102d7870449db3f255da",
+      "path": "src/main/java/aic/R8MacServiceTerminalBootstrap.java"
+    },
+    {
+      "sha256": "f6b9d48e1d3fd8317e3b9d8917f1aef5dd3d745634d8f17fe3bcbb5ed4f0f8b2",
+      "path": "src/main/java/aic/R8MacInstalledRuntimeTables.java"
+    },
+    {
+      "sha256": "1537219296608bae3f7adae14d8b68f209d3da487d6980028326ab36660d01a0",
+      "path": "src/main/java/aic/R8MacStartupCoordinator.java"
+    },
+    {
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a",
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl"
+    },
+    {
+      "sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "path": "docs/r8/02_AICompiler_R8_設計仕様.jsonl"
+    },
+    {
+      "sha256": "7e5e1b5b1bc514b34fc29d433a8609466c54278bebb373bea8d0abec1b0d94ea",
+      "path": "docs/r8-design/DP15_FinalLinkAndObservationContract.jsonl"
+    },
+    {
+      "sha256": "ab17ea86abbde1376fa995bca68e7f0d194db433f0670bacec101b64d8bf75e4",
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_179.json"
+    }
+  ],
+  "construction": {
+    "state": "DARWIN_SELECTED_SERVICE_TERMINAL_CONNECTED",
+    "summary": "The Darwin startup path now sends retained selected service sources into a protected service-terminal bootstrap. It preallocates provider roots and terminal backing, publishes the directory, index and provider rows with protected readback, records provider registrations, and binds the resulting service endpoint into native runtime initialization. T-MX and T-MA source admission is target-scoped. Callback installation remains PENDING_LOADER_GATE."
+  },
+  "build": {
+    "command": "bash ./build.sh",
+    "artifact": {
+      "path": "build/aic.jar",
+      "bytes": 20474441,
+      "sha256": "7392d5fc16f7589a26fc2139c2d5fa8c22cbe0331e95a16912e3b30f8423b26e"
+    },
+    "jdk": "17.0.20.1",
+    "exit_code": 0
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Darwin loader-gate callback binding, actual POSIX rooted-file and owned-stream effect dispatch, typed adapter settlement, and terminal reconciliation remain incomplete. The startup coordinator still blocks payload start while these authorities are unavailable.",
+    "Complete and trace the adopted 4 artifact by 7 target link, loader, relocation, ABI, native-consumer, and observation paths.",
+    "Native product execution and independent quality remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

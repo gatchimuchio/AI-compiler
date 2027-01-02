@@ -1,0 +1,70 @@
+{
+  "schema": "AIC.R8.ImplementationCheckpoint/1",
+  "id": "DI15-NATIVE-CONSTRUCTION-182",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "source_commit": "68d54166a07c3bab337f00c5c935d083993421be",
+  "prior_checkpoint_sha256": "d61f17a1e05bc42a52b7701e6563a128c09680bceef97575b4ab94ce1e29d869",
+  "source_refs": [
+    {
+      "sha256": "b1067130e0b3ab2e75dddd1f7aaa8c9b3c1e5b5045f559a52a8145289dc4a035",
+      "path": "src/main/java/aic/R8MacRuntimeBackings.java"
+    },
+    {
+      "sha256": "127aba80118e7f49ec61abdde664a709586ea57b109fa8709b161ade5fd386ba",
+      "path": "src/main/java/aic/R8MacGuard.java"
+    },
+    {
+      "sha256": "6e3afaaf5c0473e5e3634df4b4b48000023c4597a31f185f4e343800313af2a3",
+      "path": "src/main/java/aic/R8MacInstalledRuntimeTables.java"
+    },
+    {
+      "sha256": "81d7303746a7e77f10d375539315dd99928fcb60456ff276d98a056bac9682eb",
+      "path": "src/main/java/aic/R8MacStartupCoordinator.java"
+    },
+    {
+      "sha256": "f54082346fa256c9d4782fd34317634edb92472665f4102d7870449db3f255da",
+      "path": "src/main/java/aic/R8MacServiceTerminalBootstrap.java"
+    },
+    {
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a",
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl"
+    },
+    {
+      "sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "path": "docs/r8/02_AICompiler_R8_設計仕様.jsonl"
+    },
+    {
+      "sha256": "7e5e1b5b1bc514b34fc29d433a8609466c54278bebb373bea8d0abec1b0d94ea",
+      "path": "docs/r8-design/DP15_FinalLinkAndObservationContract.jsonl"
+    },
+    {
+      "sha256": "d61f17a1e05bc42a52b7701e6563a128c09680bceef97575b4ab94ce1e29d869",
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_181.json"
+    }
+  ],
+  "construction": {
+    "state": "DARWIN_TERMINAL_CAPTURE_BUDGET_PREADMITTED",
+    "summary": "A single role predicate now defines which Darwin runtime backings are captured after wait4, including the service terminal and NATIVE_SERVICE provider/counted-cell regions. Before payload admission, runtime-table preallocation sums those selected backing extents with the exact common-ledger reservation and rejects a total above the adopted artifact_bytes cap. The same predicate drives registration and the preflight measurement."
+  },
+  "build": {
+    "command": "bash ./build.sh",
+    "artifact": {
+      "path": "build/aic.jar",
+      "bytes": 20475178,
+      "sha256": "813678efe68d33f3ea5874a50642efded092d7c848d4e98048e4911d761772af"
+    },
+    "jdk": "17.0.20.1",
+    "exit_code": 0
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Darwin loader-gate callback binding, actual POSIX rooted-file and owned-stream effect dispatch, typed adapter settlement, ABI call/return witness, and terminal reconciliation remain incomplete. The startup coordinator still blocks payload start while these authorities are unavailable.",
+    "Complete and trace the adopted 4 artifact by 7 target link, loader, relocation, ABI, native-consumer, and observation paths.",
+    "Native product execution and independent quality remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}
