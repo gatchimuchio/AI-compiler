@@ -138,6 +138,11 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
         R8LinuxStreamServiceIssuer actual=new R8LinuxStreamServiceIssuer(source,installation,actors.catalog().site(source.operation()),ids);require(streamServices.putIfAbsent(source.helper().ref(),actual)==null,"Repeated native stream service occurrence");return actual.inputs();
     }
     @Override public List<R8NativeSelector.FunctionBody> serviceBodies(){
+        var bodyPlans=new java.util.LinkedHashSet<ContentRef>(streamServices.keySet());
+        int uniqueBodyPlans=bodyPlans.size();
+        bodyPlans.addAll(windowsIdentityServices.keySet());
+        require(bodyPlans.size()==uniqueBodyPlans+windowsIdentityServices.size(),"Multiple installed native service issuers claim one helper");
+        require(bodyPlans.equals(servicePlans.keySet()),"Actual native service plans and generated callback bodies differ");
         var result=new java.util.ArrayList<R8NativeSelector.FunctionBody>(streamServices.size()+windowsIdentityServices.size());
         streamServices.values().forEach(issuer->result.add(issuer.body()));windowsIdentityServices.values().forEach(issuer->result.add(issuer.body()));
         return List.copyOf(result);
