@@ -299,6 +299,14 @@ final class R8NativeServiceConstruction implements Construction {
         verifyEndpoint(recipe,endpoint,step);EndpointRegistration actual=endpoints.get(text(endpoint,"endpoint_id"));require(actual.adapter()!=null,"Actual registered endpoint adapter symbol unavailable");verifySymbol(actual.adapter(),SymbolRole.ENDPOINT_ADAPTER,Json.array(step.get("argument_value_refs")).size(),Json.array(step.get("result_value_refs")).size());return actual.adapter().helperKey();
     }
     @Override public void emitRegisteredEndpoint(R8WordBuilder b,NativeContext caller,SelectedRecipe recipe,Map<String,Object> endpoint,Map<String,Object> step,R8NativeProtectedCalls protectedCalls,R8NativeSelector.Admission original,List<Reg> input,List<Reg> output,R8MachineIR.Label unresolved){
+        verifyEndpoint(recipe,endpoint,step);String endpointId=text(endpoint,"endpoint_id");EndpointRegistration selectedEndpoint=endpoints.get(endpointId);
+        if(selectedEndpoint.directEndpoint()!=null){
+            R8NativeStandardEndpointCall.Registered direct=directEndpoints.get(endpointId);require(direct!=null&&direct.source()==selectedEndpoint.directEndpoint(),"Actual direct native endpoint call source unavailable");
+            R8NativeStandardEndpointCall.Observed observed=R8NativeStandardEndpointCall.emit(b,caller,direct,original,input,unresolved);
+            if(direct.returns()==null)require(output.isEmpty()&&observed.rawResult()==null,"Void native endpoint produced a typed result binding");
+            else{require(output.size()==1&&observed.rawResult()!=null,"Scalar native endpoint result binding differs");b.move(output.get(0),observed.rawResult());}
+            return;
+        }
         String key=endpointAdapterSymbol(recipe,endpoint,step);R8NativeServiceAdapterCall.Registered adapter=adapterCalls.get(key);require(adapter!=null&&adapter.inputIds().equals(step.get("argument_value_refs"))&&adapter.outputIds().equals(step.get("result_value_refs")),"Actual registered endpoint adapter transport unavailable");R8NativeServiceAdapterCall.emit(b,caller,protectedCalls,original,adapter,input,output,unresolved);
     }
     private R8NativeServiceAdapterCall.Registered registerAdapter(RegisteredSymbol symbol,SymbolRole role,List<String> input,List<String> output){

@@ -1,0 +1,77 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_208",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_worktree_state": "DIRTY_LOCAL_CONSTRUCTION",
+  "prior_checkpoint_sha256": "c717728885abab97883146273ce7fb6fe2a2a27d1e7e755f2b0d913a357fb1c9",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8NativeManagedLedgerBacking.java",
+      "bytes": 30550,
+      "sha256": "33686e7c4de4e0357b2fe0511261a2ce01691c0e2ff8c5cab63abf6dc69ebb9d"
+    },
+    {
+      "path": "src/main/java/aic/R8ProtectedNativeManagedPlan.java",
+      "bytes": 53552,
+      "sha256": "1b55b3921bb092ce9b2386fcab3c51104ded1e7c5f9e5276435a83f41a19842a"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsInstalledStartupSource.java",
+      "bytes": 84225,
+      "sha256": "004634e09026291a3c94eac79c0fd3f3a73d54ed8052d905668212d7d460d1b1"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsStartupCoordinator.java",
+      "bytes": 53145,
+      "sha256": "4e8d5227c17bfa0a9ed99e2f3341ea1c04a19d1c64e1909b429343f6ff2b24e0"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeProcessBrokerProvider.java",
+      "bytes": 25123,
+      "sha256": "98a90e85db93b8a7c63d4d8e8123516f57d96c6755ef25e7b4c2c239d2509c76"
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_207.json",
+      "bytes": 3081,
+      "sha256": "c717728885abab97883146273ce7fb6fe2a2a27d1e7e755f2b0d913a357fb1c9"
+    }
+  ],
+  "construction": {
+    "state": "IN_PROGRESS",
+    "scope": {
+      "unit": "DI15",
+      "consumer": "Windows started native process observation through protected managed ledger reconciliation",
+      "changed_paths": [
+        "src/main/java/aic/R8NativeManagedLedgerBacking.java",
+        "src/main/java/aic/R8ProtectedNativeManagedPlan.java",
+        "src/main/java/aic/R8WindowsInstalledStartupSource.java",
+        "src/main/java/aic/R8WindowsStartupCoordinator.java",
+        "src/main/java/aic/R8NativeProcessBrokerProvider.java"
+      ]
+    },
+    "summary": "Connected the started-Windows terminal managed-ledger observation path to the actual native process provider. The provider supplies observed stop/quiescence, terminal classification and common counters. The Windows source closes and verifies actor history, rereads the target ledger through the protected terminal mapping, checks immutable geometry against root accounting, reconciles cumulative counters, frame custody and semantic-step decrement, and retains the typed observation. A typed/guarded known terminal may settle only the exact remaining held counter and frame capacity after readback. The current Windows process provider reports raw exit status as UNKNOWN, so the current path retains unknown custody and does not release capacity. Construction evidence only."
+  },
+  "build": {
+    "command": "bash ./build.sh",
+    "exit_code": 0,
+    "toolchain": "JDK 17.0.21.1",
+    "artifact": {
+      "path": "build/aic.jar",
+      "bytes": 20750299,
+      "sha256": "a67ea04ce333d8c5e0fda30bf8fc7bd95f98db6a3c4945543bba6a71f5f28bde"
+    }
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Complete and trace all 4 artifact x 7 target link, runtime, native-observation, ABI, loader and consumer contracts.",
+    "Complete target-specific linker, loader, runtime initialization, and required memory, floating-point, exception, thread and effect service paths.",
+    "Windows started-terminal observation and raw-exit UNKNOWN custody have construction evidence only. Product and target execution remain unobserved.",
+    "Native target execution, linking and independent QP/QI evidence remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

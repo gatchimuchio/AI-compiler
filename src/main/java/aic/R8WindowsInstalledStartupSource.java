@@ -4,8 +4,12 @@ import aic.R8GuardChannel.Ref;
 import aic.R8NativeLedgerBootstrap.*;
 import aic.R8NativeRuntimeTablesBootstrap.*;
 import aic.R8NativeSidecars.*;
+import aic.R8ManagedMeter.CounterKey;
+import aic.R8ManagedMeter.Metric;
 import aic.R8ProtectedNativeManagedPlan.*;
 import java.math.BigInteger;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.*;
@@ -18,6 +22,7 @@ final class R8WindowsInstalledStartupSource implements R8WindowsStartupCoordinat
     private final Ref containment;
     private final List<R8EffectBroker.FileAllowance> files;
     private final R8WindowsBootstrapPins.Source bootstrapPins;
+    private final Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> effectBounds;
     private R8NativeBootstrapHeap heap;
     private R8LinuxRuntimeRegistry registry;
     private R8NativeStartupSources.Retained sources;
@@ -29,14 +34,16 @@ final class R8WindowsInstalledStartupSource implements R8WindowsStartupCoordinat
     private R8WindowsStartupCoordinator.TargetScope target;
     private RuntimeTransactions transactions;
     private Map<String,List<RecordImage>> initial;
+    private long successorCapacity;
     private R8WindowsRootedIdentity rootedIdentity;
     private Ref rootedIdentityInstallation;
     private R8WindowsIdentityServiceBackings serviceBackings;
 
-    R8WindowsInstalledStartupSource(Binding binding,R8GuardSupervisor supervisor,Worker worker,Ref containment,List<R8EffectBroker.FileAllowance> files,R8WindowsBootstrapPins.Source bootstrapPins){
+    R8WindowsInstalledStartupSource(Binding binding,R8GuardSupervisor supervisor,Worker worker,Ref containment,List<R8EffectBroker.FileAllowance> files,R8WindowsBootstrapPins.Source bootstrapPins,
+                                    Map<R8EffectBroker.EffectKey,R8EffectBroker.Usage> effectBounds){
         this.binding=Objects.requireNonNull(binding);this.supervisor=Objects.requireNonNull(supervisor);this.worker=Objects.requireNonNull(worker);
         this.containment=Objects.requireNonNull(containment);this.files=List.copyOf(files);
-        this.bootstrapPins=Objects.requireNonNull(bootstrapPins);
+        this.bootstrapPins=Objects.requireNonNull(bootstrapPins);this.effectBounds=Map.copyOf(effectBounds);
     }
     private static void require(boolean condition,String reason){if(!condition)throw new AicException("E_ENFORCEMENT_UNAVAILABLE",reason);}
     private static long stride(String table){return R8NativeActorLowering.stride(table);}
@@ -51,19 +58,25 @@ final class R8WindowsInstalledStartupSource implements R8WindowsStartupCoordinat
     @Override public synchronized R8WindowsStartupCoordinator.LocalPlan select(Binding selected,LeaseIdentity lease,R8NativeBootstrapHeap actualHeap,R8NativeBudgetBridge.Prior prior,List<R8EffectBroker.FileAllowance> actualFiles,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         require(heap==null&&binding.equals(selected)&&actualHeap.binding().equals(binding)&&lease.equals(actualHeap.lease())&&prior.matches(lease)&&files.equals(actualFiles),"Actual Windows startup source lease differs");
         supervisor.verifyControllerNativeProof(containment);heap=actualHeap;sources=R8NativeStartupSources.read(binding,supervisor,check);
-        var identitySites=sources.services().values().stream().filter(site->site.service().equals("file.identity.observe")).sorted(Comparator.comparingLong(R8NativeStartupSources.ServiceSite::numericId)).toList();
-        require(identitySites.size()==sources.services().size(),"Actual Windows selected service provider not yet constructed");
-        if(!identitySites.isEmpty()){
-            require(identitySites.stream().allMatch(site->site.plan().callback()!=null),"Actual Windows identity protected compiler callback registration unavailable");
+        var selectedServiceSites=sources.services().values().stream().sorted(Comparator.comparingLong(R8NativeStartupSources.ServiceSite::numericId)).toList();
+        require(selectedServiceSites.stream().allMatch(site->R8WindowsStartupEndpoint.SUPPORTED_SERVICE_CALLBACKS.contains(site.service())),"Actual Windows selected service provider not yet constructed");
+        long successorCount=effectBounds.entrySet().stream().filter(entry->R8WindowsStartupEndpoint.SUPPORTED_SERVICE_CALLBACKS.contains(entry.getKey().serviceId()))
+                .mapToLong(entry->entry.getValue().uses()).reduce(0,Math::addExact);
+        require(selectedServiceSites.isEmpty()?successorCount==0:successorCount>0&&successorCount<=binding.stepAllowance()
+                &&successorCount<=binding.grant().profile().cap("record_count"),"Actual Windows effect-token successor capacity differs from the selected identity effect reservation");
+        this.successorCapacity=successorCount;
+        if(!selectedServiceSites.isEmpty()){
+            require(selectedServiceSites.stream().allMatch(site->site.plan().callback()!=null),"Actual Windows protected service callback registration unavailable");
             supervisor.verifyControllerNativeProof(bootstrapPins.approvedPins());
             try{rootedIdentity=new R8WindowsRootedIdentity(bootstrapPins.windows().systemModules(),binding.grant().target(),binding.grant().profile().cap("per_file_bytes"),check);}
             catch(java.io.IOException|RuntimeException|LinkageError failure){var blocked=new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Windows rooted identity endpoint pre-admission unavailable",false);blocked.addSuppressed(failure);throw blocked;}
-            rootedIdentityInstallation=retain("windows-rooted-identity-installation","ACTUAL_WINDOWS_ROOTED_IDENTITY_ENDPOINT_INSTALLATION","actual_approved_modules_ref",bootstrapPins.approvedPins().wire(),"actual_containment_requirement_ref",containment.wire(),"actual_retained_catalog_ref",sources.catalog().wire(),"actual_identity_sites",identitySites.stream().map(site->Json.obj("source_site",s(site.numericId()),"plan_ref",site.plan().plan().wire(),"provider_ref",site.plan().provider().wire(),"guard_ref",site.plan().guard().wire())).toList(),"actual_native_endpoint_resolution","OBSERVED","actual_callback_admitted",false,"actual_effect_started",false);
+            rootedIdentityInstallation=retain("windows-rooted-identity-installation","ACTUAL_WINDOWS_ROOTED_IDENTITY_ENDPOINT_INSTALLATION","actual_approved_modules_ref",bootstrapPins.approvedPins().wire(),"actual_containment_requirement_ref",containment.wire(),"actual_retained_catalog_ref",sources.catalog().wire(),"actual_identity_sites",selectedServiceSites.stream().filter(site->site.service().equals("file.identity.observe")).map(site->Json.obj("source_site",s(site.numericId()),"plan_ref",site.plan().plan().wire(),"provider_ref",site.plan().provider().wire(),"guard_ref",site.plan().guard().wire())).toList(),"actual_service_sites",selectedServiceSites.stream().map(site->Json.obj("source_site",s(site.numericId()),"service_id",site.service(),"plan_ref",site.plan().plan().wire(),"provider_ref",site.plan().provider().wire(),"guard_ref",site.plan().guard().wire())).toList(),"actual_native_endpoint_resolution","OBSERVED","actual_callback_admitted",false,"actual_effect_started",false);
         }
         registry=new R8LinuxRuntimeRegistry(binding,supervisor,heap);registry.readTypes(sources,check);
         actor=registry.id();actorGeneration=registry.id();ownerScope=registry.id();scopeIdentity=registry.name("NATIVE_WORKER",0,0,0,0,s(worker.id())+"/"+s(worker.generation()));
         lifetime=registry.id();regionContract=registry.id();contextReceipt=registry.id();workerAdmissionId=registry.id();workerLifetimeId=registry.id();actorLifecycleId=registry.id();
         registry.add("OwnerScopeRecord",ownerScope,actor,code("ENUM_SCOPE_KIND","THREAD"),scopeIdentity,lifetime);
+        registry.prepareImmutableConstants(actor,check);
         registry.prepareStatic(sources.globals(),actor,check);
         var profile=binding.grant().profile();long depth=profile.cap("native_stack_depth"),records=profile.cap("record_count"),heapCap=profile.cap("native_heap");
         int workers=Math.toIntExact(profile.cap("native_threads")),actors=Math.toIntExact(Math.max(workers,Math.min(records,binding.stepAllowance()+1)));
@@ -74,9 +87,9 @@ final class R8WindowsInstalledStartupSource implements R8WindowsStartupCoordinat
                 RingMode.NEW_SHARED_RUN,outcomes,charge(stride(R8NativeActorLowering.OUTCOMES)),charge(Math.multiplyExact(outcomes,stride(R8NativeActorLowering.OUTCOME))));
         long rows=Math.max(1,Math.min(records,Math.max(depth,Math.max(1,heapCap/32768))));
         List<R8WindowsMemoryBootstrapController.TableSelection> tables=new ArrayList<>();
-        long serviceAllocations=identitySites.isEmpty()?0:Math.addExact(1,Math.multiplyExact(R8WindowsIdentityServiceBackings.physicalAllocationsPerSite(),(long)identitySites.size()));
+        long serviceAllocations=selectedServiceSites.isEmpty()?0:Math.addExact(2,Math.multiplyExact(R8WindowsIdentityServiceBackings.physicalAllocationsPerSite(),(long)selectedServiceSites.size()));
         var known=registry.rows();for(var geometry:R8NativeSidecars.geometries().stream().filter(g->g.tableOrdinal()!=null).sorted(Comparator.comparingInt(Geometry::tableOrdinal)).toList()){
-            long required=known.get(geometry.id()).size();if(geometry.id().equals("SliceDescriptor"))required=registry.sliceCount()+3L;
+            long required=known.get(geometry.id()).size();if(geometry.id().equals("SliceDescriptor"))required=Math.addExact(registry.sliceCount(),Math.addExact(3L,successorCount));
             if(geometry.id().equals("AllocationHeader"))required=Math.addExact(required,Math.addExact(1,registry.pendingStaticAllocations()));
             else if(Set.of("InitMapRecord","FreeIntervalRecord").contains(geometry.id()))required=Math.addExact(required,1);
             if(geometry.id().equals("SliceDescriptor"))required=Math.addExact(required,Math.multiplyExact(3,serviceAllocations));
@@ -123,7 +136,7 @@ final class R8WindowsInstalledStartupSource implements R8WindowsStartupCoordinat
     @Override public synchronized Map<Allocation,Ref> allocateOtherRoles(R8WindowsStartupCoordinator.Preallocation actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         require(pre==null&&heap==actual.heap()&&sources.equals(actual.startupSources()),"Actual Windows registry preallocation differs");pre=actual;
         Region context=pre.runtime().workerBackings().get(0).runtimeContext().region();registerBacking(context,regionContract);
-        if(rootedIdentity!=null)serviceBackings=new R8WindowsIdentityServiceBackings(pre,actor,ownerScope,scopeIdentity,lifetime,registry::id,this::registerBacking,check);
+        if(rootedIdentity!=null)serviceBackings=new R8WindowsIdentityServiceBackings(pre,actor,ownerScope,scopeIdentity,lifetime,successorCapacity,registry,registry::id,this::registerBacking,check);
         registryMapping=pre.allocator().allocateAdditional(registry.backingExtent(),charge(registry.backingExtent()),check);registryBacking=registryMapping.localRegion(0,registry.backingExtent());registry.allocate(registryBacking);initial=registry.rows();
         Allocation physical=registryBacking.allocation();Ref selection=retain("windows-native-registry-selection","ACTUAL_WINDOWS_NATIVE_REGISTRY_SELECTION","actual_catalog_ref",sources.catalog().wire(),"actual_runtime_context",view(context),"actual_registry_backing",view(registryBacking));
         registryRole=retain("windows-native-registry-role","ACTUAL_NATIVE_BOOTSTRAP_ROLE_ASSIGNMENT","allocation_ref",physical.receipt().wire(),"selection_ref",selection.wire(),"role","IMMUTABLE_TYPE_IDENTITY_DATA","backing",view(registryBacking));
@@ -200,9 +213,9 @@ final class R8WindowsInstalledStartupSource implements R8WindowsStartupCoordinat
 
     @Override public Ref publishStartup(R8WindowsStartupCoordinator.TargetMaterial actual,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         if(serviceBackings!=null){
-  Ref traps=actual.scope().gate().installIdentityCallbackTraps(actual.scope().root(),supervisor,serviceBackings.linkedCallbacks(),serviceBackings.callbackProviderBackings(),serviceBackings.callbackTicketBackings(actual.scope()),serviceBackings.callbackTerminalFrameBackings(actual.scope()),actual,check);
+            Ref traps=actual.scope().gate().installIdentityCallbackTraps(actual.scope().root(),supervisor,serviceBackings.linkedCallbacks(),serviceBackings.callbackProviderBackings(),serviceBackings.callbackTicketBackings(actual.scope()),serviceBackings.callbackTerminalFrameBackings(actual.scope()),actual,serviceBackings.successorPool(),check);
             supervisor.verifyControllerNativeProof(traps);
-            throw new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Windows callback traps prepared; independently admitted ticket/dispatch, typed terminal and D20 settlement authority unavailable",false);
+            return traps;
         }
         return R8WindowsStartupEndpoint.publish(actual,actual.startupInputMapping(),check);
     }
@@ -239,13 +252,249 @@ final class R8WindowsInstalledStartupSource implements R8WindowsStartupCoordinat
     }
     private final class RuntimeTransactions implements R8NativeManagedLedgerBacking.RuntimeTransactions {
         final R8WindowsStartupCoordinator.Local local;R8NativeLocalLedgerReservation.Result reservation;R8WindowsRootLedgerAccounting.Result accounting;
+        final Map<Ref,NativeCapture> captures=new LinkedHashMap<>();Receipt terminalObserved,settlementReceipt;Ref terminalBoundary,actorHistory;boolean observationConsumed;
         RuntimeTransactions(R8WindowsStartupCoordinator.Local local){this.local=local;}
         @Override public void attach(LeaseIdentity lease,Binding actual,R8NativeLocalLedgerReservation.Result result){require(reservation==null&&lease.equals(heap.lease())&&binding.equals(actual),"Actual Windows native managed reservation differs");result.verify(lease,actual,result.receipt(),supervisor);reservation=result;}
-        @Override public Receipt observation(LeaseIdentity lease,Ref actual,String observationId){throw missing();}
-        @Override public Receipt settleKnownUnused(LeaseIdentity lease,String reservationId,String settlementId,Ref previous){throw missing();}
+        @Override public Receipt observation(LeaseIdentity lease,Ref actual,String observationId){
+            require(lease.equals(heap.lease())&&terminalObserved!=null&&!observationConsumed&&terminalObserved.evidence().equals(actual)
+                    &&terminalObserved.observationId().equals(observationId),"Actual Windows terminal managed observation is absent, foreign or repeated");
+            observationConsumed=true;return terminalObserved;
+        }
+        @Override public R8NativeManagedLedgerBacking.WindowsTerminal windowsTerminal(LeaseIdentity lease,Map<String,Object> outcome,Map<String,Long> common,Map<String,Long> actualFiles)throws R8ExecutionGuard.GuardFailure{
+            require(lease.equals(heap.lease())&&reservation!=null&&target!=null&&accounting!=null&&terminalObserved==null&&settlementReceipt==null
+                    &&Boolean.TRUE.equals(outcome.get("started"))&&Boolean.TRUE.equals(outcome.get("stop_complete"))&&Boolean.TRUE.equals(outcome.get("stop_quiescent")),
+                    "Actual Windows started terminal managed scope or stop evidence unavailable");
+            try{
+                R8SymbolJson.Checkpoint check=terminalCheck();
+                terminalBoundary=supervisor.nativeActorAuthority().closedNativeHistory(binding.plan().operationId(),target.root());
+                supervisor.verifyControllerNativeProof(terminalBoundary);actorHistory=terminalBoundary;
+                Map<Region,byte[]> initial=images(accounting.after()),actual=readImages(check);verifyImmutableGeometry(initial,actual);
+                Counters seen=observeCounters(initial,actual,common,actualFiles,check);
+                NativeCapture after=capture(actual,check);
+                String observationId=lease.leaseId()+"-native-1";
+                Ref completion=supervisor.retainMetadata("windows-native-ledger-observed",Json.obj("kind","ACTUAL_WINDOWS_NATIVE_TERMINAL_LEDGER_OBSERVATION",
+                        "identity",binding.plan().identity(),"lease_id",lease.leaseId(),"actual_terminal_boundary_ref",terminalBoundary.wire(),
+                        "actual_actor_history_ref",actorHistory.wire(),"actual_root_accounting_ref",accounting.completion().wire(),
+                        "actual_outcome",outcome,"actual_common_counters",common,"actual_file_entries",actualFiles,
+                        "before_snapshot_ref",accounting.after().snapshotRef().wire(),"after_snapshot_ref",after.snapshotRef().wire(),
+                        "actual_step_decrement",Long.toString(seen.steps()),"actual_full_ledger_readback",true));
+                String status=Json.text(outcome.get("status"));Object exitFact=outcome.get("terminal_exit");
+                boolean typedExit=exitFact instanceof Map<?,?> exit&&exit.get("kind") instanceof String kind&&Set.of("NORMAL_EXIT","TRAP","SIGNAL","EXCEPTION").contains(kind);
+                boolean terminalKnown=(typedExit||Set.of("TIMEOUT","LIMIT_EXCEEDED").contains(status))&&!"UNKNOWN".equals(outcome.get("broker_state"));
+                terminalObserved=receipt(Transition.OBSERVE,observationId,reservation.receipt(),accounting.after().snapshotRef(),after.snapshotRef(),
+                        seen.counters(),seen.frames(),managedFiles(actualFiles),seen.steps(),completion,false);
+                return new R8NativeManagedLedgerBacking.WindowsTerminal(terminalObserved.evidence(),common,cumulative(seen.counters()),managedFiles(actualFiles),
+                        Json.obj("actual_terminal_boundary_ref",terminalBoundary.wire(),"actual_actor_history_ref",actorHistory.wire(),
+                                "actual_windows_managed_receipt_ref",terminalObserved.evidence().wire(),"actual_step_decrement",Long.toString(seen.steps()),
+                                "actual_native_outcome",exitFact,"unused_proved",terminalKnown),terminalKnown);
+            }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){
+                pre.receiptBacking().retention().holdUnknown();try{pre.receiptBacking().ledger().holdReservationUnknown();}catch(R8ExecutionGuard.GuardFailure hold){failure.addSuppressed(hold);}
+                var unresolved=new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Windows started terminal ledger observation is unresolved",true);unresolved.addSuppressed(failure);throw unresolved;
+            }
+        }
+        @Override public Receipt settleKnownUnused(LeaseIdentity lease,String reservationId,String settlementId,Ref previous)throws R8ExecutionGuard.GuardFailure{
+            boolean unstarted=terminalObserved==null&&reservation!=null&&previous.equals(reservation.receipt().evidence());
+            boolean started=terminalObserved!=null&&observationConsumed&&previous.equals(terminalObserved.evidence());
+            require(lease.equals(heap.lease())&&reservation!=null&&target!=null&&accounting!=null&&settlementReceipt==null
+                    &&reservationId.equals(reservation.receipt().nativeReservation())&&(unstarted||started),
+                    "Actual Windows known-terminal settlement is not bound to its observed receipt");
+            try{
+                R8SymbolJson.Checkpoint check=terminalCheck();
+                if(terminalBoundary==null)terminalBoundary=supervisor.nativeActorAuthority().closedNativeHistory(binding.plan().operationId(),target.root());
+                supervisor.verifyControllerNativeProof(terminalBoundary);actorHistory=terminalBoundary;
+                R8NativeLedgerBootstrap.Admission admission=local.ledger().result().admission();
+                Receipt basis=started?terminalObserved:reservation.receipt();NativeCapture beforeCapture=started?captures.get(basis.afterSnapshot()):accounting.after();
+                require(beforeCapture!=null,"Actual Windows known-terminal settlement baseline snapshot is unavailable");
+                Map<R8NativeLedgerBootstrap.Region,byte[]> expected=images(beforeCapture),actual=readImages(check);
+                require(sameImages(expected,actual),"Actual Windows ledger changed after its last protected observation and before settlement");
+                Map<CounterKey,Amount> counters=new LinkedHashMap<>();List<LedgerWord> writes=new ArrayList<>();
+                List<CounterKey> ordered=admission.initialCounters().keySet().stream().sorted(Comparator.comparingInt((CounterKey key)->key.metric().code).thenComparingLong(CounterKey::scopeIdentity)).toList();
+                var counterBacking=admission.counters().backing();byte[] counterBytes=actual.get(counterBacking);
+                for(var entry:basis.counters().entrySet()){
+                    CounterKey key=entry.getKey();Amount prior=entry.getValue();long consumed=unstarted?accounting.leaseConsumed().getOrDefault(key,0L):0;
+                    require(consumed>=0&&consumed<=prior.held()&&prior.live()==0&&prior.unknown()==0,"Actual Windows terminal accounting has live, unknown or over-consumed counter custody");
+                    int ordinal=ordered.indexOf(key);require(ordinal>=0,"Actual Windows reserved counter has no admitted native row");int offset=Math.multiplyExact(ordinal,R8NativeSidecars.stride("BudgetCounterRecord"));
+                    RecordImage row=R8NativeSidecars.decode("BudgetCounterRecord",counterBytes,offset);R8NativeSidecars.verifyBudgetCounter(row,beforeCapture);
+                    long release=unstarted&&key.metric().cumulative?prior.held()-consumed:prior.held();long held=word(row,"reserved");
+                    require(word(row,"unknown_hold")==0&&held>=release,"Actual Windows settlement found uncertain or insufficient reserved capacity");
+                    addLedgerWord(writes,counterBacking,offset,"BudgetCounterRecord","reserved",held,held-release);
+                    counters.put(key,new Amount(0,Math.addExact(prior.spent(),unstarted&&key.metric().cumulative?consumed:0),0,0));
+                }
+                Map<Worker,Amount> frames=new LinkedHashMap<>();
+                if(!basis.frames().isEmpty()){
+                    var depthBacking=admission.depths().backing();byte[] depthBytes=actual.get(depthBacking);
+                    for(var entry:basis.frames().entrySet()){
+                        var frame=admission.frames().stream().filter(candidate->candidate.worker().equals(entry.getKey())).findFirst().orElseThrow(()->missing());
+                        Amount prior=entry.getValue();int offset=Math.multiplyExact(frame.ordinal(),R8NativeSidecars.stride("FrameDepthRecord"));RecordImage row=R8NativeSidecars.decode("FrameDepthRecord",depthBytes,offset);
+                        require(row.word("worker_id").equals(BigInteger.valueOf(frame.worker().id()))&&row.word("worker_generation").equals(BigInteger.valueOf(frame.worker().generation()))
+                                &&row.word("unknown_hold").signum()==0&&row.word("reserved_depth").compareTo(BigInteger.valueOf(prior.held()))>=0&&prior.live()==0&&prior.unknown()==0,
+                                "Actual Windows terminal frame reservation differs");
+                        addLedgerWord(writes,depthBacking,offset,"FrameDepthRecord","reserved_depth",word(row,"reserved_depth"),word(row,"reserved_depth")-prior.held());
+                        frames.put(entry.getKey(),new Amount(0,prior.spent(),0,0));
+                    }
+                }
+                Map<R8NativeLedgerBootstrap.Region,byte[]> afterImages=mutate(actual,writes,check);
+                NativeCapture after=capture(afterImages,check);
+                long steps=basis.admittedSteps();Ref completion=supervisor.retainMetadata("windows-native-ledger-settlement",Json.obj("kind",started?"ACTUAL_WINDOWS_NATIVE_TERMINAL_LEDGER_SETTLEMENT":"ACTUAL_WINDOWS_NATIVE_UNSTARTED_LEDGER_SETTLEMENT",
+                        "identity",binding.plan().identity(),"lease_id",lease.leaseId(),"actual_actor_history_ref",terminalBoundary.wire(),
+                        "actual_root_accounting_ref",accounting.completion().wire(),"prior_receipt_ref",previous.wire(),
+                        "before_snapshot_ref",beforeCapture.snapshotRef().wire(),"after_snapshot_ref",after.snapshotRef().wire(),
+                        "actual_exact_reserved_fields_released",writes.stream().map(LedgerWord::wire).toList(),"actual_semantic_steps",Long.toString(steps),
+                        "actual_prior_observation_ref",started?basis.evidence().wire():null,"actual_closed_actor_history_verified",true));
+                Ref step=supervisor.retainMetadata("windows-native-unstarted-managed-step",Json.obj("schema","AIC.ProtectedNativeStepReceipt/1","lease",lease.wire(),
+                        "runtime_identity",runtimeWire(),"observation_id",settlementId,"native_reservation",reservationId,"transition","SETTLE",
+                        "before_snapshot_ref",beforeCapture.snapshotRef().wire(),"after_snapshot_ref",after.snapshotRef().wire(),"admitted_steps",Long.toString(steps),
+                        "actual_transaction_completion_ref",completion.wire(),"actual_terminal_boundary_ref",terminalBoundary.wire()));
+                Map<String,Object> counterWire=new LinkedHashMap<>(),frameWire=new LinkedHashMap<>(),fileWire=new LinkedHashMap<>();
+                counters.forEach((key,value)->counterWire.put(key.metric().field+"/"+key.scopeIdentity(),amountWire(value)));
+                frames.forEach((key,value)->frameWire.put(key.id()+"/"+key.generation(),amountWire(value)));
+                basis.fileEntries().forEach((key,value)->fileWire.put(key,Long.toString(value)));
+                Ref receipt=supervisor.retainMetadata("windows-native-unstarted-managed-receipt",Json.obj("schema","AIC.ProtectedNativeManagedReceipt/1",
+                        "lease",lease.wire(),"actual_controller_admission_ref",binding.actualControllerAdmission().wire(),"runtime_identity",runtimeWire(),
+                        "transition","SETTLE","observation_id",settlementId,"native_reservation",reservationId,"prior_receipt_ref",previous.wire(),
+                        "before_snapshot_ref",beforeCapture.snapshotRef().wire(),"after_snapshot_ref",after.snapshotRef().wire(),"lease_counters",counterWire,
+                        "lease_frames",frameWire,"file_entries",fileWire,"admitted_steps",Long.toString(steps),"actual_step_evidence_ref",step.wire(),"unused_proved",true));
+                settlementReceipt=new Receipt(receipt,Transition.SETTLE,settlementId,reservationId,previous,beforeCapture.snapshotRef(),after.snapshotRef(),counters,frames,
+                        basis.fileEntries(),steps,step,true);return settlementReceipt;
+            }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){
+                pre.receiptBacking().retention().holdUnknown();try{pre.receiptBacking().ledger().holdReservationUnknown();}catch(R8ExecutionGuard.GuardFailure hold){failure.addSuppressed(hold);}
+                var unresolved=new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Windows known-unstarted settlement is unresolved",true);unresolved.addSuppressed(failure);throw unresolved;
+            }
+        }
         @Override public Receipt holdUnknown(LeaseIdentity lease,String reservationId,String observationId,Ref previous){require(lease.equals(heap.lease())&&reservation!=null&&reservation.receipt().nativeReservation().equals(reservationId),"Actual Windows unknown custody scope differs");pre.receiptBacking().retention().holdUnknown();try{pre.receiptBacking().ledger().holdReservationUnknown();}catch(R8ExecutionGuard.GuardFailure failure){throw missing();}throw missing();}
-        @Override public void verifyPhysicalTransaction(LeaseIdentity lease,Binding actual,Receipt receipt){require(reservation!=null&&reservation.receipt().equals(receipt),"Actual Windows terminal transaction observation unavailable");reservation.verify(lease,actual,receipt,supervisor);}
-        @Override public NativeCapture capture(LeaseIdentity lease,Ref snapshot){require(lease.equals(heap.lease())&&reservation!=null,"Actual Windows capture lease differs");if(snapshot.equals(reservation.before().snapshotRef()))return reservation.before();if(snapshot.equals(reservation.after().snapshotRef()))return reservation.after();if(accounting!=null){if(snapshot.equals(accounting.before().snapshotRef()))return accounting.before();if(snapshot.equals(accounting.after().snapshotRef()))return accounting.after();}throw missing();}
+        @Override public void verifyPhysicalTransaction(LeaseIdentity lease,Binding actual,Receipt receipt){require(lease.equals(heap.lease())&&binding.equals(actual)&&reservation!=null
+                &&(reservation.receipt().equals(receipt)||terminalObserved!=null&&terminalObserved.equals(receipt)||settlementReceipt!=null&&settlementReceipt.equals(receipt)),"Actual Windows native transaction observation is foreign or unobserved");
+            supervisor.verifyControllerNativeProof(receipt.evidence());supervisor.verifyControllerNativeProof(receipt.actualStepEvidence());}
+        @Override public NativeCapture capture(LeaseIdentity lease,Ref snapshot){require(lease.equals(heap.lease())&&reservation!=null,"Actual Windows capture lease differs");if(snapshot.equals(reservation.before().snapshotRef()))return reservation.before();if(snapshot.equals(reservation.after().snapshotRef()))return reservation.after();if(accounting!=null){if(snapshot.equals(accounting.before().snapshotRef()))return accounting.before();if(snapshot.equals(accounting.after().snapshotRef()))return accounting.after();}NativeCapture captured=captures.get(snapshot);if(captured!=null)return captured;throw missing();}
+        @Override public void acceptVerifiedSettlement(LeaseIdentity lease,Receipt settlement)throws R8ExecutionGuard.GuardFailure{
+            require(lease.equals(heap.lease())&&reservation!=null&&target!=null&&accounting!=null&&settlement.transition()==Transition.SETTLE&&settlementReceipt!=null&&settlementReceipt.equals(settlement),
+                    "Actual Windows settled target custody differs");
+            var retention=pre.receiptBacking().retention();require(!retention.closed(),"Actual Windows receipt retention already closed");
+            try{
+                Ref history=supervisor.nativeActorAuthority().closedNativeHistory(binding.plan().operationId(),target.root());
+                R8SymbolJson.Checkpoint terminalCheck=terminalCheck();List<Map<String,Object>> sections=new ArrayList<>();byte[][] bytes=new byte[3][];
+                R8NativeReceiptBootstrap.Role[] roles={R8NativeReceiptBootstrap.Role.DIRECTORY,R8NativeReceiptBootstrap.Role.RECORDS,R8NativeReceiptBootstrap.Role.RETENTION};
+                String[] names={"PRIVATE_CALL_DIRECTORY","PRIVATE_CALL_RECORDS","PRIVATE_CALL_RETENTION"};
+                for(int i=0;i<roles.length;i++){
+                    terminalCheck.check();var selected=pre.receiptBacking().receipts().get(roles[i]);var view=target.receiptMappings().physical().get(roles[i]);
+                    require(selected!=null&&view!=null&&selected.backing().bytes()<=binding.grant().profile().cap("per_file_bytes"),"Actual Windows terminal receipt section unavailable");
+                    var region=new Region(selected.backing().allocation(),view.actual().address(),selected.backing().bytes());
+                    byte[] observed=new byte[Math.toIntExact(region.bytes())];
+                    for(int offset=0;offset<observed.length;){terminalCheck.check();int count=Math.min(65536,observed.length-offset);byte[] chunk=selected.mapping().terminalRead(heap,supervisor,target.root(),history,region,offset,count,terminalCheck);require(chunk.length==count,"Partial actual Windows terminal receipt readback");System.arraycopy(chunk,0,observed,offset,count);offset+=count;}
+                    Ref content=supervisor.retainNativeWitnessBytes("windows-native-private-terminal-backing","application/octet-stream",observed);bytes[i]=observed;
+                    sections.add(Json.obj("role",names[i],"allocation_ref",selected.backing().allocation().receipt().wire(),"actual_region_address",region.address().toString(),
+                            "actual_region_bytes",Long.toString(region.bytes()),"actual_bytes_ref",content.wire(),"actual_sha256",Archive.sha256(observed),"actual_target_view_ref",view.observed().wire()));
+                }
+                Ref capture=supervisor.retainMetadata("windows-native-terminal-backing-capture",Json.obj("kind","ACTUAL_WINDOWS_NATIVE_TERMINAL_BACKING_CAPTURE",
+                        "identity",binding.plan().identity(),"run_id",binding.plan().identity().get("run_id"),"operation_id",binding.plan().operationId(),"lease_id",lease.leaseId(),
+                        "actual_root_birth_ref",target.root().birth().observation().wire(),"actual_actor_history_ref",history.wire(),"actual_settlement_ref",settlement.evidence().wire(),
+                        "actual_all_target_actors_retired",true,"actual_complete_shared_backing_readback",true,"actual_selected_shared_backing_readbacks",sections));
+                retention.finishWindowsQuiescent(history,capture,settlement.evidence(),bytes[0],bytes[1],bytes[2]);
+                require(retention.closed(),"Actual Windows private receipt retention did not close");
+            }catch(RuntimeException failure){retention.holdUnknown();var unresolved=new R8ExecutionGuard.GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Windows native terminal receipt closure unresolved",true);unresolved.addSuppressed(failure);throw unresolved;}
+        }
+        private R8SymbolJson.Checkpoint terminalCheck(){long deadline=Math.addExact(System.nanoTime(),5_000_000_000L);return ()->require(System.nanoTime()-deadline<0,"Actual Windows terminal receipt capture deadline elapsed");}
+        private List<R8NativeLedgerBootstrap.Region> regions(){var admission=local.ledger().result().admission();List<R8NativeLedgerBootstrap.Region> result=new ArrayList<>();result.add(admission.ledger());for(var table:List.of(admission.counters(),admission.depths(),admission.denials())){result.add(table.descriptor());if(table.backing()!=null)result.add(table.backing());}return List.copyOf(result);}
+        private Map<R8NativeLedgerBootstrap.Region,byte[]> images(NativeCapture capture){Map<R8NativeLedgerBootstrap.Region,byte[]> result=new LinkedHashMap<>();for(var region:regions())result.put(region,capture.read(region.address(),Math.toIntExact(region.bytes()),BigInteger.valueOf(region.charge())));return result;}
+        private record Counters(Map<CounterKey,Amount> counters,Map<Worker,Amount> frames,long steps){}
+        private Counters observeCounters(Map<Region,byte[]> initial,Map<Region,byte[]> actual,Map<String,Long> common,Map<String,Long> actualFiles,R8SymbolJson.Checkpoint check){
+            var admission=local.ledger().result().admission();Map<CounterKey,Amount> effective=new LinkedHashMap<>(reservation.receipt().counters());
+            accounting.leaseConsumed().forEach((key,used)->{Amount prior=effective.get(key);require(prior!=null&&used>=0&&used<=prior.held(),"Actual Windows root actor debit differs from its held lease reservation");effective.put(key,new Amount(prior.held()-used,used,0,0));});
+            Map<CounterKey,Long> external=new LinkedHashMap<>();for(Metric metric:Metric.values())if(common.containsKey(metric.field)&&binding.demand().containsKey(key(metric)))external.put(key(metric),common.get(metric.field));
+            if(binding.demand().containsKey(key(Metric.TOTAL_FILE_COUNT))){long total=0;for(var file:files){Long count=actualFiles.get(file.slotId());require(count!=null&&count>=0&&count<=file.maximumEntries(),"Actual Windows terminal file count exceeds its reserved slot");total=Math.addExact(total,count);for(String root:file.coveringRoots())external.merge(new CounterKey(Metric.PER_PATH_FILE_COUNT,Objects.requireNonNull(binding.nativeRootScopes().get(root))),count,Math::addExact);}external.put(key(Metric.TOTAL_FILE_COUNT),total);}
+            Map<CounterKey,Amount> amounts=new LinkedHashMap<>();Map<Worker,Amount> frames=new LinkedHashMap<>();Region counterRegion=admission.counters().backing();long processes=-1,children=-1;
+            List<CounterKey> ordered=admission.initialCounters().keySet().stream().sorted(Comparator.comparingInt((CounterKey item)->item.metric().code).thenComparingLong(CounterKey::scopeIdentity)).toList();
+            for(int i=0;i<ordered.size();i++){
+                CounterKey key=ordered.get(i);int offset=Math.multiplyExact(i,R8NativeSidecars.stride("BudgetCounterRecord"));RecordImage before=R8NativeSidecars.decode("BudgetCounterRecord",initial.get(counterRegion),offset),seen=R8NativeSidecars.decode("BudgetCounterRecord",actual.get(counterRegion),offset);
+                Amount prior=effective.getOrDefault(key,new Amount(0,0,0,0));long oldUsed=word(before,"used"),newUsed=word(seen,"used"),oldReserved=word(before,"reserved"),newReserved=word(seen,"reserved"),unknown=word(seen,"unknown_hold");
+                require(unknown==word(before,"unknown_hold")&&prior.unknown()==0,"Actual Windows terminal native counter has unresolved prior custody");long usedDelta=Math.subtractExact(newUsed,oldUsed),heldBaseline=Math.subtractExact(oldReserved,prior.held());require(usedDelta>=0&&heldBaseline>=0,"Actual Windows native counter regressed from its root-accounted baseline");
+                if(key.metric().cumulative){
+                    long spent=Math.addExact(prior.spent(),usedDelta);if(external.containsKey(key)){long observed=external.get(key);require(observed>=spent,"Windows native cumulative ledger exceeds its independently observed process or effect counter");spent=observed;}
+                    if(key.metric().actorMetric())require(usedDelta==0,"Actual Windows root actor debit differs from native process accounting");long bound=Math.addExact(prior.held(),prior.spent());require(spent<=bound,"Actual Windows native cumulative consumption exceeded its admitted lease");
+                    long held=bound-spent,expectedUsed=Math.addExact(oldUsed,spent-prior.spent()),expectedReserved=Math.addExact(heldBaseline,held);
+                    require(newReserved>=expectedReserved,"Actual Windows native execution released unexplained cumulative capacity");
+                    if(binding.demand().containsKey(key))amounts.put(key,new Amount(held,spent,0,0));
+                    if(key.metric()==Metric.PROCESS_TREE_LIMIT)processes=expectedUsed;if(key.metric()==Metric.CHILD_COUNT)children=expectedUsed;
+                }else{
+                    long live=Math.addExact(prior.live(),usedDelta),held=Math.subtractExact(newReserved,heldBaseline);require(live==0&&held>=0&&held<=prior.held()+prior.live(),"Actual Windows terminal gauge or live allocation remains unresolved");
+                    if(binding.demand().containsKey(key))amounts.put(key,new Amount(held,0,live,0));else require(held==0,"Unadmitted Windows native gauge reservation remained");
+                }
+            }
+            Region depth=admission.depths().backing();for(var frame:admission.frames()){
+                int offset=Math.multiplyExact(frame.ordinal(),R8NativeSidecars.stride("FrameDepthRecord"));RecordImage before=R8NativeSidecars.decode("FrameDepthRecord",initial.get(depth),offset),seen=R8NativeSidecars.decode("FrameDepthRecord",actual.get(depth),offset);
+                Amount prior=reservation.receipt().frames().getOrDefault(frame.worker(),new Amount(0,0,0,0));long heldBaseline=Math.subtractExact(word(before,"reserved_depth"),prior.held()),held=Math.subtractExact(word(seen,"reserved_depth"),heldBaseline);
+                require(word(seen,"current_depth")==word(before,"current_depth")&&word(seen,"unknown_hold")==0&&held>=0&&held<=prior.held(),"Actual Windows native frame custody remains unresolved");
+                if(binding.frameDemand().containsKey(frame.worker()))frames.put(frame.worker(),new Amount(held,0,0,0));else require(held==0,"Unadmitted Windows native frame reservation remained");
+            }
+            require(processes>=0&&children>=0&&amounts.keySet().equals(binding.demand().keySet())&&frames.keySet().equals(binding.frameDemand().keySet()),"Actual Windows terminal native lease population differs");
+            RecordImage before=R8NativeSidecars.decode("LedgerDirectoryPrefix",initial.get(admission.ledger()),0),seen=R8NativeSidecars.decode("LedgerDirectoryPrefix",actual.get(admission.ledger()),0);
+            long limit=binding.grant().profile().cap("native_steps");long steps=Math.subtractExact(R8NativeSidecars.gate(before.word("step_gate"),limit).remaining(),R8NativeSidecars.gate(seen.word("step_gate"),limit).remaining());
+            require(steps>=0&&steps<=binding.stepAllowance(),"Actual Windows semantic-step charge exceeds the admitted lease");check.check();return new Counters(Map.copyOf(amounts),Map.copyOf(frames),steps);
+        }
+        private void verifyImmutableGeometry(Map<Region,byte[]> before,Map<Region,byte[]> after){
+            var admission=local.ledger().result().admission();for(var table:List.of(admission.counters(),admission.depths(),admission.denials()))require(Arrays.equals(before.get(table.descriptor()),after.get(table.descriptor())),"Actual Windows terminal table descriptor changed");
+            RecordImage rootBefore=R8NativeSidecars.decode("LedgerDirectoryPrefix",before.get(admission.ledger()),0),rootAfter=R8NativeSidecars.decode("LedgerDirectoryPrefix",after.get(admission.ledger()),0);
+            for(String field:rootBefore.values().keySet())if(!Set.of("step_gate","next_identity","ledger_lock").contains(field))require(rootBefore.word(field).equals(rootAfter.word(field)),"Actual Windows native ledger immutable header changed: "+field);
+            require(rootAfter.word("next_identity").compareTo(rootBefore.word("next_identity"))>=0&&rootAfter.word("ledger_lock").signum()==0,"Actual Windows native ledger identity regressed or remained locked");
+            Region counters=admission.counters().backing();for(int i=0;i<admission.counters().capacity();i++){int offset=Math.multiplyExact(i,R8NativeSidecars.stride("BudgetCounterRecord"));RecordImage a=R8NativeSidecars.decode("BudgetCounterRecord",before.get(counters),offset),b=R8NativeSidecars.decode("BudgetCounterRecord",after.get(counters),offset);for(String field:a.values().keySet())if(!Set.of("used","reserved","unknown_hold").contains(field))require(a.word(field).equals(b.word(field)),"Actual Windows counter identity changed");}
+            Region depths=admission.depths().backing();for(var frame:admission.frames()){int offset=Math.multiplyExact(frame.ordinal(),R8NativeSidecars.stride("FrameDepthRecord"));RecordImage a=R8NativeSidecars.decode("FrameDepthRecord",before.get(depths),offset),b=R8NativeSidecars.decode("FrameDepthRecord",after.get(depths),offset);for(String field:List.of("worker_id","worker_generation","limit"))require(a.word(field).equals(b.word(field)),"Actual Windows frame identity changed");}
+            Region denials=admission.denials().backing();for(int i=0;i<admission.denials().capacity();i++){int offset=Math.multiplyExact(i,R8NativeSidecars.stride("DenialCellRecord"));require(Arrays.equals(Arrays.copyOfRange(before.get(denials),offset,offset+R8NativeSidecars.stride("DenialCellRecord")),Arrays.copyOfRange(after.get(denials),offset,offset+R8NativeSidecars.stride("DenialCellRecord"))),"Actual Windows terminal denial record changed");}
+        }
+        private Map<R8NativeLedgerBootstrap.Region,byte[]> readImages(R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{Map<R8NativeLedgerBootstrap.Region,byte[]> result=new LinkedHashMap<>();
+            var mapping=((R8NativeMappedLedgerFactory.WindowsView)pre.receiptBacking().ledger().localView()).actual();
+            for(var region:regions()){byte[] bytes=new byte[Math.toIntExact(region.bytes())];for(int offset=0;offset<bytes.length;){check.check();int count=Math.min(8192,bytes.length-offset);byte[] observed=mapping.terminalRead(heap,supervisor,target.root(),terminalBoundary,region,offset,count,check);require(observed.length==count,"Partial actual Windows terminal ledger readback");System.arraycopy(observed,0,bytes,offset,count);offset+=count;}result.put(region,bytes);}return result;}
+        private static boolean sameImages(Map<R8NativeLedgerBootstrap.Region,byte[]> left,Map<R8NativeLedgerBootstrap.Region,byte[]> right){return left.keySet().equals(right.keySet())&&left.entrySet().stream().allMatch(entry->Arrays.equals(entry.getValue(),right.get(entry.getKey())));}
+        private Map<R8NativeLedgerBootstrap.Region,byte[]> mutate(Map<R8NativeLedgerBootstrap.Region,byte[]> before,List<LedgerWord> writes,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+            require(sameImages(before,readImages(check)),"Actual Windows terminal ledger changed before settlement mutation");if(writes.isEmpty())return before;
+            var admission=local.ledger().result().admission();Map<R8NativeLedgerBootstrap.Region,byte[]> expected=new LinkedHashMap<>();before.forEach((region,bytes)->expected.put(region,bytes.clone()));
+            for(LedgerWord write:writes){byte[] region=expected.get(write.span().region());int offset=Math.toIntExact(write.span().offset());require(region!=null&&ByteBuffer.wrap(region).order(ByteOrder.LITTLE_ENDIAN).getLong(offset)==write.before(),"Actual Windows terminal prior word differs");System.arraycopy(wordBytes(write.after()),0,region,offset,8);}
+            Ref txEvidence=supervisor.retainMetadata("windows-native-terminal-ledger-transaction",Json.obj("kind","ACTUAL_WINDOWS_NATIVE_TERMINAL_LEDGER_TRANSACTION","identity",binding.plan().identity(),
+                    "lease_id",heap.lease().leaseId(),"allocation_ref",admission.ledger().allocation().receipt().wire(),"actual_actor_history_ref",terminalBoundary.wire(),
+                    "actual_root_accounting_target_ref",accounting.actualTargetView().wire(),"phase",terminalObserved==null?"UNSTARTED_SETTLEMENT":"KNOWN_TERMINAL_SETTLEMENT","fields",writes.stream().map(LedgerWord::wire).toList()));
+            var transaction=new R8NativeBootstrapHeap.LocalLedgerTransaction(R8NativeBootstrapHeap.LocalTransactionKind.SETTLE,admission.ledger().allocation(),regions(),writes.stream().map(LedgerWord::span).toList(),txEvidence);
+            var mapping=((R8NativeMappedLedgerFactory.WindowsView)pre.receiptBacking().ledger().localView()).actual();
+            mapping.terminalMutation(heap,supervisor,target.root(),terminalBoundary,transaction,access->{for(LedgerWord write:writes){byte[] observed=access.read(write.span().region(),write.span().offset(),8);require(Arrays.equals(observed,wordBytes(write.before())),"Actual Windows terminal ledger field changed before write");access.write(write.span(),wordBytes(write.after()));}access.fence();return Boolean.TRUE;},check);
+            Map<R8NativeLedgerBootstrap.Region,byte[]> actual=readImages(check);require(sameImages(actual,expected),"Actual Windows terminal ledger changed outside exact settlement fields");return actual;
+        }
+        private NativeCapture capture(Map<R8NativeLedgerBootstrap.Region,byte[]> bytes,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{require(sameImages(bytes,readImages(check)),"Actual Windows terminal capture is not coherent");NativeCapture captured=new WindowsTerminalCapture(bytes);captures.put(captured.snapshotRef(),captured);return captured;}
+        private final class WindowsTerminalCapture implements NativeCapture{
+            private final Map<R8NativeLedgerBootstrap.Region,Ref> retained=new LinkedHashMap<>();private final Ref reference,proof;
+            WindowsTerminalCapture(Map<R8NativeLedgerBootstrap.Region,byte[]> bytes){var admission=local.ledger().result().admission();for(var entry:bytes.entrySet())retained.put(entry.getKey(),supervisor.retainNativeWitnessBytes("windows-native-terminal-ledger-bytes","application/octet-stream",entry.getValue()));
+                List<Map<String,Object>> tables=new ArrayList<>();for(String pointer:List.of("counter_table","depth_table","denial_cells")){R8NativeLedgerBootstrap.TableGrant table=switch(pointer){case "counter_table"->admission.counters();case "depth_table"->admission.depths();default->admission.denials();};String kind=switch(pointer){case "counter_table"->"BudgetCounterRecord";case "depth_table"->"FrameDepthRecord";default->"DenialCellRecord";};Ref backing=table.backing()==null?supervisor.retainNativeWitnessBytes("windows-native-terminal-empty","application/octet-stream",new byte[0]):retained.get(table.backing());tables.add(Json.obj("pointer_field",pointer,"record_kind",kind,"descriptor_address",table.descriptor().address().toString(),"descriptor_charge",Long.toString(table.descriptor().charge()),"descriptor_ref",retained.get(table.descriptor()).wire(),"backing_ref",backing.wire()));}
+                proof=retain("windows-native-terminal-ledger-capture-boundary","ACTUAL_WINDOWS_NATIVE_TERMINAL_LEDGER_CAPTURE_BOUNDARY","actual_actor_history_ref",terminalBoundary.wire(),"actual_root_accounting_ref",accounting.completion().wire());
+                reference=supervisor.retainMetadata("windows-native-terminal-ledger-snapshot",Json.obj("schema","AIC.ProtectedNativeManagedSnapshot/1","lease",heap.lease().wire(),"runtime_identity",runtimeWire(),"actual_controller_admission_ref",binding.actualControllerAdmission().wire(),"ledger_address",admission.ledger().address().toString(),"ledger_charge",Long.toString(admission.ledger().charge()),"ledger_bytes_ref",retained.get(admission.ledger()).wire(),"tables",tables,"actual_capture_boundary_ref",proof.wire()));}
+            @Override public Ref snapshotRef(){return reference;}
+            @Override public void verifyCaptured(LeaseIdentity lease,Ref controllerAdmission){require(lease.equals(heap.lease())&&binding.actualControllerAdmission().equals(controllerAdmission),"Actual Windows terminal capture admission differs");supervisor.verifyControllerNativeProof(reference);supervisor.verifyControllerNativeProof(proof);supervisor.verifyControllerNativeProof(terminalBoundary);}
+            @Override public byte[] read(BigInteger address,int count,BigInteger charge){var region=retained.keySet().stream().filter(item->item.address().equals(address)&&item.bytes()==count&&BigInteger.valueOf(item.charge()).equals(charge)).findFirst().orElseThrow(()->missing());return supervisor.readNativeAdmissionBytes(retained.get(region));}
+            @Override public void identity(RecordImage image,R8NativeSidecars.Field field,BigInteger id){local.ledger().controller().identity(image,field,id);}
+            @Override public void reference(RecordImage image,R8NativeSidecars.Field field,String domain,BigInteger id){local.ledger().controller().reference(image,field,domain,id);}
+            @Override public void pointer(RecordImage image,R8NativeSidecars.Field field,BigInteger address){local.ledger().controller().pointer(image,field,address);}
+            @Override public void protectedExtent(BigInteger address,BigInteger extent,int alignment,BigInteger charge){read(address,extent.intValueExact(),charge);local.ledger().controller().protectedExtent(address,extent,alignment,charge);}
+            @Override public void processIdentity(BigInteger runtime,BigInteger generation,BigInteger scope){local.ledger().controller().processIdentity(runtime,generation,scope);}
+            @Override public void commonLedger(BigInteger runtime,BigInteger ledger,BigInteger generation,BigInteger authority){local.ledger().controller().commonLedger(runtime,ledger,generation,authority);}
+            @Override public R8NativeSidecars.ObservedRecord ledgerDescriptor(RecordImage ledger,BigInteger address,String field){var admission=local.ledger().result().admission();var table=switch(field){case "counter_table"->admission.counters();case "depth_table"->admission.depths();case "denial_cells"->admission.denials();default->throw missing();};require(table.descriptor().address().equals(address),"Actual Windows terminal descriptor pointer differs");return new R8NativeSidecars.ObservedRecord(supervisor.readNativeAdmissionBytes(retained.get(table.descriptor())),BigInteger.valueOf(table.descriptor().charge()));}
+        }
+        private Map<String,Object> runtimeWire(){var runtime=binding.runtime();return Json.obj("runtime_instance",Long.toString(runtime.runtimeInstance()),"run_ledger_identity",Long.toString(runtime.ledgerId()),"ledger_generation",Long.toString(runtime.generation()),"authority_id",Long.toString(runtime.authorityId()));}
+        private static Map<String,Object> amountWire(Amount amount){return Json.obj("held",Long.toString(amount.held()),"spent",Long.toString(amount.spent()),"live",Long.toString(amount.live()),"unknown",Long.toString(amount.unknown()));}
+        private Receipt receipt(Transition transition,String observation,Receipt prior,Ref before,Ref after,Map<CounterKey,Amount> counters,Map<Worker,Amount> frames,Map<String,Long> fileEntries,long steps,Ref completion,boolean unused){
+            Ref step=supervisor.retainMetadata("windows-native-protected-step-receipt",Json.obj("schema","AIC.ProtectedNativeStepReceipt/1","lease",heap.lease().wire(),"runtime_identity",runtimeWire(),
+                    "observation_id",observation,"native_reservation",prior.nativeReservation(),"transition",transition.name(),"before_snapshot_ref",before.wire(),"after_snapshot_ref",after.wire(),
+                    "admitted_steps",Long.toString(steps),"actual_transaction_completion_ref",completion.wire(),"actual_terminal_boundary_ref",terminalBoundary.wire()));
+            Map<String,Object> count=new LinkedHashMap<>(),depth=new LinkedHashMap<>(),files=new LinkedHashMap<>();counters.forEach((key,value)->count.put(key.metric().field+"/"+key.scopeIdentity(),amountWire(value)));
+            frames.forEach((key,value)->depth.put(key.id()+"/"+key.generation(),amountWire(value)));fileEntries.forEach((key,value)->files.put(key,Long.toString(value)));
+            Ref evidence=supervisor.retainMetadata("windows-native-protected-managed-receipt",Json.obj("schema","AIC.ProtectedNativeManagedReceipt/1","lease",heap.lease().wire(),
+                    "actual_controller_admission_ref",binding.actualControllerAdmission().wire(),"runtime_identity",runtimeWire(),"transition",transition.name(),"observation_id",observation,
+                    "native_reservation",prior.nativeReservation(),"prior_receipt_ref",prior.evidence().wire(),"before_snapshot_ref",before.wire(),"after_snapshot_ref",after.wire(),
+                    "lease_counters",count,"lease_frames",depth,"file_entries",files,"admitted_steps",Long.toString(steps),"actual_step_evidence_ref",step.wire(),"unused_proved",unused));
+            return new Receipt(evidence,transition,observation,prior.nativeReservation(),prior.evidence(),before,after,counters,frames,fileEntries,steps,step,unused);
+        }
+        private Map<String,Long> cumulative(Map<CounterKey,Amount> counters){Map<String,Long> result=new LinkedHashMap<>();counters.forEach((key,value)->{if(key.metric().cumulative)result.merge(key.metric().field,value.spent(),Math::max);});return Map.copyOf(result);}
+        private Map<String,Long> managedFiles(Map<String,Long> actualFiles){if(!binding.demand().containsKey(key(Metric.TOTAL_FILE_COUNT)))return Map.of();require(actualFiles.keySet().equals(files.stream().map(R8EffectBroker.FileAllowance::slotId).collect(java.util.stream.Collectors.toSet())),"Actual Windows managed file population differs");return Map.copyOf(actualFiles);}
+        private CounterKey key(Metric metric){return new CounterKey(metric,binding.runtime().ledgerId());}
+        private static long word(RecordImage row,String field){return row.word(field).longValueExact();}
+        private static byte[] wordBytes(long value){return ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(value).array();}
+        private static void addLedgerWord(List<LedgerWord> writes,R8NativeLedgerBootstrap.Region region,int rowOffset,String record,String field,long before,long after){require(after>=0,"Actual Windows settlement counter underflow");if(before!=after)writes.add(new LedgerWord(new R8NativeLedgerReservationAccess.Span(region,Math.addExact(rowOffset,R8NativeSidecars.fieldOffset(record,field)),8),before,after));}
+        private record LedgerWord(R8NativeLedgerReservationAccess.Span span,long before,long after){Map<String,Object> wire(){return Json.obj("region",span.region().address().toString(),"offset",Long.toString(span.offset()),"before",Long.toString(before),"after",Long.toString(after));}}
         private AicException missing(){return new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual Windows terminal ledger, outcome and independently settled receipt producer unavailable");}
     }
 }

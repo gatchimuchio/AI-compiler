@@ -33,11 +33,15 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
     record LinuxTerminal(Ref actualLedger,Map<String,Long> commonCounters,Map<String,Long> managedCounters,Map<String,Long> managedFiles,Map<String,Object> nativeFacts,boolean unusedProved){
         LinuxTerminal{Objects.requireNonNull(actualLedger);commonCounters=Map.copyOf(commonCounters);managedCounters=Map.copyOf(managedCounters);managedFiles=Map.copyOf(managedFiles);nativeFacts=Map.copyOf(nativeFacts);}
     }
+    record WindowsTerminal(Ref actualLedger,Map<String,Long> commonCounters,Map<String,Long> managedCounters,Map<String,Long> managedFiles,Map<String,Object> nativeFacts,boolean unusedProved){
+        WindowsTerminal{Objects.requireNonNull(actualLedger);commonCounters=Map.copyOf(commonCounters);managedCounters=Map.copyOf(managedCounters);managedFiles=Map.copyOf(managedFiles);nativeFacts=Map.copyOf(nativeFacts);}
+    }
     /** Actual installed native transaction and snapshot producer once the local reservation has been established. */
     interface RuntimeTransactions {
         void attach(LeaseIdentity lease,Binding binding,R8NativeLocalLedgerReservation.Result reservation)throws R8ExecutionGuard.GuardFailure;
         Receipt observation(LeaseIdentity lease,Ref actualReceipt,String observationId);
-        Receipt settleKnownUnused(LeaseIdentity lease,String nativeReservation,String settlementId,Ref priorReceipt);
+        default WindowsTerminal windowsTerminal(LeaseIdentity lease,Map<String,Object> actualOutcome,Map<String,Long> actualCommonCounters,Map<String,Long> actualFileEntries)throws R8ExecutionGuard.GuardFailure{throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual Windows terminal managed-ledger observer unavailable");}
+        Receipt settleKnownUnused(LeaseIdentity lease,String nativeReservation,String settlementId,Ref priorReceipt)throws R8ExecutionGuard.GuardFailure;
         Receipt holdUnknown(LeaseIdentity lease,String nativeReservation,String observationId,Ref priorReceipt);
         void verifyPhysicalTransaction(LeaseIdentity lease,Binding binding,Receipt actual);
         NativeCapture capture(LeaseIdentity lease,Ref actualSnapshot);
@@ -73,6 +77,10 @@ final class R8NativeManagedLedgerBacking implements NativeBacking {
     synchronized LinuxTerminal linuxTerminal(LeaseIdentity actual,Map<String,Object> exit,Map<String,Long> counters,Map<String,Long> files)throws R8ExecutionGuard.GuardFailure{
         own(actual);require(!uncertain&&!settlementAttempted&&linuxStartupAttempted&&!linuxTerminalAttempted&&supportsLinuxStartup(),"Actual protected Linux terminal source unavailable");linuxTerminalAttempted=true;
         try{LinuxTerminal result=Objects.requireNonNull(((LinuxBootstrap)bootstrap).terminal(prepared,actual,local,exit,counters,files));prepared.supervisor().verifyControllerNativeProof(result.actualLedger());return result;}catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){uncertain=true;throw failure;}
+    }
+    synchronized WindowsTerminal windowsTerminal(LeaseIdentity actual,Map<String,Object> outcome,Map<String,Long> counters,Map<String,Long> files)throws R8ExecutionGuard.GuardFailure{
+        own(actual);require(!uncertain&&!settlementAttempted&&windowsStartupAttempted&&supportsWindowsStartup()&&binding.grant().host()==R8Product.Host.WINDOWS,"Actual protected Windows terminal source unavailable");
+        try{WindowsTerminal result=Objects.requireNonNull(prepared.runtime().windowsTerminal(actual,Map.copyOf(outcome),Map.copyOf(counters),Map.copyOf(files)));prepared.supervisor().verifyControllerNativeProof(result.actualLedger());return result;}catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){uncertain=true;throw failure;}
     }
     synchronized void captureLinuxBeforeExit(LeaseIdentity actual,R8LinuxRuntimeTransactions.LiveExitReader reader)throws R8ExecutionGuard.GuardFailure{
         own(actual);require(!uncertain&&linuxStartupAttempted&&!linuxTerminalAttempted&&prepared.runtime() instanceof R8LinuxRuntimeTransactions,"Actual live Linux runtime receipt capture unavailable");

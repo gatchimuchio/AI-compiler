@@ -182,6 +182,13 @@ final class R8NativeLinkCommand {
             Map<String,Object> observed=R8NativeArchive.read(target,currentBytes,input.artifact().sizeBytes(),store::checkpointGuarded);
             same(target.id,observed.get("target"),"Actual static archive does not match selected DP15 target profile");
             require(admittedArchiveReaderFormat(target,observed.get("format_profile")),"Actual static archive reader format differs from its selected DP15 target profile");
+        }else if(input.role().equals("IMPORT_LIBRARY")){
+            require(target==Target.T_WX||target==Target.T_WA,"Actual import library is assigned to a non-PE target");
+            Map<String,Object> observed=R8NativeArchive.read(target,currentBytes,input.artifact().sizeBytes(),store::checkpointGuarded);
+            same(target.id,observed.get("target"),"Actual PE import library does not match selected DP15 target profile");
+            same("COFF_DUAL_LINKER_IMPORT_DEPENDENCY",observed.get("format"),"Actual PE import library lacks the exact dual-index import archive profile");
+            require(Json.array(observed.get("members")).stream().map(Json::object).allMatch(member->"SHORT_IMPORT".equals(member.get("member_kind"))),
+                    "Actual PE import library contains a non-import member");
         }
     }
     private static void verifyTool(R8EvidenceStore store,Tool tool,Target target){

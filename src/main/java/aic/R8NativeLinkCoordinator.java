@@ -241,10 +241,19 @@ final class R8NativeLinkCoordinator {
         var locks=new java.util.LinkedHashMap<>(base.dependencies());
         require(locks.putIfAbsent(original.dependency().id(),original.dependency())==null,"Duplicate independent native consumer dependency");
         var artifacts=new ArrayList<>(base.nativeArtifacts());artifacts.add(original.artifact());
+        if(original.importLibrary()!=null){
+            require(original.importDependency()!=null&&original.artifact().role().equals("LOADER_IMAGE")
+                    &&locks.putIfAbsent(original.importDependency().id(),original.importDependency())==null,
+                    "Actual PE consumer import library lacks its unique derived dependency binding");
+            artifacts.add(original.importLibrary());
+        }else if(target==R8Product.Target.T_WX||target==R8Product.Target.T_WA){
+            require(original.kind()!=ArtifactKind.SHARED_LIBRARY,"Actual PE shared consumer lacks a product-derived import library");
+        }
         Map<String,Object> binding=new java.util.LinkedHashMap<>(store.readJson(base.evidence()));
         binding.put("kind","ACTUAL_NATIVE_CONSUMER_LINK_BINDINGS");
         binding.put("actual_original_binding_ref",base.evidence().wire());binding.put("actual_consumer_caller_ref",caller.source().wire());
         binding.put("actual_consumer_source",original.artifact().wire());binding.put("actual_consumer_stack_probe_contract_ref",caller.stackProbeContract().wire());
+        if(original.importLibrary()!=null)binding.put("actual_consumer_import_library_id",original.importLibrary().id());
         binding.put("locked_native_artifacts",artifacts.stream().map(R8NativeLinkBindings.LockedArtifact::wire).toList());
         if(caller.stackProbe()!=null){var linkage=consumerUnit.linkage().get(caller.stackProbe().id());require(linkage!=null&&linkage.dependencyId()!=null,"Actual independent consumer stack-probe dependency linkage unavailable");
             binding.put("actual_consumer_stack_probe",Json.obj("symbol_id",caller.stackProbe().id(),"symbol_name",caller.stackProbe().name(),"dependency_id",linkage.dependencyId(),"dependency_ref",caller.stackProbe().dependency().wire(),"signature_ref",caller.stackProbe().signature().wire()));}
@@ -252,6 +261,10 @@ final class R8NativeLinkCoordinator {
         dependencyRows.add(Json.obj("id",original.dependency().id(),"version",original.dependency().version(),"artifact_ref",original.original().wire(),
                 "dependency_lock_ref",original.lock().wire(),"actual_resolution_ref",original.resolution().wire(),"abi_sha256",original.dependency().abiSha256(),
                 "verified_object_providers",original.dependency().verifiedObjectProviders()));
+        if(original.importLibrary()!=null)dependencyRows.add(Json.obj("id",original.importDependency().id(),"version",original.importDependency().version(),
+                "artifact_ref",original.importLibrary().artifact().wire(),"dependency_lock_ref",original.importLibrary().dependencyLock().wire(),
+                "actual_resolution_ref",original.importLibrary().resolution().wire(),"abi_sha256",original.importDependency().abiSha256(),
+                "verified_object_providers",original.importDependency().verifiedObjectProviders(),"derived_from_loader_id",original.artifact().id()));
         binding.put("dependency_locks",dependencyRows);
         ContentRef bindingRef=store.putBytes(in.prefix()+"-consumer-bindings","application/json",Json.canonicalBytes(binding,budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check));
         var bound=new R8NativeLinkBindings.Bound(Map.of(consumerUnit.id(),consumerUnit),locks,List.of(),artifacts,bindingRef);

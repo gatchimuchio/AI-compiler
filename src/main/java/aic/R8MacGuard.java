@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.FutureTask;
@@ -88,7 +89,8 @@ final class R8MacGuard implements Provider {
         synchronized Actor spawn(Spec spec,Config config,List<String> argv,boolean child)throws Exception{
             require(known&&!violation&&!finalized&&physicalStarts<32&&(!child||childStarts<16)
                     &&!actors.containsKey(spec.operationId()),"whole-run physical actor admission exhausted");
-            R8MacNative.Child nativeChild=R8MacNative.spawn(config.java.toString(),argv);
+            R8MacNative.Child nativeChild=R8MacNative.spawn(config.java.toString(),argv,
+                    spec.stdin()==null?null:spec.stdin().toString(),spec.stdout()==null?null:spec.stdout().toString(),spec.stderr()==null?null:spec.stderr().toString());
             Actor actor=new Actor(nativeChild,spec.domain());
             actors.put(spec.operationId(),actor);
             physicalStarts++;if(child)childStarts++;
@@ -406,6 +408,13 @@ final class R8MacGuard implements Provider {
         private R8MacStartupAnchors.StartupCall startupCall;
         private long stoppedEntry;
         private boolean debuggerAttempted;
+        private boolean debuggerRetired,serviceDispatchActive,serviceStopActive;
+        private R8MacStartupCoordinator.Target serviceTarget;
+        private R8MacServiceEffects serviceEffects;
+        private R8MacNative.TargetTask.Breakpoints serviceBreakpoints;
+        private final Map<Long,R8LinuxLinkMeter.ServiceCallback> serviceCallbacks=new LinkedHashMap<>();
+        private final List<Ref> serviceCallbackObservations=new ArrayList<>();
+        private R8MacNative.Exit serviceStop;
         private boolean releaseInvoked,closed;
         private NativeRootGate(MacSession session,String fileIdentity,String imageHash){
             this.session=session;this.fileIdentity=fileIdentity;this.imageHash=imageHash;
@@ -429,6 +438,14 @@ final class R8MacGuard implements Provider {
             }catch(Exception|LinkageError failure){try{close();}catch(Exception suppressed){failure.addSuppressed(suppressed);}throw failure;}
         }
         R8ProtectedActorAuthority.NativeGate proof(){if(proof==null)throw new IllegalStateException("Actual Darwin root gate proof unavailable");return proof;}
+        synchronized int duplicateInheritedStandardStream(int descriptor)throws Exception{
+            require(proof!=null&&!closed&&session.terminal==null&&session.execInvoked&&session.child!=null&&session.generation>0,
+                    "Actual Darwin inherited standard stream gate is unavailable");
+            R8MacNative.Observation live=session.run.observe(session.actorIdentity);
+            require(live!=null&&live.generation()==session.generation&&Path.of(live.image()).toRealPath().equals(session.config.executable.toRealPath())
+                    &&session.spec.argv().equals(R8MacNative.arguments(session.child.pid())),"Actual Darwin inherited standard stream process identity changed");
+            return session.child.duplicateStandardDescriptor(descriptor);
+        }
         private void verifyPhysical()throws Exception{
             require(!releaseInvoked&&!closed&&session.terminal==null&&!session.run.violation&&session.execInvoked&&session.kernelExecObserved&&!session.admitted,"Actual Darwin root gate closed or released");
             int pid=session.child.pid();var before=R8MacNative.processState(pid);var live=session.run.observe(session.actorIdentity);
@@ -480,6 +497,162 @@ final class R8MacGuard implements Provider {
         }
         Ref actualLoaderStop(){return loaderStop;}
         Ref actualLoaderAnchorPublication(){return loaderAnchorPublication;}
+        R8EffectBroker.Lease serviceLease()throws GuardFailure{
+            try{
+                Object candidate=session.spec.control().get("actualNativeEffectLease");
+                require(candidate instanceof R8EffectBroker.Lease&&session.spec.control().get("actualGuardSupervisor") instanceof R8GuardSupervisor,"Actual Darwin native service lease unavailable");
+                R8EffectBroker.Lease lease=(R8EffectBroker.Lease)candidate;
+                R8GuardSupervisor supervisor=(R8GuardSupervisor)session.spec.control().get("actualGuardSupervisor");
+                require(lease.plan.identity().equals(supervisor.nativeAdmissionScope().identity()),"Actual Darwin native service lease identity differs");
+                return lease;
+            }catch(Exception|LinkageError failure){var blocked=new GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Darwin native service lease source unavailable",false);blocked.addSuppressed(failure);throw blocked;}
+        }
+        long serviceDeadline()throws GuardFailure{
+            try{
+                require(session.spec.wallMs()>0,"Actual Darwin native service wall bound unavailable");
+                long elapsed=R8MacNative.now(session.config.timebase)-session.startedAt;
+                long remaining=Math.subtractExact(Math.multiplyExact(session.spec.wallMs(),1_000_000L),elapsed);
+                require(remaining>0,"Actual Darwin native service deadline expired");
+                return Math.addExact(System.nanoTime(),remaining);
+            }catch(GuardFailure failure){throw failure;}catch(Exception|LinkageError failure){var blocked=new GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Darwin native service deadline source unavailable",false);blocked.addSuppressed(failure);throw blocked;}
+        }
+        R8MacStartupAnchors serviceStartupAnchors(R8ActorLedger.ActorRecord root)throws GuardFailure{
+            return withGatedRoot(root,(remote,gate)->{
+                require(loaderStop!=null&&startupAnchors!=null&&proof().root().equals(root),"Actual Darwin service callback loader gate or image source unavailable");
+                return startupAnchors;
+            });
+        }
+        /** Bind only callbacks whose exact generated code and protected mutable ranges are already mapped. */
+        Ref installServiceCallbacks(R8MacStartupCoordinator.Target target,List<R8LinuxLinkMeter.ServiceCallback> callbacks,R8MacServiceEffects backend,R8SymbolJson.Checkpoint check)throws GuardFailure{
+            return withGatedRoot(target.root(),(remote,gate)->{
+                require(serviceTarget==null&&serviceEffects==null&&serviceCallbacks.isEmpty()&&serviceBreakpoints==null&&target.gate()==this&&loaderStop!=null&&(callbacks.isEmpty()?backend==null:backend!=null&&backend.belongsTo(target))&&target.local().startupSources().services().size()==callbacks.size(),"Actual Darwin service callback population, effect backend or loader gate differs");
+                boolean arm=target.local().binding().grant().target()==R8Product.Target.T_MA;require((arm||target.local().binding().grant().target()==R8Product.Target.T_MX)&&callbacks.size()<=4,"Actual Darwin service callback breakpoint capacity or target differs");
+                R8GuardSupervisor supervisor=target.local().supervisor();Set<Long> sites=new HashSet<>();List<Object> installed=new ArrayList<>();
+                for(var callback:callbacks){
+                    check.check();require(callback.handler() instanceof R8LinuxServiceCallback.Controller&&sites.add(callback.address()),"Actual Darwin callback is not bound to the typed controller or repeats an address");
+                    require(Arrays.equals(callback.original(),task.remoteBytes(callback.address(),callback.original().length)),"Actual Darwin linked service callback first instruction differs");
+                    String mapped=task.mappedFile(callback.address());require(Path.of(mapped).toRealPath().equals(Path.of(callback.mapping()).toRealPath()),"Actual Darwin callback mapping differs from its linked source");
+                    var executable=task.nextRegion(callback.address(),session.config.nativeSdk());require(executable!=null&&executable.includes(callback.address(),callback.original().length)&&(executable.protection()&5)==5,"Actual Darwin service callback is not in readable executable mapping");
+                    for(var writable:callback.writable()){
+                        check.check();runtimeBacking(target,writable.address(),writable.bytes());
+                        var region=task.nextRegion(writable.address(),session.config.nativeSdk());require(region!=null&&region.includes(writable.address(),writable.bytes())&&(region.protection()&3)==3&&(region.protection()&4)==0,"Actual Darwin callback backing is not writable nonexecutable memory");
+                    }
+                    require(serviceCallbacks.putIfAbsent(callback.address(),callback)==null,"Actual Darwin callback address repeats");
+                    installed.add(Json.obj("symbol",callback.symbol(),"address",Long.toString(callback.address()),"mapping",mapped,"original_sha256",Archive.sha256(callback.original()),"writable_regions",callback.writable().stream().map(r->Json.obj("address",Long.toString(r.address()),"bytes",Long.toString(r.bytes()))).toList(),"effects",callback.effects().stream().sorted().toList()));
+                }
+                require(sites.size()==target.local().startupSources().services().size(),"Actual Darwin selected callback-site coverage differs");serviceTarget=target;serviceEffects=backend;
+                Ref publication=supervisor.retainMetadata("darwin-native-service-callback-installation",Json.obj("kind","ACTUAL_DARWIN_NATIVE_SERVICE_CALLBACK_INSTALLATION","identity",target.local().binding().plan().identity(),"lease_id",target.local().lease().leaseId(),"actual_root_gate_ref",proof.evidence().wire(),"actual_loader_stop_ref",loaderStop.wire(),"actual_runtime_backing_custody_ref",target.local().runtimeBackings().custody().wire(),"actual_callback_entries",installed,"actual_service_site_count",Integer.toString(sites.size()),"actual_dispatch_state","CALLBACKS_REGISTERED_BEFORE_RELEASE","typed_service_effect_backend_bound",true,"payload_unstarted",true));
+                supervisor.verifyControllerNativeProof(publication);return publication;
+            });
+        }
+        private record RuntimeBacking(R8NativeLedgerBootstrap.Region region,String role,int protection){ }
+        private RuntimeBacking runtimeBacking(R8MacStartupCoordinator.Target target,long address,long bytes)throws Exception{
+            require(address>0&&bytes>0&&address<=Long.MAX_VALUE-bytes,"Actual Darwin service backing extent differs");Map<Long,RuntimeBacking> matches=new LinkedHashMap<>();
+            for(var region:target.local().runtimeBackings().regions()){
+                long base=region.address().longValueExact();if(address<base||address-base>region.bytes()||bytes>region.bytes()-(address-base))continue;
+                Ref roleRef=target.local().runtimeBackings().role(region);target.local().supervisor().verifyControllerNativeProof(roleRef);String role=Json.text(target.local().supervisor().readNativeAdmissionContent(roleRef).get("role"));
+                var view=target.local().runtimeBackings().freshTarget(region);target.local().supervisor().verifyControllerNativeProof(view.observed());
+                require(view.actual().root().equals(target.root().birth().identity())&&view.actual().gateProof().equals(target.gate().proof().evidence())&&view.actual().address().equals(region.address())&&view.actual().mappedBytes()>=region.bytes(),"Actual Darwin service backing target mapping scope differs");
+                var current=task.nextRegion(address,session.config.nativeSdk());require(current!=null&&current.address()==view.actual().address().longValueExact()&&current.bytes()==view.actual().mappedBytes()&&current.protection()==view.actual().protection()&&current.maximum()==view.actual().maximumProtection(),"Actual Darwin service backing VM mapping changed after target admission");
+                matches.put(region.allocation().allocation(),new RuntimeBacking(region,role,view.actual().protection()));
+            }
+            for(TerminalBacking terminal:terminalBackings.values()){
+                long base=terminal.region().address().longValueExact();if(address<base||address-base>terminal.region().bytes()||bytes>terminal.region().bytes()-(address-base))continue;
+                target.local().supervisor().verifyControllerNativeProof(terminal.mapped());Map<String,Object> mappingProof=target.local().supervisor().readNativeAdmissionContent(terminal.mapped());var actual=task.nextRegion(address,session.config.nativeSdk());
+                require(actual!=null&&actual.address()==base&&actual.bytes()==R8Budget.unsigned(mappingProof.get("target_region_bytes"))&&actual.protection()==R8Budget.unsigned(mappingProof.get("target_current_protection"))&&actual.maximum()==R8Budget.unsigned(mappingProof.get("target_maximum_protection"))&&actual.includes(address,bytes),"Actual Darwin terminal callback backing mapping changed");
+                matches.put(terminal.region().allocation().allocation(),new RuntimeBacking(terminal.region(),terminal.role(),actual.protection()));
+            }
+            require(matches.size()==1,"Actual Darwin service address is outside one uniquely mapped runtime backing");return matches.values().iterator().next();
+        }
+        private boolean isRuntimeBacking(R8MacStartupCoordinator.Target target,long address,long bytes){
+            if(address<=0||bytes<=0||address>Long.MAX_VALUE-bytes)return false;
+            for(var region:target.local().runtimeBackings().regions()){
+                long base=region.address().longValueExact();if(address>=base&&address-base<=region.bytes()&&bytes<=region.bytes()-(address-base))return true;
+            }
+            for(TerminalBacking backing:terminalBackings.values()){
+                long base=backing.region().address().longValueExact();if(address>=base&&address-base<=backing.region().bytes()&&bytes<=backing.region().bytes()-(address-base))return true;
+            }
+            return false;
+        }
+        private void verifyServiceStop(R8LinuxLinkMeter.ServiceCallback callback)throws IOException{
+            try{
+                require(serviceDispatchActive&&serviceStopActive&&serviceStop!=null&&session.admitted&&!closed&&!session.run.violation,"Actual Darwin service callback stop custody unavailable");
+                var actual=task.primaryThreadState(session.config.nativeSdk(),serviceTarget.local().binding().grant().target());
+                require(actual.id()==threadId&&actual.pc()==callback.address()&&session.run.reap(session.actorIdentity)==null,"Actual Darwin service callback access escaped the held primary-thread stop");
+            }catch(Exception failure){throw new IOException("Actual Darwin service callback stop authority unavailable",failure);}
+        }
+        private R8LinuxLinkMeter.CallbackAccess callbackAccess(R8LinuxLinkMeter.ServiceCallback callback){
+            return new R8LinuxLinkMeter.CallbackAccess(){
+                private boolean countedPrefixPublished;
+                @Override public byte[] read(long address,int bytes)throws IOException{
+                    verifyServiceStop(callback);try{
+                        require(address>0&&bytes>0&&bytes<=1<<20&&address<=Long.MAX_VALUE-bytes,"Actual Darwin callback read extent differs");
+                        boolean admitted=callback.writable().stream().anyMatch(region->region.contains(address,bytes));
+                        if(!admitted&&isRuntimeBacking(serviceTarget,address,bytes)){
+                            RuntimeBacking backing=runtimeBacking(serviceTarget,address,bytes);require((backing.protection()&1)!=0&&(backing.protection()&4)==0,"Actual Darwin callback read reached non-readable or executable runtime backing");
+                        }else if(!admitted){var region=task.nextRegion(address,session.config.nativeSdk());require(region!=null&&region.includes(address,bytes)&&(region.protection()&1)!=0&&(region.protection()&2)==0&&Path.of(task.mappedFile(address)).toRealPath().equals(Path.of(callback.mapping()).toRealPath()),"Actual Darwin callback read escaped its pinned caller image or protected runtime backing");}
+                        return task.remoteBytes(address,bytes);
+                    }catch(Exception failure){throw new IOException("Actual Darwin stopped callback read unavailable",failure);}
+                }
+                @Override public String maps()throws IOException{
+                    verifyServiceStop(callback);try{
+                        List<String> rows=new ArrayList<>();List<R8LinuxLinkMeter.CallbackRegion> ranges=new ArrayList<>(callback.writable());ranges.add(new R8LinuxLinkMeter.CallbackRegion(callback.address(),callback.original().length));
+                        for(var range:ranges){var actual=task.nextRegion(range.address(),session.config.nativeSdk());require(actual!=null&&actual.includes(range.address(),range.bytes()),"Actual Darwin callback mapping evidence incomplete");String name;try{name=task.mappedFile(range.address());}catch(Exception anonymous){name="<anonymous>";}rows.add(Long.toUnsignedString(actual.address(),16)+"-"+Long.toUnsignedString(Math.addExact(actual.address(),actual.bytes()),16)+" "+Integer.toString(actual.protection(),8)+" "+name);}
+                        return String.join("\n",rows.stream().distinct().sorted().toList());
+                    }catch(Exception failure){throw new IOException("Actual Darwin stopped callback mapping evidence unavailable",failure);}
+                }
+                @Override public void compareAndWrite(long address,byte[] expected,byte[] update)throws IOException{
+                    verifyServiceStop(callback);try{
+                        require(expected.length==update.length&&expected.length>0&&expected.length<=65536&&callback.writable().stream().anyMatch(region->region.contains(address,update.length)),"Actual Darwin service callback mutation exceeds registered writable range");
+                        RuntimeBacking backing=runtimeBacking(serviceTarget,address,update.length);var mapping=task.nextRegion(address,session.config.nativeSdk());require(mapping!=null&&mapping.includes(address,update.length)&&(mapping.protection()&3)==3&&(mapping.protection()&4)==0&&(backing.protection()&7)==3,"Actual Darwin service callback target is not writable nonexecutable memory");
+                        require(Arrays.equals(task.remoteBytes(address,expected.length),expected),"Actual Darwin service result prior bytes differ");task.writeRemote(address,update);require(Arrays.equals(task.remoteBytes(address,update.length),update),"Actual Darwin service result mutation readback differs");
+                    }catch(Exception failure){throw new IOException("Actual Darwin service callback mutation unavailable",failure);}
+                }
+                @Override public Map<String,Long> countedOtherCounters()throws IOException{
+                    verifyServiceStop(callback);try{long output=outputBytes(session.spec);return Map.of("io_bytes",output,"filesystem_write_bytes",output);}
+                    catch(Exception failure){throw new IOException("Actual Darwin counted service counter observation unavailable",failure);}
+                }
+                @Override public void writeCountedPrefix(R8LinuxServiceCallback.CountedBuffer buffer,byte[] prefix)throws IOException{
+                    verifyServiceStop(callback);try{
+                        require(!countedPrefixPublished&&buffer.receiving()&&buffer.requested()>0&&prefix.length>0&&prefix.length<=buffer.requested()&&buffer.extent()==buffer.requested(),"Actual Darwin counted receive prefix publication differs");
+                        R8GuardSupervisor supervisor=serviceTarget.local().supervisor();supervisor.verifyControllerNativeProof(buffer.evidence());Map<String,Object> proof=supervisor.readNativeAdmissionContent(buffer.evidence());
+                        require("ACTUAL_LINUX_COUNTED_BUFFER_ADMISSION".equals(proof.get("kind"))&&serviceTarget.local().lease().leaseId().equals(proof.get("lease_id"))&&Boolean.TRUE.equals(proof.get("receiving")),"Actual Darwin counted receive proof differs");
+                        Map<String,Long> fields=Map.ofEntries(Map.entry("descriptor",buffer.descriptor()),Map.entry("type_index",buffer.typeIndex()),Map.entry("allocation",buffer.allocation()),Map.entry("generation",buffer.generation()),Map.entry("offset",buffer.offset()),Map.entry("address",buffer.address()),Map.entry("extent",buffer.extent()),Map.entry("requested",buffer.requested()),Map.entry("pin",buffer.pinLease()),Map.entry("pin_observation",buffer.pinObservation()),Map.entry("backing_charge",buffer.backingCharge()),Map.entry("scope",buffer.scope()),Map.entry("actor",buffer.actor()),Map.entry("source_site",buffer.sourceSite()));
+                        for(var field:fields.entrySet())require(field.getValue()==R8Budget.unsigned(proof.get(field.getKey())),"Actual Darwin counted receive proof coordinates differ");
+                        RuntimeBacking backing=runtimeBacking(serviceTarget,buffer.address(),buffer.extent());require("NATIVE_HEAP_ARENA".equals(backing.role()),"Actual Darwin counted receive destination is outside the admitted native heap arena");var region=task.nextRegion(buffer.address(),session.config.nativeSdk());require(region!=null&&region.includes(buffer.address(),buffer.extent())&&(region.protection()&3)==3&&(region.protection()&4)==0,"Actual Darwin counted receive destination is not writable nonexecutable memory");
+                        countedPrefixPublished=true;for(int offset=0;offset<prefix.length;){int count=Math.min(65536,prefix.length-offset);byte[] part=Arrays.copyOfRange(prefix,offset,offset+count);long at=Math.addExact(buffer.address(),offset);task.writeRemote(at,part);require(Arrays.equals(task.remoteBytes(at,count),part),"Actual Darwin counted receive prefix readback differs");offset+=count;}
+                    }catch(Exception failure){throw new IOException("Actual Darwin counted receive publication unavailable",failure);}
+                }
+                @Override public void writeDiagnosticStorage(Ref authority,long at,byte[] expected,byte[] update)throws IOException{writeAuthorizedStorage(callback,authority,"ACTUAL_LINUX_SERVICE_DIAGNOSTIC_BACKING",at,expected,update);}
+                @Override public void writeTerminalStorage(Ref authority,long at,byte[] expected,byte[] update)throws IOException{writeAuthorizedStorage(callback,authority,"ACTUAL_LINUX_SERVICE_TERMINAL_ROLE_ALLOCATION",at,expected,update);}
+                private void writeAuthorizedStorage(R8LinuxLinkMeter.ServiceCallback selected,Ref authority,String kind,long at,byte[] expected,byte[] update)throws IOException{
+                    verifyServiceStop(selected);try{
+                        require(expected.length==update.length&&expected.length>0&&expected.length<=65536,"Actual Darwin typed service storage write extent differs");R8GuardSupervisor supervisor=serviceTarget.local().supervisor();supervisor.verifyControllerNativeProof(authority);Map<String,Object> proof=supervisor.readNativeAdmissionContent(authority);
+                        require(kind.equals(proof.get("kind"))&&serviceTarget.local().binding().plan().identity().equals(proof.get("identity"))&&serviceTarget.local().lease().leaseId().equals(proof.get("lease_id")),"Actual Darwin typed service storage authority differs");long base=R8Budget.unsigned(proof.get("address")),extent=R8Budget.unsigned(proof.get("extent"));require(at>=base&&update.length<=extent&&at-base<=extent-update.length,"Actual Darwin typed service storage write exceeds admitted backing");
+                        RuntimeBacking backing=runtimeBacking(serviceTarget,base,extent);require("NATIVE_HEAP_ARENA".equals(backing.role()),"Actual Darwin typed service storage is outside the native heap arena");var mapping=task.nextRegion(at,session.config.nativeSdk());require(mapping!=null&&mapping.includes(at,update.length)&&(mapping.protection()&3)==3&&(mapping.protection()&4)==0,"Actual Darwin typed service storage is not writable nonexecutable memory");
+                        require(Arrays.equals(task.remoteBytes(at,expected.length),expected),"Actual Darwin typed service storage prior bytes differ");task.writeRemote(at,update);require(Arrays.equals(task.remoteBytes(at,update.length),update),"Actual Darwin typed service storage readback differs");
+                    }catch(Exception failure){throw new IOException("Actual Darwin typed service storage publication unavailable",failure);}
+                }
+            };
+        }
+        private void dispatchServiceCallback()throws Exception{
+            if(!serviceDispatchActive||serviceBreakpoints==null)return;R8MacNative.Exit ended=session.run.reap(session.actorIdentity);
+            if(ended!=null){session.exit=ended;serviceDispatchActive=false;serviceBreakpoints=null;session.run.retireDebugger(session.actorIdentity);debuggerRetired=true;return;}
+            R8MacNative.Exit stopped=session.run.takeDebuggerStop(session.actorIdentity);if(stopped==null)return;
+            try{
+                require(stopped.stopped()&&stopped.stopSignal()==debugger.layout().get("sigtrap"),"Actual Darwin native callback run stopped for an unselected signal");
+                var state=task.primaryThreadState(session.config.nativeSdk(),serviceTarget.local().binding().grant().target());R8LinuxLinkMeter.ServiceCallback callback=serviceCallbacks.get(state.pc());
+                require(callback!=null&&state.id()==threadId,"Actual Darwin native stop is outside the selected service callback registry");task.observeExecuteBreakpoint(debugger,serviceBreakpoints,state.pc());verifyReleasedStop();
+                serviceStop=stopped;serviceStopActive=true;var actual=task.serviceCallbackEntry(session.config.nativeSdk(),serviceTarget.local().binding().grant().target(),threadId,state.pc(),callback.mapping());
+                var invocation=new R8LinuxLinkMeter.CallbackEntry(state.pc(),actual.returnAddress(),state.sp(),actual.context(),actual.plan(),actual.arguments(),actual.result(),actual.registers());
+                require(serviceCallbackObservations.size()<serviceTarget.local().binding().grant().profile().cap("record_count"),"Actual Darwin service callback observation bound exhausted");
+                R8LinuxLinkMeter.CallbackResult result=Objects.requireNonNull(callback.handler().invoke(invocation,callbackAccess(callback)));R8GuardSupervisor supervisor=serviceTarget.local().supervisor();supervisor.verifyControllerNativeProof(result.actualTerminal());
+                Map<String,Object> terminal=supervisor.readNativeAdmissionContent(result.actualTerminal());require(serviceTarget.local().lease().leaseId().equals(terminal.get("lease_id")),"Actual Darwin callback terminal belongs to another lease");
+                Ref returned=supervisor.retainMetadata("darwin-native-service-callback-return",Json.obj("kind","ACTUAL_DARWIN_NATIVE_SERVICE_CALLBACK_RETURN","identity",serviceTarget.local().binding().plan().identity(),"lease_id",serviceTarget.local().lease().leaseId(),"symbol",callback.symbol(),"address",Long.toString(state.pc()),"return_address",Long.toString(actual.returnAddress()),"actual_argument_frame",Long.toString(actual.arguments()),"actual_result_frame",Long.toString(actual.result()),"actual_private_status",Integer.toString(result.status()),"actual_provider_terminal_ref",result.actualTerminal().wire(),"actual_callback_installation_state","LOADER_GATED_STOPPED_TASK_DISPATCH"));supervisor.verifyControllerNativeProof(returned);
+                task.clearExecuteBreakpointStatus(debugger,serviceBreakpoints,state.pc());task.returnServiceCallback(session.config.nativeSdk(),serviceTarget.local().binding().grant().target(),threadId,state.pc(),state.sp(),actual.returnAddress(),callback.mapping(),result.status());
+                serviceCallbackObservations.add(returned);serviceStop=null;serviceStopActive=false;R8MacNative.continueDebugger(session.child.pid(),debugger);
+            }catch(Exception|LinkageError failure){serviceStop=null;serviceStopActive=false;serviceDispatchActive=false;session.run.known=false;try{session.run.signal(session.actorIdentity);}catch(Exception stop){failure.addSuppressed(stop);}throw failure;}
+        }
         /** Actual shared protected receipt/outcome/ledger storage belonging to
          * this physical child. Register the exact mapped region before release. */
         void registerTerminalBacking(R8ActorLedger.ActorRecord actor,R8MacProtectedMapping mapping,R8NativeLedgerBootstrap.Region region,String role,R8MacProtectedMapping.TargetView target)throws GuardFailure{
@@ -556,7 +729,12 @@ final class R8MacGuard implements Provider {
             public PlanRead planSource(long address)throws IOException{try{check.check();permit.verify();byte[] plan=task.remoteBytes(address,R8NativeHelperPlans.CALL_PLAN_BYTES);Map<String,Object> actual=startupAnchors.observePrivateCallPlan((R8GuardSupervisor)session.spec.control().get("actualGuardSupervisor"),task,session.config.nativeSdk(),address,plan,check);permit.verify();return new PlanRead(plan,actual);}catch(Exception failure){throw new IOException("Actual Darwin stopped immutable CallPlan source unavailable",failure);}}
         };}
         private void captureLiveOutcomes()throws GuardFailure{
-            if(liveOutcomeDrain==null||session.exit!=null||!session.admitted)return;
+            if(session.exit!=null||!session.admitted)return;
+            if(debuggerAttempted&&!debuggerRetired){
+                if(serviceDispatchActive)try{dispatchServiceCallback();}catch(GuardFailure failure){throw failure;}catch(Exception|LinkageError failure){var error=new GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Darwin loader-gated service callback dispatch unresolved",true);error.addSuppressed(failure);throw error;}
+                return;
+            }
+            if(liveOutcomeDrain==null)return;
             long began=System.nanoTime();R8SymbolJson.Checkpoint check=()->{if(System.nanoTime()-began>100_000_000L)throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual Darwin live capture stop interval exceeded");};
             try{
                 var alreadyExited=session.run.reap(session.actorIdentity);if(alreadyExited!=null){session.exit=alreadyExited;return;}
@@ -628,6 +806,7 @@ final class R8MacGuard implements Provider {
                 Ref retentionClosure=livePrivateDrain.finishAtTerminal(terminalReader,terminalBoundary,terminalBackingCapture,check);
                 terminalReceiptEvidence=authority.reconcileDarwinPrivateReceipts(session.spec.operationId(),proof().root(),terminalBoundary,retentionClosure);
                 supervisor.verifyControllerNativeProof(terminalReceiptEvidence);
+                if(serviceEffects!=null){Ref serviceRetirement=serviceEffects.retireAfterKnownQuiescence(terminalBoundary);supervisor.retainMetadata("darwin-native-service-custody-terminal-retirement",Json.obj("kind","ACTUAL_DARWIN_NATIVE_SERVICE_CUSTODY_TERMINAL_RETIREMENT","identity",lease.plan.identity(),"lease_id",lease.id,"actual_terminal_boundary_ref",terminalBoundary.wire(),"actual_service_backend_retirement_ref",serviceRetirement.wire(),"actual_native_service_outcome_ref",terminalOutcomeEvidence.wire(),"actual_private_receipt_evidence_ref",terminalReceiptEvidence.wire(),"actual_terminal_quiescence_proved",true));}
                 return terminalBackingCapture;
             }catch(IOException|RuntimeException|GuardFailure failure){try{supervisor.retainMetadata("darwin-native-terminal-backing-capture-unresolved",Json.obj("kind","ACTUAL_DARWIN_NATIVE_TERMINAL_BACKING_CAPTURE_UNKNOWN","identity",lease.plan.identity(),"lease_id",lease.id,"actual_root_gate_ref",proof().evidence().wire(),"actual_wait4_status",Integer.toUnsignedString(exit.status()),"actual_retained_readbacks",retained,"actual_terminal_receipts_verified",false));}catch(RuntimeException retain){failure.addSuppressed(retain);}var error=new GuardFailure("E_ENFORCEMENT_UNAVAILABLE","Actual Darwin terminal protected backing capture incomplete",true);error.addSuppressed(failure);throw error;}
         }
@@ -759,7 +938,11 @@ final class R8MacGuard implements Provider {
             task.restoreExecuteBreakpoints(debugger,breakpoints);breakpoints=null;
             session.compilerActor.beginNativeRelease();releaseInvoked=true;session.admitted=true;
             startupCallReturnObservation=observeStartupCallReturn(startupCallDeadline);
-            R8MacNative.detachDebugger(session.child.pid(),debugger);session.run.retireDebugger(session.actorIdentity);
+            if(!serviceCallbacks.isEmpty()){
+                require(serviceTarget!=null&&serviceCallbacks.size()<=4&&serviceBreakpoints==null,"Actual Darwin selected callbacks lack loader-gated service ownership");
+                serviceBreakpoints=task.armExecuteBreakpoints(debugger,threadId,List.copyOf(serviceCallbacks.keySet()));serviceDispatchActive=true;
+                R8MacNative.continueDebugger(session.child.pid(),debugger);
+            }else{R8MacNative.detachDebugger(session.child.pid(),debugger);session.run.retireDebugger(session.actorIdentity);debuggerRetired=true;}
             authority.observeDarwinNativeResume(session.spec.operationId(),proof,session.child.pid());
         }
         private record StartupCallStop(R8MacNative.Exit exit,R8MacNative.TargetTask.ThreadState thread,R8MacNative.TargetTask.DebugState debug){}
@@ -1047,6 +1230,7 @@ final class R8MacGuard implements Provider {
             if(child==null)return;
             if(!commandClosed){commandClosed=true;R8MacNative.close(child.command());}
             if(!observationClosed){observationClosed=true;R8MacNative.close(child.observations());}
+            child.closeStandardDescriptors();
         }
 
         private synchronized Session startAuthorizedChild(Spec approved) throws GuardFailure {
@@ -1319,8 +1503,7 @@ final class R8MacGuard implements Provider {
             List<String> argv = Json.array(plan.get("argv")).stream().map(Json::text).toList();
             Map<String, String> env = new java.util.LinkedHashMap<>();
             Json.object(plan.get("environment")).forEach((k,v) -> env.put(k, Json.text(v)));
-            R8MacNative.redirectAndExec(Json.text(plan.get("directory")), argv, environment(env),
-                    Json.text(plan.get("stdin")), Json.text(plan.get("stdout")), Json.text(plan.get("stderr")),
+            R8MacNative.redirectAndExec(Json.text(plan.get("directory")),argv,environment(env),
                     Boolean.TRUE.equals(plan.get("guardWorker")),Boolean.TRUE.equals(plan.get("suspendedImage")));
         }
     }

@@ -1,0 +1,88 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_204",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "prior_checkpoint_sha256": "C3B25CAB71CA1E246EF37676C0F81766ACF1EF691AAF3E6713AB2A3F7EB59ADA",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8WindowsRootedIdentity.java",
+      "bytes": 66521,
+      "sha256": "33D425AF036C8465D9EEB993535F6F34EBEC94AA44D2F35A3F3D16D594D8A7FC"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsServiceEffects.java",
+      "bytes": 98793,
+      "sha256": "DEDD037F304659412798B7688E79ACB09E8CE26143AB96106C785F75550230C3"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsServiceSourceAuthority.java",
+      "bytes": 199062,
+      "sha256": "F4CC5F5DB8006A7CA49484939C53E5ECCAC170558D9385981E19200CCB868863"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsGuard.java",
+      "bytes": 244530,
+      "sha256": "E9546A93657A040E2F5BF979E4DC806FFCA8FCB7E67E293258489020BBC143E4"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsIdentityServiceBackings.java",
+      "bytes": 31214,
+      "sha256": "6A463CBDE05092832708067D36155B1D5C613F22E2CD494B2AE9563F1F8D34E7"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsInstalledStartupSource.java",
+      "bytes": 43865,
+      "sha256": "FF1FCDFD9D6281CEFAF1A921AD07AB7BFFD5EE7C2AB12F333B0A611C4C9C0B1A"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsStartupEndpoint.java",
+      "bytes": 21977,
+      "sha256": "B04ADF1E929DEE0A0BCD3C8123A7021A1324B2211EA69C9E1C89743224A2EA97"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeServiceEffectBackend.java",
+      "bytes": 6352,
+      "sha256": "6F76B4FF2D682122CBB7D21F87970DFCBECBE9DFCC8D6E3D6DA24F94F92007E5"
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_203.json",
+      "bytes": 3216,
+      "sha256": "C3B25CAB71CA1E246EF37676C0F81766ACF1EF691AAF3E6713AB2A3F7EB59ADA"
+    }
+  ],
+  "construction": {
+    "state": "IN_PROGRESS",
+    "scope": {
+      "unit": "DI15",
+      "consumer": "Windows installed rooted-file callback source, typed io.file.open/io.stream effects, native endpoint and effect-budget consumer",
+      "changed_paths": [
+        "src/main/java/aic/R8WindowsRootedIdentity.java",
+        "src/main/java/aic/R8WindowsServiceEffects.java",
+        "src/main/java/aic/R8WindowsServiceSourceAuthority.java"
+      ]
+    },
+    "summary": "Connect the Windows rooted-file path for io.stream.read, io.stream.write, io.stream.seek, io.stream.flush and io.handle.close to retained source-site, effect-token, file-slot and live-handle evidence. Stream operations use one native operation per service, retain observed count/prefix/cursor state, and do not retry an unresolved started action. CREATE_NEW_RW is connected through root-relative NtCreateFile FILE_CREATE, exact absent-target preflight, a protected owner-only DACL built from the process token, owner/DACL readback from the created handle, zero-length and file-identity verification, and per-slot entry-budget accounting. Existing names are not replaced. Terminal evidence records created/truncated/mutation state and the cumulative file-entry count. Java 17 construction build passed. Native Windows calls, product execution, native linking and independent quality were not run."
+  },
+  "build": {
+    "command": "bash ./build.sh",
+    "exit_code": 0,
+    "toolchain": "Microsoft OpenJDK 17.0.20.1",
+    "artifact": {
+      "path": "build/aic.jar",
+      "bytes": 20722799,
+      "sha256": "2A434BADC893F832CA7CFFC8FCC2A74EFF46B0E126FA74E86FB69D3EB7F21A91"
+    }
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Complete and trace the 4-artifact by 7-target LinkProfile, RuntimeProfile, ABI, relocation, linker, loader and native-consumer contracts.",
+    "Complete remaining target-specific runtime services, artifact consumers, and required cross-host/target connections under the adopted permissions and resource limits.",
+    "Windows native calls and target execution, target linking, and all independent QP/QI evidence remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

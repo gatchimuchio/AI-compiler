@@ -15,7 +15,14 @@ import java.util.*;
 /** Actual Win32 startup capability/token issuance in a precharged section and
  * the normal protected initial-memory publication. No worker-supplied handle is used. */
 final class R8WindowsEntryIssuance {
-    record Issued(long descriptorId,long payloadId,long actor,long actorGeneration,String parameterId,String typeId,String kind,Ref proof){}
+    record Issued(long descriptorId,long payloadId,long actor,long actorGeneration,long typeIndex,long resourceScope,
+                  long ownerScope,long lifetime,long handle,long handleGeneration,String parameterId,String typeId,
+                  String kind,R8NativeEntryInput.Source source,Ref proof){
+        Issued{Objects.requireNonNull(parameterId);Objects.requireNonNull(typeId);Objects.requireNonNull(kind);Objects.requireNonNull(source);Objects.requireNonNull(proof);
+            require(descriptorId>0&&payloadId>0&&actor>0&&actorGeneration>0&&typeIndex>0&&resourceScope>0&&ownerScope>0&&lifetime>0,"Actual Windows issued entry identity differs");
+            require(source.kind().equals(kind)&&source.parameterId().equals(parameterId)&&source.typeId().equals(typeId),"Actual Windows issued source differs from its selected identity");
+            require(Set.of("ROOT","CONSOLE").contains(kind)?handle>0&&handleGeneration>0:handle==0&&handleGeneration==0,"Actual Windows issued handle generation differs from its entry kind");}
+    }
     private record Name(long identity,long slice,long generation,String namespace,byte[] bytes,long offset){}
     private record Selected(R8NativeStartupBank.ProtectedArgument argument,R8NativeEntryInput.Source source,long type,long descriptor,long payload,long payloadGeneration,
                             long payloadOffset,Name resource,Name carrier,long handle,long handleGeneration,Ref sourceAcquisition,Ref planAcquisition,Ref signatureAcquisition){}
@@ -62,21 +69,21 @@ final class R8WindowsEntryIssuance {
             require(index<material.protectedArguments().size(),"Actual Windows protected argument missing");var argument=material.protectedArguments().get(index++);ContentRef original=ContentRef.read(declared.get("typed_value_ref"));
             require(argument.parameterId().equals(p.id())&&argument.typeId().equals(p.type().id())&&argument.source().equals(original)&&ref(argument.plan().wire()).equals(initRef),"Actual Windows protected argument source differs");
             Ref sourceAcq=supervisor.requireNativeAcquiredInput(ref(original.wire()));var source=R8NativeEntryInput.parseSource(supervisor.readNativeAdmissionContent(ref(original.wire())));
-            R8NativeEntryInput.validateType(source,p.type());R8NativeEntryInput.validateRoot(source,binding.grant());
+            R8NativeEntryInput.validateType(source,p.type());R8NativeEntryInput.validateRoot(source,binding.grant(),p.type());
             require(source.parameterId().equals(argument.parameterId())&&source.typeId().equals(argument.typeId())&&source.kind().equals(argument.kind())&&source.effectDomain().equals(argument.effectDomain())&&source.resourceId().equals(argument.resourceId())&&(source.root()==null?"":source.root().toString()).equals(argument.rootPath())&&source.rootIdentity().equals(argument.rootIdentity())&&(source.rootAccess()==null?"":source.rootAccess().name()).equals(argument.rootAccess()),"Actual independently adopted Windows argument differs from template");
             long type=R8Budget.unsigned(indices.get(p.type().id()));require(type>0&&type==R8Budget.unsigned(parameter.get("type_registry_index"))&&"MOVE".equals(p.passMode()),"Actual Windows protected entry MOVE binding differs");
             var pieces=Json.array(slot.get("pieces"));require(pieces.size()==1,"Actual Windows protected entry piece population differs");var piece=Json.object(pieces.get(0));long offset=Math.subtractExact(number(piece,"offset_bytes"),payloadStart);
             require("PROTECTED_DESCRIPTOR".equals(piece.get("representation"))&&Json.array(piece.get("path")).isEmpty()&&number(piece,"bit_width")==64&&offset==argument.offset()&&offset>=0&&offset<=payload.length-8,"Actual Windows protected argument hole geometry differs");
             for(int at=Math.toIntExact(offset);at<offset+8;at++)require(payload[at]==0&&(bitmap[at/8]&(1<<(at&7)))==0,"Actual protected Windows startup argument already populated");
             bindings.add(new R8NativeEntryInput.Binding(p.id(),p.type().id(),original.sha256()));
-            boolean root="ROOT".equals(source.kind());authorize(binding,supervisor,sources,effects,source,check);
+            boolean root="ROOT".equals(source.kind()),console="CONSOLE".equals(source.kind()),capability=root||console;authorize(binding,supervisor,sources,effects,source,check);
             if(root){for(var wanted:source.files()){var exact=files.stream().filter(f->f.slotId().equals(wanted.slotId())).toList();require(exact.size()==1&&exact.get(0).path().equals(wanted.path(source.root()))&&exact.get(0).access()==wanted.access()&&exact.get(0).existing()==wanted.existing(),"Actual protected Windows ROOT file slot unavailable");}}
-            else require(domains.add(source.effectDomain()),"Actual initial Windows effect token domain repeated");
-            long descriptor=heap.allocateIdentity(),payloadId=heap.allocateIdentity(),payloadGeneration=heap.allocateIdentity();long payloadOffset=cursor;cursor=align(Math.addExact(cursor,root?40:24));
-            String resourceName=root?"root-"+Archive.sha256(Json.canonicalBytes(Json.obj("identity",source.rootIdentity(),"resource_id",source.resourceId(),"root_access",source.rootAccess().name()),binding.grant().profile().cap("per_file_bytes"))):source.effectDomain();
-            Name resource=name(heap,root?"SCOPE":"EFFECT_DOMAIN",resourceName,cursor);cursor=align(Math.addExact(cursor,resource.bytes().length));
-            Name carrier=name(heap,"SCOPE",R8InstalledSsaCarrierAuthority.issuerPrefix(root?"entry-root":"entry-token")+String.format(Locale.ROOT,"%016x",payloadId),cursor);cursor=align(Math.addExact(cursor,carrier.bytes().length));
-            selected.add(new Selected(argument,source,type,descriptor,payloadId,payloadGeneration,payloadOffset,resource,carrier,root?heap.allocateIdentity():0,root?heap.allocateIdentity():0,sourceAcq,planAcq,signatureAcq));
+            else if(!console)require(domains.add(source.effectDomain()),"Actual initial Windows effect token domain repeated");
+            long descriptor=heap.allocateIdentity(),payloadId=heap.allocateIdentity(),payloadGeneration=heap.allocateIdentity();long payloadOffset=cursor;cursor=align(Math.addExact(cursor,capability?40:24));
+            String resourceName=root?"root-"+Archive.sha256(Json.canonicalBytes(Json.obj("identity",source.rootIdentity(),"resource_id",source.resourceId(),"root_access",source.rootAccess().name()),binding.grant().profile().cap("per_file_bytes"))):console?"console-"+Archive.sha256(Json.canonicalBytes(Json.obj("type_id",source.typeId(),"resource_id",source.resourceId()),binding.grant().profile().cap("per_file_bytes"))):source.effectDomain();
+            Name resource=name(heap,capability?"SCOPE":"EFFECT_DOMAIN",resourceName,cursor);cursor=align(Math.addExact(cursor,resource.bytes().length));
+            Name carrier=name(heap,"SCOPE",R8InstalledSsaCarrierAuthority.issuerPrefix(root?"entry-root":console?"entry-console":"entry-token")+String.format(Locale.ROOT,"%016x",payloadId),cursor);cursor=align(Math.addExact(cursor,carrier.bytes().length));
+            selected.add(new Selected(argument,source,type,descriptor,payloadId,payloadGeneration,payloadOffset,resource,carrier,capability?heap.allocateIdentity():0,capability?heap.allocateIdentity():0,sourceAcq,planAcq,signatureAcq));
         }
         require(index==material.protectedArguments().size()&&!selected.isEmpty(),"Actual Windows protected argument population differs");R8NativeEntryInput.verifyPlan(initialPlan,functionId,independent,bindings);
         long maximum=Math.multiplyExact(Math.floorDiv(Math.addExact(cursor,65535L),65536L),65536L);require(maximum<=binding.grant().profile().cap("native_heap")&&cursor<=Integer.MAX_VALUE,"Actual Windows entry payload backing exceeds reservation");
@@ -110,13 +117,13 @@ final class R8WindowsEntryIssuance {
         long descriptorCharge=pre.memory().tables().stream().filter(table->table.geometry().id().equals("DescriptorHeader")).findFirst().orElseThrow().slot().region().charge();
         Map<String,List<RecordImage>> rows=new LinkedHashMap<>();original.rows().forEach((kind,values)->rows.put(kind,new ArrayList<>(values)));
         Map<String,Long> names=new HashMap<>();List<RecordImage> authored=new ArrayList<>();byte[] bytes=new byte[Math.toIntExact(region.bytes())];
-        for(var entry:selected){check.check();var source=entry.source();R8NativeEntryInput.validateRoot(source,binding.grant());boolean root="ROOT".equals(source.kind());
-            List<RecordImage> types=rows.get("TypeLayoutRecord").stream().filter(row->row.word("type_index").equals(n(entry.type()))).toList();require(types.size()==1&&types.get(0).word("kind").equals(n(code("TYPE_KIND_CODE",root?"capability_handle":"effect_token"))),"Actual Windows entry native type registry differs");
+        for(var entry:selected){check.check();var source=entry.source();R8NativeEntryInput.validateRoot(source,binding.grant());boolean root="ROOT".equals(source.kind()),capability=Set.of("ROOT","CONSOLE").contains(source.kind());
+            List<RecordImage> types=rows.get("TypeLayoutRecord").stream().filter(row->row.word("type_index").equals(n(entry.type()))).toList();require(types.size()==1&&types.get(0).word("kind").equals(n(code("TYPE_KIND_CODE",capability?"capability_handle":"effect_token"))),"Actual Windows entry native type registry differs");
             Ref rootScope=root?scope.gate().verifyEntryRootScope(scope.root(),supervisor,binding,source,check):null;
             long resource=publishName(scope,original,rows,authored,names,entry.resource(),bytes,check);publishName(scope,original,rows,authored,names,entry.carrier(),bytes,check);
-            byte[] value=root?words(entry.handle(),resource,entry.handleGeneration(),owner.actor(),owner.lifetime()):words(0,resource,0);System.arraycopy(value,0,bytes,Math.toIntExact(entry.payloadOffset()),value.length);
-            RecordImage slice=slice(entry.payload(),entry.payloadGeneration(),root?"CAPABILITY_PAYLOAD":"EFFECT_TOKEN_PAYLOAD",value.length,1,entry.payloadOffset(),value.length);
-            RecordImage descriptor=image("DescriptorHeader",entry.descriptor(),code("TYPE_KIND_CODE",root?"capability_handle":"effect_token"),entry.type(),code("ENUM_VALUE_STATE","LIVE"),owner.actor(),owner.scope(),entry.payload(),descriptorCharge);
+            byte[] value=capability?words(entry.handle(),resource,entry.handleGeneration(),owner.actor(),owner.lifetime()):words(0,resource,0);System.arraycopy(value,0,bytes,Math.toIntExact(entry.payloadOffset()),value.length);
+            RecordImage slice=slice(entry.payload(),entry.payloadGeneration(),capability?"CAPABILITY_PAYLOAD":"EFFECT_TOKEN_PAYLOAD",value.length,1,entry.payloadOffset(),value.length);
+            RecordImage descriptor=image("DescriptorHeader",entry.descriptor(),code("TYPE_KIND_CODE",capability?"capability_handle":"effect_token"),entry.type(),code("ENUM_VALUE_STATE","LIVE"),owner.actor(),owner.scope(),entry.payload(),descriptorCharge);
             rows.get("SliceDescriptor").add(slice);rows.get("DescriptorHeader").add(descriptor);authored.add(slice);authored.add(descriptor);bound.add(new Bound(entry,resource,value,descriptor,slice,rootScope));
         }
         for(String kind:List.of("DescriptorHeader","SliceDescriptor","IdentityRecord")){List<RecordImage> values=rows.get(kind);String key=values.get(0).geometry().fields().get(0).name();values.sort(Comparator.comparing(row->row.word(key)));Set<BigInteger> distinct=new HashSet<>();for(RecordImage row:values)require(distinct.add(row.word(key)),"Actual Windows entry identity collides with existing protected registry");}
@@ -181,7 +188,9 @@ final class R8WindowsEntryIssuance {
             byte[] payload=mapping.readHeldPublished(heap,scope.gate(),scope.root(),region,entry.payloadOffset(),item.payload().length,check);require(Arrays.equals(payload,item.payload()),"Actual Windows protected entry payload byte readback differs");
             Ref descriptorRef=supervisor.retainNativeWitnessBytes("windows-entry-descriptor","application/octet-stream",descriptor),sliceRef=supervisor.retainNativeWitnessBytes("windows-entry-slice","application/octet-stream",slice),payloadRef=supervisor.retainNativeWitnessBytes("windows-entry-payload","application/octet-stream",payload);
             Ref proof=supervisor.retainMetadata("windows-entry-issuance",Json.obj("kind","ACTUAL_WINDOWS_ENTRY_ISSUANCE","identity",binding.plan().identity(),"lease_id",heap.lease().leaseId(),"actual_root_gate_ref",scope.gate().proof().evidence().wire(),"actual_runtime_root_ref",root.actualObservation().wire(),"actual_startup_template_ref",template.wire(),"actual_memory_publication_ref",memory.publication().observed().wire(),"actual_authorization_ref",heap.lease().authorization().wire(),"actual_entry_payload_publication_ref",backingPublication.wire(),"actual_root_scope_ref",item.rootScope()==null?null:item.rootScope().wire(),"argument_kind",entry.source().kind(),"parameter_id",entry.source().parameterId(),"type_id",entry.source().typeId(),"actual_descriptor_id",Long.toString(entry.descriptor()),"actual_payload_id",Long.toString(entry.payload()),"actor",Long.toString(root.actor()),"actor_generation",Long.toString(root.actorGeneration()),"owner_scope",Long.toString(owner.scope()),"lifetime",Long.toString(owner.lifetime()),"resource_scope",Long.toString(item.resourceScope()),"actual_descriptor_bytes_ref",descriptorRef.wire(),"actual_slice_bytes_ref",sliceRef.wire(),"actual_payload_bytes_ref",payloadRef.wire(),"actual_source_ref",ref(entry.argument().source().wire()).wire(),"actual_plan_ref",ref(entry.argument().plan().wire()).wire(),"actual_source_acquisition_ref",entry.sourceAcquisition().wire(),"actual_plan_acquisition_ref",entry.planAcquisition().wire(),"actual_signature_acquisition_ref",entry.signatureAcquisition().wire()));
-            issued.add(new Issued(entry.descriptor(),entry.payload(),root.actor(),root.actorGeneration(),entry.source().parameterId(),entry.source().typeId(),entry.source().kind(),proof));}
+            issued.add(new Issued(entry.descriptor(),entry.payload(),root.actor(),root.actorGeneration(),entry.type(),item.resourceScope(),
+                    owner.scope(),owner.lifetime(),entry.handle(),entry.handleGeneration(),entry.source().parameterId(),entry.source().typeId(),
+                    entry.source().kind(),entry.source(),proof));}
         publishedIssues=List.copyOf(issued);return publishedIssues;
     }
     synchronized List<Issued> issued(){require(publishedIssues!=null,"Actual complete Windows protected entry issuance was not retained");return publishedIssues;}
@@ -199,7 +208,10 @@ final class R8WindowsEntryIssuance {
     private static long align(long n){return Math.addExact(n,7)&~7L;}
     private static void authorize(Binding binding,R8GuardSupervisor supervisor,R8NativeStartupSources.Retained sources,List<Map<String,Object>> effects,R8NativeEntryInput.Source source,R8SymbolJson.Checkpoint check){
         boolean matched=false;for(Map<String,Object> effect:effects){check.check();String service=Json.text(effect.get("service_id")),resource=(String)effect.get("resource_id");
-            if("ROOT".equals(source.kind())){if(!source.resourceId().equals(resource))continue;}
+            if(Set.of("ROOT","CONSOLE").contains(source.kind())){
+                if(!source.resourceId().equals(resource))continue;
+                if("CONSOLE".equals(source.kind())&&!Set.of("io.console.read","io.console.write").contains(service))continue;
+            }
             else{boolean domain=false;for(var site:sources.services().values()){if(!service.equals(site.service()))continue;Ref serviceRef=site.plan().pinned().get("service_binding_ref");require(serviceRef!=null,"Actual Windows selected service domain source missing");if(!source.effectDomain().equals(supervisor.readNativeAdmissionContent(serviceRef).get("effect_domain")))continue;Map<String,Object> attributes=supervisor.readNativeAdmissionContent(site.attributes());Map<String,Object> attrs=Json.object(Json.object(attributes.get("source_syntax")).get("attrs"));Map<String,Object> budget=Json.object(attrs.getOrDefault("declared_limit",attrs.get("budget_ref")));if(Objects.equals(effect.get("effect_id"),budget.get("effect_permission_ref")))domain=true;}if(!domain)continue;}
             long uses=number(effect,"uses"),bytes=number(effect,"bytes");if(uses==0)continue;var permit=binding.grant().requireEffect(Json.text(effect.get("effect_id")),service,binding.plan().operationId(),resource);require(uses<=permit.maxUses()&&bytes<=permit.maxBytes(),"Actual protected Windows entry effect reservation exceeds scope");matched=true;}
         require(matched,"Actual protected Windows entry root or token has no selected admitted effect");

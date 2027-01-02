@@ -403,6 +403,64 @@ final class R8NativeReceiptRetention {
             finishKnown(closure);return closure;
         }catch(RuntimeException unresolved){holdUnknown();throw unresolved;}
     }
+    /** Close the Windows receipt endpoint only after the retired target section has been
+     * captured byte-for-byte and reconciled with every durable acknowledgement. */
+    synchronized Ref finishWindowsQuiescent(Ref terminalBoundary,Ref terminalCapture,Ref settlement,byte[] directory,byte[] rows,byte[] phase){
+        require(binding.grant().host()==R8Product.Host.WINDOWS&&state==State.ACTIVE,"Actual Windows private receipt endpoint not active");
+        try{
+            supervisor.verifyControllerNativeProof(terminalBoundary);Map<String,Object> boundary=supervisor.readNativeAdmissionContent(terminalBoundary);
+            same(boundary,"kind","ACTUAL_NATIVE_ACTOR_HISTORY");same(boundary,"operation_id",binding.plan().operationId());
+            require(Boolean.TRUE.equals(boundary.get("complete"))&&Boolean.TRUE.equals(boundary.get("quiescent")),"Actual Windows native actor history is incomplete");
+            Map<String,Object> captured=proof(terminalCapture,"ACTUAL_WINDOWS_NATIVE_TERMINAL_BACKING_CAPTURE");
+            same(captured,"run_id",binding.plan().identity().get("run_id"));same(captured,"operation_id",binding.plan().operationId());
+            same(captured,"actual_actor_history_ref",terminalBoundary.wire());same(captured,"actual_settlement_ref",settlement.wire());
+            same(captured,"actual_all_target_actors_retired",true);same(captured,"actual_complete_shared_backing_readback",true);
+            require(directory.length==R8NativePrivateReceipts.directoryBytes()&&rows.length==target.prepared().records().bytes()
+                    &&phase.length==target.prepared().retention().bytes(),"Actual Windows private receipt backing extent differs");
+            require(Arrays.equals(directory,capturedWindowsBacking(captured,"PRIVATE_CALL_DIRECTORY",target.prepared().directory()))
+                    &&Arrays.equals(rows,capturedWindowsBacking(captured,"PRIVATE_CALL_RECORDS",target.prepared().records()))
+                    &&Arrays.equals(phase,capturedWindowsBacking(captured,"PRIVATE_CALL_RETENTION",target.prepared().retention())),
+                    "Actual Windows terminal shared receipt bytes differ from retained section capture");
+            boolean virgin=allZero(directory)&&allZero(rows)&&allZero(phase);Set<BigInteger> ticketPopulation=new HashSet<>();
+            if(!virgin){
+                require(Arrays.equals(Arrays.copyOfRange(directory,0,8),"AICPCD1\0".getBytes(StandardCharsets.US_ASCII))&&directory.length==168,"Actual Windows receipt directory initialization unavailable");
+                exact(directory,16,binding.runtime().runtimeInstance());exact(directory,24,binding.runtime().ledgerId());exact(directory,32,binding.runtime().generation());exact(directory,40,binding.runtime().authorityId());
+                exact(directory,48,target.memoryGeneration());exact(directory,56,target.prepared().directoryIdentity());exact(directory,72,target.prepared().directory().allocation().charge());
+                exact(directory,80,target.prepared().tableIdentity());exact(directory,88,1);require(read(directory,104).equals(target.records()),"Actual Windows receipt table moved outside observed backing");
+                exact(directory,112,target.prepared().capacity());exact(directory,120,R8NativePrivateReceipts.recordBytes(1));exact(directory,128,target.prepared().records().bytes());exact(directory,136,target.prepared().records().allocation().charge());
+                require(phase.length>=PRIVATE_PHASE_HEADER,"Actual Windows phase retention header unavailable");exact(phase,16,target.prepared().retention().bytes());
+                exact(phase,24,binding.runtime().runtimeInstance());exact(phase,32,binding.runtime().ledgerId());exact(phase,40,binding.runtime().generation());exact(phase,48,binding.runtime().authorityId());
+                exact(phase,56,target.prepared().retentionAuthority());exact(phase,64,target.prepared().retention().allocation().charge());exact(phase,72,slots.size());exact(phase,88,2);
+                int used=read(phase,80).intValueExact();require(used>=0&&(long)PRIVATE_PHASE_HEADER+(long)PRIVATE_PHASE_ROW*used<=phase.length,"Actual Windows native retention extent exceeded");
+                for(int i=0;i<used;){int at=PRIVATE_PHASE_HEADER+i*PRIVATE_PHASE_ROW;long kind=read(phase,at+8).longValueExact();if(kind==4){
+                        require(i+R8WindowsPrivatePhaseCapture.GROUP_ROWS<=used&&read(phase,at+16).longValueExact()==2,"Actual Windows private receipt phase remains unresolved");
+                        BigInteger ticket=read(phase,at+72);positive(ticket);require(ticketPopulation.add(ticket),"Duplicate actual Windows retained private ticket");i+=R8WindowsPrivatePhaseCapture.GROUP_ROWS;
+                    }else i++;}
+                int stride=Math.toIntExact(R8NativePrivateReceipts.recordBytes(1));
+                for(int offset=0;offset<rows.length;offset+=stride){byte[] row=Arrays.copyOfRange(rows,offset,offset+stride);if(allZero(row))continue;Ticket ticket=new Ticket(read(row,0),read(row,8));Ack ack=acknowledged.get(ticket);
+                    require(ack!=null&&ticketPopulation.contains(ticket.identity())&&ack.identity().equals(read(row,1040)),"Actual Windows private ticket has no durable acknowledgement");}
+                require(ticketPopulation.equals(acknowledged.keySet().stream().map(Ticket::identity).collect(java.util.stream.Collectors.toSet())),"Actual Windows ticket population has unretained phase evidence");
+            }else require(acknowledged.isEmpty()&&attemptedTickets.isEmpty(),"Actual virgin Windows receipt backing conflicts with observed tickets");
+            Ref directoryRef=supervisor.retainNativeWitnessBytes("windows-native-private-directory-at-terminal","application/octet-stream",directory);
+            Ref rowsRef=supervisor.retainNativeWitnessBytes("windows-native-private-rows-at-terminal","application/octet-stream",rows);
+            Ref phaseRef=supervisor.retainNativeWitnessBytes("windows-native-private-phase-log-at-terminal","application/octet-stream",phase);
+            Ref closure=supervisor.retainMetadata("windows-private-call-retention-closure",Json.obj("kind","ACTUAL_NATIVE_PRIVATE_CALL_RETENTION_CLOSURE","identity",binding.plan().identity(),
+                    "lease_id",heap.lease().leaseId(),"retention_reservation_ref",reservation.wire(),"target_grant_ref",target.observed().wire(),"retention_admission_ref",admission.wire(),
+                    "actual_terminal_boundary_ref",terminalBoundary.wire(),"actual_terminal_backing_capture_ref",terminalCapture.wire(),"actual_directory_ref",directoryRef.wire(),
+                    "actual_rows_ref",rowsRef.wire(),"actual_phase_log_ref",phaseRef.wire(),"actual_virgin_directory",virgin,"all_native_receipts_known_and_retained",true,
+                    "native_receipt_admissions_closed",true,"actual_receipts_closed",true,"acknowledged_tickets",acknowledged.values().stream()
+                            .sorted(Comparator.comparing((Ack a)->a.ticket().identity()).thenComparing(a->a.ticket().generation())).map(Ack::wire).toList(),
+                    "unused_slot_artifact_ids",slots.stream().filter(x->!x.attempted).map(x->x.actual.artifact()).toList()));
+            finishKnown(closure);return closure;
+        }catch(RuntimeException unresolved){holdUnknown();throw unresolved;}
+    }
+    private byte[] capturedWindowsBacking(Map<String,Object> capture,String role,Backing expected){
+        List<Map<String,Object>> found=Json.array(capture.get("actual_selected_shared_backing_readbacks")).stream().map(Json::object)
+                .filter(row->role.equals(row.get("role"))).toList();require(found.size()==1,"Actual Windows terminal private backing role absent or repeated: "+role);
+        Map<String,Object> row=found.get(0);same(row,"allocation_ref",expected.allocation().receipt().wire());same(row,"actual_region_address",expected.allocation().base().toString());
+        same(row,"actual_region_bytes",Long.toString(expected.bytes()));Ref bytesRef=Ref.read(row.get("actual_bytes_ref"));supervisor.verifyControllerNativeProof(bytesRef);
+        byte[] bytes=supervisor.readNativeAdmissionBytes(bytesRef);require(bytes.length==expected.bytes()&&Archive.sha256(bytes).equals(row.get("actual_sha256")),"Actual Windows terminal private backing digest differs");return bytes;
+    }
     private byte[] capturedBacking(Map<String,Object> capture,String role,Backing expected){
         List<Map<String,Object>> found=Json.array(capture.get("actual_selected_shared_backing_readbacks")).stream().map(Json::object)
                 .filter(row->role.equals(row.get("role"))).toList();require(found.size()==1,"Actual Darwin terminal private backing role absent or repeated: "+role);

@@ -202,6 +202,8 @@ final class R8WindowsProtectedMapping {
     /** Actual local supervisor mapping only; encoded pointers require separate target-loader address proof. */
     synchronized Allocation localAllocation(){require(state!=State.UNKNOWN&&state!=State.RETIRED,"Actual live local Windows mapping unavailable");return allocation;}
     synchronized Region localRegion(long offset,long bytes){require((state==State.ALLOCATED||state==State.CLAIMED)&&offset>=0&&bytes>0&&offset<=allocation.mappedBytes()-bytes,"Unadmitted local Windows mapping subregion");return new Region(allocation,allocation.base().add(BigInteger.valueOf(offset)),bytes);}
+    synchronized Ref callbackRoleAssignment(){require(freshRole!=null&&gatedPublication!=null&&initializedPeer!=null,"Actual callback mapping has no initialized role custody");return freshRole;}
+    synchronized Ref callbackInitializedView(){require(gatedPublication!=null&&initializedPeer!=null,"Actual callback mapping has no initialized target view");return initializedPeer.observed();}
 
     /** Produce a continuity proof from the independently authenticated mapping-specific OS control.
      * Win32 geometry/retained handles alone cannot establish that an intervening unmap was prevented. */

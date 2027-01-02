@@ -117,6 +117,7 @@ final class R8NativeLinkPreparation {
             Input input=artifact.role().equals("LOADER_IMAGE")?null:retainedInput(store,grant,artifact.id(),artifact.role(),artifact.artifact(),prefix+"-input-"+ordinal++,budget,check);
             require(external.putIfAbsent(artifact.id(),new ActualExternal(artifact,observed,input))==null,"Duplicate actual locked dependency input identity");
         }
+        verifyProductDerivedImportLibraries(store,target,external,budget,check);
         Map<String,Input> available=new LinkedHashMap<>();external.values().forEach(actual->{if(actual.staged()!=null)available.put(actual.staged().id(),actual.staged());});
         for(Input stub:sdkIdentity.stubs().values())require(available.putIfAbsent(stub.id(),stub)==null,"SDK stub identity collides with acquired dependency");
         Map<String,Object> binding=store.readJson(dependencies.evidence());
@@ -302,7 +303,18 @@ final class R8NativeLinkPreparation {
         Map<String,Map<String,Object>> acquired=new LinkedHashMap<>();
         for(Object raw:Json.array(binding.get("locked_native_artifacts"))){Map<String,Object> row=Json.object(raw);require(acquired.putIfAbsent(Json.text(row.get("id")),row)==null,"Duplicate actual acquired native dependency");}
         Set<String> seen=new HashSet<>();List<String> result=new ArrayList<>();
-        if("ACTUAL_NATIVE_CONSUMER_LINK_BINDINGS".equals(binding.get("kind"))){Map<String,Object> original=Json.object(binding.get("actual_consumer_source"));String id=Json.text(original.get("id"));require(acquired.containsKey(id)&&Objects.equals(acquired.get(id),original)&&!installed.contains(id)&&seen.add(id),"Actual same-run original consumer link input differs");result.add(id);}
+        if("ACTUAL_NATIVE_CONSUMER_LINK_BINDINGS".equals(binding.get("kind"))){
+            Map<String,Object> original=Json.object(binding.get("actual_consumer_source"));String id=Json.text(original.get("id"));
+            require(acquired.containsKey(id)&&Objects.equals(acquired.get(id),original)&&!installed.contains(id)&&seen.add(id),"Actual same-run original consumer link input differs");
+            if("LOADER_IMAGE".equals(original.get("role"))){
+                String importId=Json.text(binding.get("actual_consumer_import_library_id"));Map<String,Object> imported=acquired.get(importId);
+                require(Set.of(Target.T_WX.id,Target.T_WA.id).contains(binding.get("target"))&&imported!=null
+                                &&"IMPORT_LIBRARY".equals(imported.get("role"))&&!installed.contains(importId)&&seen.add(importId)
+                                &&Json.array(imported.get("loader_providers")).contains(id),
+                        "Actual PE consumer loader image lacks its exact product-derived import-library link input");
+                result.add(importId);
+            }else result.add(id);
+        }
         for(Object raw:Json.array(declarations.get("dependencies"))){Map<String,Object> row=Json.object(raw);if(!"NATIVE_ARTIFACT".equals(row.get("identity_kind")))continue;
             ContentRef resolution=ContentRef.read(row.get("resolution_ref"));String id=resolution.artifactId();Map<String,Object> actual=acquired.get(id);
             require(actual!=null&&seen.add(id)&&resolution.wire().equals(actual.get("actual_resolution_ref"))
@@ -311,6 +323,55 @@ final class R8NativeLinkPreparation {
             if(!role.equals("LOADER_IMAGE")&&!installed.contains(id))result.add(id);
         }
         return List.copyOf(result);
+    }
+
+    private static void verifyProductDerivedImportLibraries(R8EvidenceStore store,Target target,Map<String,ActualExternal> external,
+            R8Budget.Profile budget,Checkpoint check){
+        for(ActualExternal imported:external.values()){
+            check.check();if(!imported.lock().role().equals("IMPORT_LIBRARY"))continue;
+            Map<String,Object> resolution=store.readJson(imported.lock().resolution());
+            Map<String,Object> acquisition=Json.object(resolution.get("actual_acquisition"));
+            if(!"PRODUCT_DERIVED_NATIVE_IMPORT_LIBRARY".equals(acquisition.get("kind")))continue;
+            require(target==Target.T_WX||target==Target.T_WA,"Product-derived import library is assigned to a non-PE target");
+            ContentRef derivationRef=ContentRef.read(acquisition.get("proof_ref"));Map<String,Object> derivation=store.readJson(derivationRef);
+            List<String> loaderIds=imported.lock().loaderProviders();require(loaderIds.size()==1,"Product-derived PE import library requires one exact loader provider");
+            ActualExternal provider=external.get(loaderIds.get(0));
+            require(provider!=null&&provider.lock().role().equals("LOADER_IMAGE")&&derivationRef.wire().equals(resolution.get("derivation_ref"))
+                            &&provider.lock().id().equals(derivation.get("source_loader_dependency_id"))
+                            &&provider.lock().artifact().wire().equals(derivation.get("source_artifact_ref"))
+                            &&provider.lock().dependencyLock().wire().equals(derivation.get("source_dependency_lock_ref"))
+                            &&provider.lock().resolution().wire().equals(derivation.get("source_resolution_ref"))
+                            &&provider.lock().artifact().sha256().equals(derivation.get("source_sha256")),
+                    "Product-derived PE import archive is not bound to its exact admitted loader artifact and acquisition");
+            String dll=provider.original().path().getFileName().toString();
+            require(dll.equals(derivation.get("dll_name")),"Product-derived PE import archive DLL basename differs from the actual loader path");
+            List<Map<String,Object>> exportRows=Json.array(provider.lock().nativeObservation().get("exports")).stream().map(Json::object)
+                    .filter(row->("CODE".equals(row.get("kind"))||"DATA".equals(row.get("kind")))&&row.get("name") instanceof String&&row.get("address")!=null
+                            &&row.get("provider")==null&&row.get("resolver")==null).toList();
+            List<String> exportNames=exportRows.stream().map(row->Json.text(row.get("name"))).toList();
+            require(exportNames.equals(Json.array(derivation.get("export_names")).stream().map(Json::text).toList()),
+                    "Product-derived PE import archive export population differs from the exact loader image observation");
+            byte[] current=store.readVerified(imported.lock().artifact());
+            Map<String,Object> actualArchive=R8NativeArchive.read(target,current,budget.cap("artifact_bytes"),check);
+            require(Archive.sha256(Json.canonicalBytes(actualArchive,budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check))
+                            .equals(derivation.get("archive_observation_sha256")),
+                    "Product-derived PE import archive observation differs from its retained derivation");
+            List<Map<String,Object>> actualBindings=Json.array(actualArchive.get("members")).stream().map(Json::object)
+                    .map(row->Json.obj("member_header_offset",row.get("header_offset"),"import_binding",row.get("import_binding"),"eligible_symbols",row.get("eligible_symbols"))).toList();
+            require(Archive.sha256(Json.canonicalBytes(actualBindings,budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check))
+                            .equals(Archive.sha256(Json.canonicalBytes(derivation.get("member_bindings"),budget.cap("per_file_bytes"),Math.toIntExact(budget.cap("parse_depth")),check::check))),
+                    "Product-derived PE import member list differs from its retained derivation");
+            for(Map<String,Object> row:Json.array(actualArchive.get("members")).stream().map(Json::object).toList()){
+                check.check();String name=Json.text(Json.object(row.get("import_binding")).get("imported_name"));
+                Map<String,Object> binding=Json.object(row.get("import_binding"));List<String> symbols=Json.array(row.get("eligible_symbols")).stream().map(Json::text).toList();
+                Map<String,Object> export=exportRows.stream().filter(candidate->name.equals(candidate.get("name"))).findFirst().orElse(null);
+                int expectedType="CODE".equals(export==null?null:export.get("kind"))?0:1;
+                List<String> expectedSymbols=expectedType==0?List.of(name,"__imp_"+name):List.of("__imp_"+name);
+                require("SHORT_IMPORT".equals(row.get("member_kind"))&&dll.equals(binding.get("dll"))&&export!=null
+                                &&String.valueOf(expectedType).equals(String.valueOf(binding.get("import_type")))&&symbols.equals(expectedSymbols),
+                        "Product-derived PE import member does not match the direct named code or data export of the locked DLL");
+            }
+        }
     }
 
     private static List<Input> startupOrder(R8EvidenceStore store,HostInputs host,ArtifactKind kind,Target target,StartupOrder order,

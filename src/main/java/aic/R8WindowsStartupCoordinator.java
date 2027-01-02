@@ -213,7 +213,8 @@ final class R8WindowsStartupCoordinator implements R8NativeManagedLedgerBacking.
             try{actual.attach(actualLease,requested,actualReservation);}catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){synchronized(R8WindowsStartupCoordinator.this){state=State.UNKNOWN;}throw failure;}
         }
         @Override public Receipt observation(LeaseIdentity actualLease,Ref receipt,String observationId){return actual.observation(actualLease,receipt,observationId);}
-        @Override public Receipt settleKnownUnused(LeaseIdentity actualLease,String nativeReservation,String settlementId,Ref priorReceipt){return actual.settleKnownUnused(actualLease,nativeReservation,settlementId,priorReceipt);}
+        @Override public R8NativeManagedLedgerBacking.WindowsTerminal windowsTerminal(LeaseIdentity actualLease,Map<String,Object> actualOutcome,Map<String,Long> actualCommonCounters,Map<String,Long> actualFileEntries)throws R8ExecutionGuard.GuardFailure{return actual.windowsTerminal(actualLease,actualOutcome,actualCommonCounters,actualFileEntries);}
+        @Override public Receipt settleKnownUnused(LeaseIdentity actualLease,String nativeReservation,String settlementId,Ref priorReceipt)throws R8ExecutionGuard.GuardFailure{return actual.settleKnownUnused(actualLease,nativeReservation,settlementId,priorReceipt);}
         @Override public Receipt holdUnknown(LeaseIdentity actualLease,String nativeReservation,String observationId,Ref priorReceipt){return actual.holdUnknown(actualLease,nativeReservation,observationId,priorReceipt);}
         @Override public void verifyPhysicalTransaction(LeaseIdentity actualLease,Binding requested,Receipt receipt){actual.verifyPhysicalTransaction(actualLease,requested,receipt);}
         @Override public NativeCapture capture(LeaseIdentity actualLease,Ref snapshot){return actual.capture(actualLease,snapshot);}

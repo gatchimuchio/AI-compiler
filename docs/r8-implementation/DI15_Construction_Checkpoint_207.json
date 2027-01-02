@@ -1,0 +1,63 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_207",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "prior_checkpoint_sha256": "3b7afa5b465aaa877f8cee16e998a50f8acf5adea377795c9f83b6a3fe3a9042",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8WindowsInstalledStartupSource.java",
+      "bytes": 67301,
+      "sha256": "68150d5383c08e057fde4fda370c373dd0fa00831b1a16bf300a2d53ce043615"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsStartupCoordinator.java",
+      "bytes": 52791,
+      "sha256": "21c5b59a11c1278d20175437c7edd033c2b60875cc0757a46c357b3fc501d72a"
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_206.json",
+      "bytes": 3122,
+      "sha256": "3b7afa5b465aaa877f8cee16e998a50f8acf5adea377795c9f83b6a3fe3a9042"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeManagedLedgerBacking.java",
+      "bytes": 29052,
+      "sha256": "73777f2a56d54d5ee17aed7f01c07849e0a0fa727532ad5a1742296d597a99cb"
+    }
+  ],
+  "construction": {
+    "state": "IN_PROGRESS",
+    "scope": {
+      "unit": "DI15",
+      "consumer": "Windows protected native managed ledger known-unstarted settlement after target startup",
+      "changed_paths": [
+        "src/main/java/aic/R8WindowsInstalledStartupSource.java",
+        "src/main/java/aic/R8WindowsStartupCoordinator.java",
+        "src/main/java/aic/R8NativeManagedLedgerBacking.java"
+      ]
+    },
+    "summary": "Implemented the Windows known-unstarted settlement path for a target whose actual actor history is closed. It re-reads the retained target ledger and requires byte-for-byte equality with the root-accounted snapshot before mutation, releases only the exact unused reserved counter and frame amounts through the protected terminal mutation, retains the resulting snapshot and typed settlement receipt, and leaves consumed root accounting intact. This path is construction code only. The started-execution terminal observation producer and unknown terminal custody remain unimplemented."
+  },
+  "build": {
+    "command": "bash ./build.sh",
+    "exit_code": 0,
+    "toolchain": "JDK 17.0.21.1",
+    "artifact": {
+      "path": "build/aic.jar",
+      "bytes": 20740781,
+      "sha256": "14db95fb6051bb01e22318948dcfe2eb982886db87aa3fc5b905892c9b8c9398"
+    }
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Implement and connect Windows terminal managed-ledger observation for an actually started target, including actual outcome and resource receipt reconciliation.",
+    "Complete remaining D15 linker, loader, runtime/provider and native-consumer connections across all adopted host, target and artifact routes.",
+    "Native target execution, linking, and all independent QP/QI evidence remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

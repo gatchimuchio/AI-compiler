@@ -27,6 +27,23 @@ final class R8MacStartupAnchors {
         this.executable=executable;this.contribution=contribution;this.path=path;this.identity=identity;this.preferred=preferred;this.base=base;slide=Math.subtractExact(base,preferred);
         this.entry=entry;this.file=file;this.structure=structure;this.closure=closure;this.anchors=List.copyOf(anchors);
     }
+    ContentRef executable(){return executable;}
+    Ref contributionRef(){return ref(contribution);}
+    Path path(){return path;}
+    long preferredBase(){return preferred;}
+    long actualBase(){return base;}
+    /** Resolve bytes only from the retained, independently parsed Mach image. */
+    byte[] linkedBytes(long address,int bytes,boolean executableRange){
+        require(bytes>0&&address>=preferred,"Actual Darwin linked callback coordinate differs");
+        List<Map<String,Object>> matches=Json.array(structure.get("regions")).stream().map(Json::object).filter(region->{
+            long start=number(region.get("address")),extent=number(region.get("file_bytes"));
+            return address>=start&&address-start<=extent&&bytes<=extent-(address-start)
+                    &&Boolean.TRUE.equals(region.get("read"))&&!Boolean.TRUE.equals(region.get("write"))
+                    &&Boolean.valueOf(executableRange).equals(region.get("execute"));
+        }).toList();
+        require(matches.size()==1,"Actual Darwin callback range is not in one exact linked image protection region");
+        return linkedBytes(file,structure,address,bytes);
+    }
     static R8MacStartupAnchors admit(R8ExecutionGuard.Spec spec,R8Policy.Grant grant,Map<String,Object> rootImage,R8SymbolJson.Checkpoint check){
         require(spec.control().get("actualGuardSupervisor") instanceof R8GuardSupervisor&&spec.control().get("actualNativeEffectLease") instanceof R8EffectBroker.Lease,"Actual protected Darwin startup lease unavailable");
         var supervisor=(R8GuardSupervisor)spec.control().get("actualGuardSupervisor");var lease=(R8EffectBroker.Lease)spec.control().get("actualNativeEffectLease");

@@ -1,0 +1,94 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_211",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_worktree_state": "DIRTY_LOCAL_CONSTRUCTION",
+  "prior_checkpoint_sha256": "9337e52b54378f63a3540d3957365fbfdb745cccef401bca18cd7b8e78c2ce9b",
+  "source_refs": [
+    {
+      "bytes": 19136,
+      "sha256": "ca8ce59c34885a1b8348dcddb7fec0057cf6c5b2a12d1bb156e4af6336949f1d",
+      "path": "src/main/java/aic/R8InstalledNativePlatform.java"
+    },
+    {
+      "bytes": 83053,
+      "sha256": "9ea8449fccce5f7136cfbe4be63cbac51e03baf37dcaf60ff8a19cabcf7af919",
+      "path": "src/main/java/aic/R8LinuxStreamServiceIssuer.java"
+    },
+    {
+      "bytes": 971,
+      "sha256": "a6738a7104ac17e6c6563dc7790945ee978bb12ad2ed1e715c80aee434531feb",
+      "path": "src/main/java/aic/R8WindowsIdentityServiceIssuer.java"
+    },
+    {
+      "bytes": 98793,
+      "sha256": "dedd037f304659412798b7688e79acb09e8ce26143ab96106c785f75550230c3",
+      "path": "src/main/java/aic/R8WindowsServiceEffects.java"
+    },
+    {
+      "bytes": 199062,
+      "sha256": "f4cc5f5db8006a7ca49484939c53e5eccac170558d9385981e19200ccb868863",
+      "path": "src/main/java/aic/R8WindowsServiceSourceAuthority.java"
+    },
+    {
+      "bytes": 135272,
+      "sha256": "79952886563d4ee7c77addcad6df74eed1c4621d31300d84ec26275921f4d42f",
+      "path": "docs/r8/02_AICompiler_R8_設計仕様.jsonl"
+    },
+    {
+      "bytes": 130796,
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a",
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl"
+    },
+    {
+      "bytes": 1222354,
+      "sha256": "38b5edfaba7f376921b91466bd96e606070bec37047d7f3504f859bee9bb9ad3",
+      "path": "docs/r8-design/DP15_FinalRuntimeServiceBindings.jsonl"
+    },
+    {
+      "bytes": 2103372,
+      "sha256": "6513c265b74c8716e76b7a50be34455d402315df2bde39358f9fd6f1bfef4fd1",
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindings.jsonl"
+    },
+    {
+      "bytes": 2760,
+      "sha256": "9337e52b54378f63a3540d3957365fbfdb745cccef401bca18cd7b8e78c2ce9b",
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_210.json"
+    }
+  ],
+  "construction": {
+    "state": "IN_PROGRESS",
+    "scope": {
+      "unit": "DI15",
+      "consumer": "Windows T-WX/T-WA normal native-service compilation route for rooted files and streams",
+      "changed_paths": [
+        "src/main/java/aic/R8InstalledNativePlatform.java",
+        "src/main/java/aic/R8LinuxStreamServiceIssuer.java"
+      ]
+    },
+    "summary": "DI15の通常native compiler入口からT-WX/T-WAのio.file.open、io.file.delete、io.handle.close、io.stream.read/write/seek/flushを既存のcontroller callback生成・Windows source authority・Windows service effect backendへ接続した。Windowsのtarget profileに登録されたnative endpointを使用し、file.identity.observeの既存経路は維持した。",
+    "build": {
+      "command": "bash ./build.sh",
+      "exit_code": 0,
+      "toolchain": "JDK 17.0.21.1",
+      "warning": "jdk.incubator.foreign module warning",
+      "artifact": {
+        "path": "build/aic.jar",
+        "bytes": 20754887,
+        "sha256": "f39a5d284f1df5a3d183ca0101a17d891b508149bf3b0c1ef089be43ed812336"
+      }
+    },
+    "product_execution": "NOT_RUN",
+    "native_link": "NOT_RUN",
+    "quality": "NOT_RUN",
+    "remaining": [
+      "Windows callback/service effect behavior and native consumer ABI witnesses remain unobserved.",
+      "Complete DI15 4 artifact by 7 target linker, loader, relocation, runtime service and consumer population remains open.",
+      "DI15 mandatory ledger requirements remain open."
+    ]
+  },
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

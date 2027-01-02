@@ -145,7 +145,24 @@ final class R8NativeLinkBindings {
         Map<String,Object> acquisition=Json.object(resolution.get("actual_acquisition"));
         require(artifact.wire().equals(acquisition.get("content_ref"))&&Objects.equals(lock.get("abi_profile"),resolution.get("abi_profile")),"Actual dependency acquisition or ABI differs from lock");
         boolean retained=resolution.containsKey("declared_lock_ref");require(retained==resolution.containsKey("declared_content_ref"),"Incomplete original-to-retained dependency identity mapping");
-        if(!retained){require(artifact.wire().equals(lock.get("content_ref")),"Actual dependency differs from exact approved lock");return acquisition;}
+        if(!retained){
+            require(artifact.wire().equals(lock.get("content_ref")),"Actual dependency differs from exact approved lock");
+            if("PRODUCT_DERIVED_NATIVE_IMPORT_LIBRARY".equals(acquisition.get("kind"))){
+                ContentRef derivationRef=ContentRef.read(acquisition.get("proof_ref"));Map<String,Object> derivation=read.apply(derivationRef);
+                require("STATIC".equals(lock.get("dependency_kind"))&&"PRODUCT_DERIVED_NATIVE_IMPORT_LIBRARY".equals(derivation.get("kind"))
+                                &&"OBSERVED".equals(derivation.get("state"))&&runIdentity.equals(derivation.get("identity"))
+                                &&target.id.equals(derivation.get("target_id"))&&artifact.wire().equals(derivation.get("derived_artifact_ref"))
+                                &&artifact.sha256().equals(derivation.get("derived_sha256"))&&artifact.sizeBytes()==R8Budget.unsigned(derivation.get("derived_size_bytes"))
+                                &&derivationRef.wire().equals(resolution.get("derivation_ref"))
+                                &&Objects.equals(derivation.get("source_loader_dependency_id"),resolution.get("source_loader_dependency_id")),
+                        "Product-derived PE import library does not bind its same-run loader export evidence and exact bytes");
+                require(acquisition.get("absolute_path") instanceof String path&&!path.isBlank()
+                                &&acquisition.get("root_identity") instanceof String root&&!root.isBlank()
+                                &&acquisition.get("file_identity") instanceof String file&&!file.isBlank(),
+                        "Product-derived PE import library lacks a bounded current-file identity");
+            }
+            return acquisition;
+        }
         ContentRef originalLock=ContentRef.read(resolution.get("declared_lock_ref")),original=ContentRef.read(resolution.get("declared_content_ref"));
         require(sameRetainedContent(originalLock,lockRef)&&sameRetainedContent(original,artifact)&&original.wire().equals(lock.get("content_ref")),"Actual retained dependency differs from approved original lock or bytes");
         Map<String,Object> approvedAcquisition=Json.object(lock.get("acquisition"));

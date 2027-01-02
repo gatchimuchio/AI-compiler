@@ -1,0 +1,99 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_223",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "recorded_at_utc": "2027-01-02T14:51:20Z",
+  "basis_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_worktree_state": "DIRTY_LOCAL_CONSTRUCTION",
+  "prior_checkpoint_sha256": "4ff5d2acc3866b549d68385fdb772be5d431647bcb55dc74902572f84a8b570a",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8InstalledNativePlatform.java",
+      "sha256": "1b269fff5b02735788355daaf77f2fe0e06683bff48268998241efbd1a8355c8"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxStreamServiceIssuer.java",
+      "sha256": "ab1ec688e49d389b2d43f8b04e4e7729e154699a1568273e8cc96ba466b7c419"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxServiceEffects.java",
+      "sha256": "b354fa658155329efd6920a5455c2b3014e0d1ad50f8d362c5523255dab2902b"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsServiceSourceAuthority.java",
+      "sha256": "8087d6ad812f2fd8c9c294147534f7bf5ebbeaa4b6ce376e4fbceff92832c02e"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsServiceEffects.java",
+      "sha256": "9a1d3d23d92ed806f592db1c2c8b75f07e8fb36a7b318a122af6cc4b5952d658"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsGuard.java",
+      "sha256": "6e5d902fc951e30406d7f4bd1e18b24fa96f97f3affa39a664d2db40b2142b78"
+    },
+    {
+      "path": "src/main/java/aic/R8MacServiceEffects.java",
+      "sha256": "764e560b77fdcd9ad192b19b6750f28b8c1b592a6d82d303e0601266b928bef0"
+    },
+    {
+      "path": "src/main/java/aic/R8MacNative.java",
+      "sha256": "ce1c696193a75b7947e628a01b9616ead9e07743814064d1db6d4507196578d9"
+    },
+    {
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl",
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindingsContract.jsonl",
+      "sha256": "b3175cf4c298605752480238dfda3bda6c445f8ed952b2747c4c3871dc7d3234"
+    }
+  ],
+  "construction": {
+    "quality": "NOT_RUN",
+    "state": "IN_PROGRESS",
+    "summary": "Rebuilt the current DI15 worktree with the installed Java 17 toolchain after checkpoint 222. The existing Linux, Windows and macOS console service routes and Darwin inherited standard-descriptor retirement remain recorded by checkpoints 219 through 222. This checkpoint records the current source build only. It does not claim native linking, target execution, product completion or quality acceptance.",
+    "native_link": "NOT_RUN",
+    "build": {
+      "toolchain": "Microsoft OpenJDK 17.0.20.1",
+      "warning": "jdk.incubator.foreign module warning",
+      "artifact": {
+        "sha256": "7d6a50c583e7e338cb4d5ddfe74294801cc307aedb41491603652460d462acd0",
+        "bytes": 20781433,
+        "path": "build/aic.jar"
+      },
+      "command": "bash ./build.sh",
+      "result": "BUILD_ARTIFACT_WRITTEN",
+      "exit_code": 0
+    },
+    "scope": {
+      "unit": "DI15",
+      "changed_paths": [],
+      "verified_paths": [
+        "src/main/java/aic/R8InstalledNativePlatform.java",
+        "src/main/java/aic/R8LinuxStreamServiceIssuer.java",
+        "src/main/java/aic/R8LinuxServiceEffects.java",
+        "src/main/java/aic/R8WindowsServiceSourceAuthority.java",
+        "src/main/java/aic/R8WindowsServiceEffects.java",
+        "src/main/java/aic/R8WindowsGuard.java",
+        "src/main/java/aic/R8MacServiceEffects.java",
+        "src/main/java/aic/R8MacNative.java",
+        "docs/r8/06_AICompiler_R8_設計指示書.jsonl",
+        "docs/r8-design/DP15_FinalStandardServicePlanBindingsContract.jsonl"
+      ],
+      "consumer": "Current Java compiler source tree and its installed service callback bindings."
+    }
+  },
+  "adopted_contract": {
+    "source": "docs/r8/06_AICompiler_R8_設計指示書.jsonl#DI15",
+    "runtime": "docs/r8-design/DP15_FinalStandardServicePlanBindingsContract.jsonl#STD-STREAM",
+    "rule": "Implementation build evidence is limited to Java construction. Native link, runtime behavior and independent quality require separate evidence."
+  },
+  "product_execution": "NOT_RUN",
+  "remaining": [
+    "Complete the 4-artifact by 7-target LinkProfile/RuntimeProfile/NativeObservation contracts, link/loader/relocation/ABI behavior and native consumer connections.",
+    "Complete target-specific linker, loader, runtime initialization and required memory, floating-point, exception, thread and effect routes with authorization, limits and result handling.",
+    "Native target execution, cross-host artifact consumers and DI15 quality remain NOT_RUN."
+  ]
+}

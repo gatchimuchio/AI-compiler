@@ -15,7 +15,7 @@ import java.util.*;
 import java.util.function.BiConsumer;
 import java.util.function.LongSupplier;
 
-/** Held provider and immutable installation-index backing for Windows identity callbacks. */
+/** Held provider and immutable installation-index backing for Windows rooted-file callbacks. */
 final class R8WindowsIdentityServiceBackings {
     private static final List<Role> PER_SITE_PHYSICAL_ROLES=List.of(
             Role.PROVIDER_ROOT,Role.CAPTURE_FRAME,Role.CAPTURE_BITMAP,
@@ -29,27 +29,30 @@ final class R8WindowsIdentityServiceBackings {
     private final Binding binding;
     private final R8NativeBootstrapHeap heap;
     private final R8GuardSupervisor supervisor;
-    private final long actor,scope,scopeIdentity,lifetime;
+    private final long actor,scope,scopeIdentity,lifetime,successorCapacity;
     private final LongSupplier registryIdentity;
+    private final R8LinuxRuntimeRegistry registry;
     private final Map<Role,Backing> header;
     private final List<Selected> selected;
     private final Map<Allocation,Ref> roles=new LinkedHashMap<>(),views=new LinkedHashMap<>();
     private final Map<Long,R8WindowsStartupEndpoint.IdentityCallback> callbacks=new LinkedHashMap<>();
     private final Map<Allocation,Region> extents=new LinkedHashMap<>();
+    private final Physical successorPoolBacking;
+    private final R8WindowsServiceSourceAuthority.Pool successorPool;
     private boolean attempted;
 
     /** Number of independently allocated physical backings registered for each Windows identity site.
      * Adapter argument/result regions are subranges of PROVIDER_ROOT and are not extra allocations. */
     static long physicalAllocationsPerSite(){return PER_SITE_PHYSICAL_ROLES.size();}
 
-    R8WindowsIdentityServiceBackings(R8WindowsStartupCoordinator.Preallocation pre,long actor,long scope,long scopeIdentity,long lifetime,
-            LongSupplier registryIdentity,BiConsumer<Region,Long> register,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
-        this.pre=pre;binding=pre.binding();heap=pre.heap();supervisor=pre.supervisor();this.actor=actor;this.scope=scope;this.scopeIdentity=scopeIdentity;this.lifetime=lifetime;this.registryIdentity=registryIdentity;
+    R8WindowsIdentityServiceBackings(R8WindowsStartupCoordinator.Preallocation pre,long actor,long scope,long scopeIdentity,long lifetime,long successorCapacity,
+            R8LinuxRuntimeRegistry registry,LongSupplier registryIdentity,BiConsumer<Region,Long> register,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+        this.pre=pre;binding=pre.binding();heap=pre.heap();supervisor=pre.supervisor();this.actor=actor;this.scope=scope;this.scopeIdentity=scopeIdentity;this.lifetime=lifetime;this.successorCapacity=successorCapacity;this.registry=Objects.requireNonNull(registry);this.registryIdentity=registryIdentity;
         var terminal=pre.serviceTerminals();require(!terminal.slots().isEmpty()&&terminal.index()!=null,"Actual Windows selected terminal index unavailable");
         long directoryContract=registryIdentity.getAsLong();register.accept(terminal.backing(),directoryContract);
         header=Map.of(Role.DIRECTORY,backing(terminal.backing(),terminal.directory(),heap.allocateIdentity(),directoryContract),Role.INDEX,backing(terminal.backing(),terminal.index(),heap.allocateIdentity(),directoryContract),Role.PROVIDER_TABLE,backing(terminal.backing(),terminal.providers().region(),terminal.providers().backingReceipt(),directoryContract));
         List<Selected> population=new ArrayList<>();for(var slot:terminal.slots()){
-            check.check();var source=pre.startupSources().services().get(slot.site().sourceSite());require(source!=null&&source.service().equals("file.identity.observe")&&source.plan().callback()!=null&&source.module().equals(slot.site().module())&&source.operation().equals(slot.site().operationId()),"Actual Windows identity callback source absent");
+            check.check();var source=pre.startupSources().services().get(slot.site().sourceSite());require(source!=null&&R8WindowsStartupEndpoint.SUPPORTED_SERVICE_CALLBACKS.contains(source.service())&&source.plan().callback()!=null&&source.module().equals(slot.site().module())&&source.operation().equals(slot.site().operationId()),"Actual Windows service callback source absent");
             var plan=source.plan();var callback=plan.callback();var args=callback.arguments();var result=callback.result();
             require(args.bitmapBytes()>0&&result.bitmapBytes()>0,"Actual protected Windows callback frame bitmap absent");
             long resultStart=align(Math.addExact(args.bytes(),args.bitmapBytes()),result.alignment()),resultBitmapStart=Math.addExact(resultStart,result.bytes()),rootBytes=Math.addExact(resultBitmapStart,result.bitmapBytes());
@@ -80,6 +83,20 @@ final class R8WindowsIdentityServiceBackings {
             require(physicalBackings.size()==PER_SITE_PHYSICAL_ROLES.size(),"Actual Windows physical backing population differs from the preallocation contract");
             population.add(new Selected(slot,index,provider,List.copyOf(physicalBackings)));
         }selected=List.copyOf(population);
+        require(successorCapacity>0&&successorCapacity<=binding.stepAllowance()&&successorCapacity<=binding.grant().profile().cap("record_count"),
+                "Actual Windows identity token successor reservation differs");
+        long tokenStride=R8NativeSidecars.stride("EffectTokenPayload"),tokenBytes=Math.multiplyExact(successorCapacity,tokenStride);
+        long poolCharge=Math.multiplyExact(Math.addExact(tokenBytes,65535)/65536,65536);var poolMapping=pre.allocator().allocateAdditional(tokenBytes,poolCharge,check);Region poolRegion=poolMapping.localRegion(0,tokenBytes);long poolContract=registryIdentity.getAsLong();
+        Ref poolRole=supervisor.retainMetadata("windows-service-token-successor-role",Json.obj("kind","ACTUAL_NATIVE_BOOTSTRAP_ROLE_ASSIGNMENT","identity",binding.plan().identity(),"lease_id",heap.lease().leaseId(),
+                "allocation_ref",poolRegion.allocation().receipt().wire(),"role","NATIVE_SERVICE_TOKEN_SUCCESSORS","selection_ref",pre.serviceTerminals().selection().actualSelection().wire(),
+                "capacity",Long.toString(successorCapacity),"stride",Long.toString(tokenStride),"extent",Long.toString(tokenBytes)));
+        heap.assignBootstrapRole(heap.reservationFor(poolRegion.allocation()),poolRole);roles.put(poolRegion.allocation(),poolRole);contracts.put(poolRegion.allocation(),poolContract);extents.put(poolRegion.allocation(),poolRegion);register.accept(poolRegion,poolContract);
+        List<R8WindowsServiceSourceAuthority.Slot> slots=new ArrayList<>();for(long i=0;i<successorCapacity;i++){
+            check.check();long id=registryIdentity.getAsLong(),generation=registryIdentity.getAsLong(),at=Math.addExact(poolRegion.address().longValueExact(),Math.multiplyExact(i,tokenStride));
+            registry.add("SliceDescriptor",id,generation,R8NativeSidecars.enumCode("ENUM_SLICE_KIND","EFFECT_TOKEN_PAYLOAD"),tokenStride,1,1,at,tokenStride,poolRegion.charge(),R8NativeSidecars.enumCode("ENUM_ALLOC_STATE","LIVE"));
+            slots.add(new R8WindowsServiceSourceAuthority.Slot(id,generation,at));
+        }
+        successorPoolBacking=new Physical(poolMapping,poolRegion,poolRole);successorPool=new R8WindowsServiceSourceAuthority.Pool(poolRegion,slots,null,List.of());
     }
     private final Map<Allocation,Long> contracts=new LinkedHashMap<>();
     private Physical allocate(R8WindowsServiceTerminalBootstrap.ProviderSlot slot,Role role,long bytes,BiConsumer<Region,Long> register,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
@@ -108,6 +125,11 @@ final class R8WindowsIdentityServiceBackings {
     Map<Allocation,Ref> roles(){return Map.copyOf(roles);}
     Map<Allocation,Region> extents(){return Map.copyOf(extents);}
     Map<Allocation,Ref> views(){return Map.copyOf(views);}
+    R8WindowsServiceSourceAuthority.Pool successorPool(){return successorPool;}
+    R8WindowsGuard.CallbackBacking callbackSuccessorPoolBacking(){
+        Ref view=views.get(successorPoolBacking.root().allocation());require(view!=null,"Actual Windows token successor pool initialized target view unavailable");
+        return new R8WindowsGuard.CallbackBacking(successorPoolBacking.mapping(),successorPoolBacking.root(),successorPoolBacking.assignment(),view);
+    }
     Map<Long,R8WindowsStartupEndpoint.IdentityCallback> linkedCallbacks(){
         require(callbacks.keySet().equals(selected.stream().map(item->item.site().source().numericId()).collect(java.util.stream.Collectors.toSet())),"Actual held Windows identity callback population incomplete");
         return Map.copyOf(callbacks);
@@ -169,6 +191,22 @@ final class R8WindowsIdentityServiceBackings {
             },check);
             Ref observed=physical.mapping().observeInitializedTarget(gate,root,check).observed();heap.verifyWindowsTargetView(heap.reservationFor(allocation),observed,gate.proof());require(views.putIfAbsent(allocation,observed)==null,"Actual Windows provider backing repeated");
         }
+        Physical pool=successorPoolBacking;Region poolRegion=pool.root();Allocation poolAllocation=poolRegion.allocation();
+        var poolInitial=pre.allocator().mapServiceBacking(pool.mapping(),pool.assignment(),gate,root,check);
+        Ref poolReservation=supervisor.retainMetadata("windows-service-token-pool-initialization",Json.obj("kind","ACTUAL_WINDOWS_SERVICE_TOKEN_POOL_INITIALIZATION","identity",binding.plan().identity(),"lease_id",heap.lease().leaseId(),
+                "actual_gate_ref",gate.proof().evidence().wire(),"actual_allocation_ref",poolAllocation.receipt().wire(),"actual_role_ref",pool.assignment().wire(),"actual_initial_target_view_ref",poolInitial.observed().wire(),"actual_capacity",Long.toString(successorCapacity)));
+        pool.mapping().withGatedInitialization(gate,root,()->{
+            Claim claim=heap.beginGatedInitialization(poolReservation,List.of(poolAllocation),gate.proof());pool.mapping().begin(claim,check);pool.mapping().fence(claim);
+            Region full=new Region(poolAllocation,poolAllocation.base(),poolAllocation.mappedBytes());MessageDigest digest=sha();
+            for(long offset=0;offset<full.bytes();){check.check();int count=(int)Math.min(8192,full.bytes()-offset);byte[] bytes=pool.mapping().read(claim,full,offset,count);
+                require(bytes.length==count,"Actual Windows token successor zero readback length differs");for(byte value:bytes)require(value==0,"Actual Windows token successor slot was not virgin zero");digest.update(bytes);offset+=count;}
+            Ref publication=supervisor.retainMetadata("windows-service-token-pool-publication",Json.obj("kind","ACTUAL_NATIVE_BOOTSTRAP_GATED_INITIALIZATION_PUBLICATION","identity",binding.plan().identity(),"lease_id",heap.lease().leaseId(),
+                    "bootstrap_reservation_ref",poolReservation.wire(),"claim_ref",claim.evidence().wire(),"actual_gate_ref",gate.proof().evidence().wire(),"actual_root_birth_ref",root.birth().observation().wire(),
+                    "allocation_readbacks",List.of(Json.obj("allocation_ref",poolAllocation.receipt().wire(),"mapping_identity",poolAllocation.mappingIdentity(),"mapped_bytes",s(poolAllocation.mappedBytes()),"sha256",HexFormat.of().formatHex(digest.digest())))));
+            pool.mapping().finishGated(claim,publication,check);return publication;
+        },check);
+        Ref poolView=pool.mapping().observeInitializedTarget(gate,root,check).observed();heap.verifyWindowsTargetView(heap.reservationFor(poolAllocation),poolView,gate.proof());
+        require(views.putIfAbsent(poolAllocation,poolView)==null,"Actual Windows token successor pool mapping repeated");
     }
     private static MessageDigest sha(){try{return MessageDigest.getInstance("SHA-256");}catch(NoSuchAlgorithmException failure){throw new IllegalStateException(failure);}}
 

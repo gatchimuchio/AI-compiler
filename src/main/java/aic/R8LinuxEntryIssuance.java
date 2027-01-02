@@ -85,7 +85,7 @@ final class R8LinuxEntryIssuance {
             var original=ContentRef.read(declared.get("typed_value_ref"));
             require(argument.parameterId().equals(p.id())&&argument.typeId().equals(p.type().id())&&argument.source().equals(original)&&ref(argument.plan().wire()).equals(initRef),"Actual protected argument references differ from selected input");
             Ref sourceAcquisition=supervisor.requireNativeAcquiredInput(ref(original.wire()));var source=R8NativeEntryInput.parseSource(supervisor.readNativeAdmissionContent(ref(original.wire())));
-            R8NativeEntryInput.validateType(source,p.type());R8NativeEntryInput.validateRoot(source,binding.grant());
+            R8NativeEntryInput.validateType(source,p.type());R8NativeEntryInput.validateRoot(source,binding.grant(),p.type());
             require(source.parameterId().equals(argument.parameterId())&&source.typeId().equals(argument.typeId())&&source.kind().equals(argument.kind())
                     &&source.effectDomain().equals(argument.effectDomain())&&source.resourceId().equals(argument.resourceId())
                     &&(source.root()==null?"":source.root().toString()).equals(argument.rootPath())&&source.rootIdentity().equals(argument.rootIdentity())
@@ -98,18 +98,23 @@ final class R8LinuxEntryIssuance {
             for(int k=Math.toIntExact(offset);k<offset+8;k++)require(payload[k]==0&&(bitmap[k/8]&(1<<(k&7)))==0,"Actual protected entry slot already contains untrusted initialized data");
             planBindings.add(new R8NativeEntryInput.Binding(p.id(),p.type().id(),original.sha256()));
             long resourceScope,handle=0,handleGeneration=0;byte[] image;List<Map<String,Object>> selectedFiles=List.of();
-            if("ROOT".equals(source.kind())){
+            boolean root="ROOT".equals(source.kind()),console="CONSOLE".equals(source.kind()),capability=root||console;
+            if(root){
                 require(source.rootIdentity().equals(R8LinuxServiceRoot.verify(supervisor,binding.grant(),containment,source.root(),source.rootIdentity(),source.rootAccess())),"Actual dedicated protected ROOT identity differs");
                 authorizeEffects(effects,source.resourceId(),null,sources);
                 selectedFiles=files(source,files);resourceScope=registry.name("SCOPE",0,0,0,0,"root-"+Archive.sha256(Json.canonicalBytes(Json.obj("identity",source.rootIdentity(),"resource_id",source.resourceId(),"root_access",source.rootAccess().name()),binding.grant().profile().cap("per_file_bytes"))));
+                handle=registry.id();handleGeneration=registry.id();image=words(handle,resourceScope,handleGeneration,actor,lifetime);
+            }else if(console){
+                authorizeEffects(effects,source.resourceId(),null,sources,Set.of("io.console.read","io.console.write"));
+                resourceScope=registry.name("SCOPE",0,0,0,0,"console-"+Archive.sha256(Json.canonicalBytes(Json.obj("type_id",source.typeId(),"resource_id",source.resourceId()),binding.grant().profile().cap("per_file_bytes"))));
                 handle=registry.id();handleGeneration=registry.id();image=words(handle,resourceScope,handleGeneration,actor,lifetime);
             }else{
                 require(domains.add(source.effectDomain()),"Actual entry token domain repeated");
                 authorizeEffects(effects,null,source.effectDomain(),sources);resourceScope=registry.name("EFFECT_DOMAIN",0,0,0,0,source.effectDomain());
                 image=words(0,resourceScope,0);
             }
-            long descriptor=registry.id(),payloadId=registry.slice("ROOT".equals(source.kind())?"CAPABILITY_PAYLOAD":"EFFECT_TOKEN_PAYLOAD",1,image);
-            registry.carrierIssuer("ROOT".equals(source.kind())?"entry-root":"entry-token",payloadId);
+            long descriptor=registry.id(),payloadId=registry.slice(capability?"CAPABILITY_PAYLOAD":"EFFECT_TOKEN_PAYLOAD",1,image);
+            registry.carrierIssuer(root?"entry-root":console?"entry-console":"entry-token",payloadId);
             selected.add(new Reserved(argument,source,type,descriptor,payloadId,resourceScope,handle,handleGeneration,image,selectedFiles,sourceAcquisition,planAcquisition,signatureAcquisition));
         }
         require(protectedIndex==protectedArguments.size(),"Actual protected argument template contains extra descriptors");
@@ -117,9 +122,13 @@ final class R8LinuxEntryIssuance {
     }
 
     private void authorizeEffects(List<Map<String,Object>> effects,String resource,String domain,R8NativeStartupSources.Retained sources){
+        authorizeEffects(effects,resource,domain,sources,null);
+    }
+    private void authorizeEffects(List<Map<String,Object>> effects,String resource,String domain,R8NativeStartupSources.Retained sources,Set<String> selectedServices){
         boolean matched=false;
         for(var effect:effects){
             String service=Json.text(effect.get("service_id"));String resourceId=effect.get("resource_id")==null?null:Json.text(effect.get("resource_id"));
+            if(selectedServices!=null&&!selectedServices.contains(service))continue;
             if(resource!=null&&!resource.equals(resourceId))continue;
             if(domain!=null){
                 boolean domainBound=false;
@@ -155,7 +164,7 @@ final class R8LinuxEntryIssuance {
     int descriptorCount(){return selected.size();}
     void addDescriptors(Region descriptorTable){
         require(!descriptors,"Actual protected entry descriptors already assigned");descriptors=true;
-        for(var row:selected)registry.add("DescriptorHeader",row.descriptor(),code("TYPE_KIND_CODE","ROOT".equals(row.source().kind())?"capability_handle":"effect_token"),row.type(),code("ENUM_VALUE_STATE","LIVE"),actor,scope,row.payload(),descriptorTable.charge());
+        for(var row:selected)registry.add("DescriptorHeader",row.descriptor(),code("TYPE_KIND_CODE",Set.of("ROOT","CONSOLE").contains(row.source().kind())?"capability_handle":"effect_token"),row.type(),code("ENUM_VALUE_STATE","LIVE"),actor,scope,row.payload(),descriptorTable.charge());
     }
     List<Issued> observe(R8LinuxStartupCoordinator.Target target,R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.WorkerRoot root,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         require(descriptors&&!published&&target.local().heap()==heap&&target.local().binding().equals(binding)&&root.actor()==actor&&root.actorGeneration()==generation,"Actual entry issuance publication scope differs");

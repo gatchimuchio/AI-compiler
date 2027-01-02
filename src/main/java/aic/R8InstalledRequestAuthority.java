@@ -400,7 +400,7 @@ final class R8InstalledRequestAuthority implements R8RequestIntake.SourceAuthori
         else require(signature.actualArguments().stream().anyMatch(p->p.typeId().equals(typeId)),"E_TYPE","Input TypeId outside independently fixed argument signature");
         if(use==ValueUse.INPUT&&R8NativeEntryInput.supports(type)){
             var source=R8NativeEntryInput.parseSource(store.readJson(value));
-            R8NativeEntryInput.validateType(source,type);R8NativeEntryInput.validateRoot(source,grant);
+            R8NativeEntryInput.validateType(source,type);R8NativeEntryInput.validateRoot(source,grant,type);
             require(signature.actualArguments().stream().anyMatch(p->p.id().equals(source.parameterId())&&p.typeId().equals(typeId)),"E_TYPE","Protected source parameter differs from independent signature");
             return ready("Exact independently acquired protected entry request",value,proof(value),ref,signature.signatureRef());
         }
@@ -428,7 +428,7 @@ final class R8InstalledRequestAuthority implements R8RequestIntake.SourceAuthori
             ContentRef sourceRef=ContentRef.read(argument.get("typed_value_ref"));
             var source=R8NativeEntryInput.parseSource(store.readJson(sourceRef));
             require(parameter.id().equals(source.parameterId())&&parameter.typeId().equals(source.typeId()),"E_INPUT","Protected entry source does not bind exact parameter");
-            R8NativeEntryInput.validateType(source,type);R8NativeEntryInput.validateRoot(source,grant);
+            R8NativeEntryInput.validateType(source,type);R8NativeEntryInput.validateRoot(source,grant,type);
             if("EFFECT_TOKEN".equals(source.kind()))require(tokenDomains.add(source.effectDomain()),"E_INPUT","Duplicate initial effect token domain");
             bindings.add(new R8NativeEntryInput.Binding(parameter.id(),parameter.typeId(),sourceRef.sha256()));
             evidence.add(sourceRef);evidence.add(proof(sourceRef));

@@ -24,7 +24,7 @@ final class R8LinuxServiceTerminalBootstrap {
         R8NativeRetainedServicePlan.Callback callback(){return site.source().plan().callback();}
     }
     record Result(Endpoint endpoint,Ref publication,List<Installation> installations){Result{installations=List.copyOf(installations);}}
-    private static final Set<String> SUPPORTED=Set.of("io.file.open","file.identity.observe","io.file.delete","io.stream.read","io.stream.write","io.stream.seek","io.stream.flush","io.handle.close");
+    private static final Set<String> SUPPORTED=Set.of("io.file.open","file.identity.observe","io.file.delete","io.stream.read","io.stream.write","io.console.read","io.console.write","io.stream.seek","io.stream.flush","io.handle.close");
     private static final List<Role> TERMINAL_BACKINGS=List.of(Role.CONTROL_FRAME,Role.CONTROL_BITMAP,Role.EVIDENCE_FRAME,Role.EVIDENCE_BITMAP,Role.CAPTURE_FRAME,Role.CAPTURE_BITMAP,Role.CARRIER_FRAME,Role.CARRIER_BITMAP,Role.PARTIAL_CARRIER_FRAME,Role.PARTIAL_CARRIER_BITMAP,Role.COUNTED_CELL_SCRATCH);
     private final Binding binding;
     private final R8NativeBootstrapHeap heap;
@@ -76,7 +76,7 @@ final class R8LinuxServiceTerminalBootstrap {
             // the actual heap arena separately for each occurrence.
             Map<String,Object> helper=supervisor.readNativeAdmissionContent(plan.helper());
             frame(regions,source.numericId(),Role.CAPTURE_FRAME,Role.CAPTURE_BITMAP,reference(helper,"result_layout_ref"),register,check);
-            boolean counted=Set.of("io.stream.read","io.stream.write").contains(source.service());
+            boolean counted=Set.of("io.stream.read","io.stream.write","io.console.read","io.console.write").contains(source.service());
             if(counted){
                 // The same cap used for initial TypedCellRecord table capacity. The
                 // receive transition reserves one protected word per possible cell.

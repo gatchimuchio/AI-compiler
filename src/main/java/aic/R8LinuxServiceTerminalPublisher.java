@@ -4,6 +4,7 @@ import aic.R8GuardChannel.Ref;
 import aic.R8LinuxServiceCallback.*;
 import aic.R8LinuxServiceRuntimeRoot.*;
 import aic.R8NativeServiceEvidenceRegistry.*;
+import aic.R8NativeServiceEffectBackend.DeleteRefusal;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
@@ -80,7 +81,7 @@ final class R8LinuxServiceTerminalPublisher {
             R8NativeServiceEffectBackend backend,R8NativeServiceTerminalInstallation installed,Bound bound,SourceAuthority authority,long deadline){
         this.context=Objects.requireNonNull(context);this.lease=Objects.requireNonNull(lease);this.registry=Objects.requireNonNull(registry);
         this.backend=Objects.requireNonNull(backend);this.installed=Objects.requireNonNull(installed);this.bound=Objects.requireNonNull(bound);this.authority=Objects.requireNonNull(authority);this.deadline=deadline;
-        supervisor=context.supervisor();site=installed.site();providerBytes=installed.providerImage();fileOpen=site.source().service().equals("io.file.open");identityObserve=site.source().service().equals("file.identity.observe");fileDelete=site.source().service().equals("io.file.delete");fileRoute=fileOpen||identityObserve||fileDelete;close=site.source().service().equals("io.handle.close");flush=site.source().service().equals("io.stream.flush");receiving=site.source().service().equals("io.stream.read");counted=receiving||site.source().service().equals("io.stream.write");
+        supervisor=context.supervisor();site=installed.site();providerBytes=installed.providerImage();fileOpen=site.source().service().equals("io.file.open");identityObserve=site.source().service().equals("file.identity.observe");fileDelete=site.source().service().equals("io.file.delete");fileRoute=fileOpen||identityObserve||fileDelete;close=site.source().service().equals("io.handle.close");flush=site.source().service().equals("io.stream.flush");receiving=Set.of("io.stream.read","io.console.read").contains(site.source().service());counted=receiving||Set.of("io.stream.write","io.console.write").contains(site.source().service());
         require((fileRoute||close||flush||counted||"io.stream.seek".equals(site.source().service()))&&lease.id.equals(context.leaseId()),"Actual native service controller installation differs");
         supervisor.verifyControllerNativeProof(installed.physicalRegistration());
         terminalLayout=read(site.source().plan().layout());controlLayout=ref(terminalLayout,"control_frame_ref");evidenceLayout=ref(terminalLayout,"evidence_frame_ref");

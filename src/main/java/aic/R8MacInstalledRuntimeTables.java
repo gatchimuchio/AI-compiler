@@ -17,7 +17,9 @@ final class R8MacInstalledRuntimeTables {
     record Material(R8NativeMemoryBootstrap.Result memory,R8NativeRuntimeTablesBootstrap.Result runtime,
                     R8NativeReceiptBootstrap.Prepared receiptPrepared,Map<R8NativeReceiptBootstrap.Role,R8NativeReceiptBootstrap.Mapped> receiptMappings,
                     R8NativeReceiptRetention retention,long stackGrant,long stackObservation,Ref arenaPublication,Ref servicePublication,
-                    R8LinuxServiceSourceAuthority.Pool serviceTokens){Material{receiptMappings=Map.copyOf(receiptMappings);}}
+                    R8LinuxServiceSourceAuthority.Pool serviceTokens,List<R8MacServiceTerminalBootstrap.Installation> serviceInstallations){
+        Material{receiptMappings=Map.copyOf(receiptMappings);serviceInstallations=List.copyOf(serviceInstallations);}
+    }
     private final Binding binding;
     private final R8GuardSupervisor supervisor;
     private R8NativeBootstrapHeap heap;
@@ -152,7 +154,8 @@ final class R8MacInstalledRuntimeTables {
             Ref serviceRegistry=evidence("darwin-native-service-registry-binding","ACTUAL_NATIVE_RUNTIME_SERVICE_REGISTRY_BINDING","adopted_asset_sha256",Archive.sha256(R8Product.current().asset(R8ServiceRegistry.ASSET)),"actual_source_catalog_ref",sources.catalog().wire(),"actual_service_publication_ref",servicePublication.wire());
             var first=sources.modules().get(0).inputs();Sources runtimeSources=new Sources(sources,first.get("runtime_profile_ref"),serviceRegistry,first.get("guard_ref"));
             runtime=R8NativeRuntimeTablesBootstrap.initialize(binding,target.local().ledger().result(),memory,runtimeSources,new RuntimeController(),check);
-            return new Material(memory,runtime,receiptPrepared,mapped,retention,stackGrant,stackObservation,arenaPublication,servicePublication,serviceTokens);
+            require(installedServices!=null,"Actual Darwin native service terminal installation list unavailable");
+            return new Material(memory,runtime,receiptPrepared,mapped,retention,stackGrant,stackObservation,arenaPublication,servicePublication,serviceTokens,installedServices.installations());
         }catch(RuntimeException|R8ExecutionGuard.GuardFailure failure){physical.hold();retention.holdUnknown();throw failure;}
     }
     synchronized void holdUnknown(){if(retention!=null)retention.holdUnknown();}

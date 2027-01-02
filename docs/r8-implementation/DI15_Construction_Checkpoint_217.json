@@ -1,0 +1,75 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_217",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_worktree_state": "DIRTY_LOCAL_CONSTRUCTION",
+  "prior_checkpoint_sha256": "0065b68d6fe6e8173fea6afa815cf902b7879629d67cf8a75382aed5bcd9098c",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8NativeEntryInput.java",
+      "sha256": "09d6c66787cb373c4fa273b8a085daa739201464a30bc4792e0a14698c4484b4"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxEntryIssuance.java",
+      "sha256": "3c8ef4a4fb9df70f2ef495d0b2bcbbe1b3af24af5be682f08bf5def244ae562f"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsEntryIssuance.java",
+      "sha256": "70641df942e9575f775d3a2551f0384c174b8581a3461eb3a7070fdd86b67736"
+    },
+    {
+      "path": "src/main/java/aic/R8InstalledSsaCarrierAuthority.java",
+      "sha256": "d5409e779279ffd608a946919726a011147900319098798c6dcb502da5d7ca7f"
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_216.json",
+      "sha256": "0065b68d6fe6e8173fea6afa815cf902b7879629d67cf8a75382aed5bcd9098c",
+      "bytes": 3542
+    }
+  ],
+  "construction": {
+    "quality": "NOT_RUN",
+    "state": "IN_PROGRESS",
+    "summary": "The typed runtime-entry path now accepts an exact CONSOLE capability resource identity and issues it as a protected capability payload on Linux and Windows. The SSA capability consumer recognizes the matching entry issuer and verifies its owner scope and lifetime. Native console I/O and inherited OS-handle resolution remain unconnected.",
+    "native_link": "NOT_RUN",
+    "build": {
+      "toolchain": "Microsoft OpenJDK 17.0.20.1",
+      "warning": "jdk.incubator.foreign module warning",
+      "artifact": {
+        "sha256": "ced0d875317ea82ff6aee909c93845cb7b466869331e26a0598992c98d504cf9",
+        "bytes": 20758105,
+        "path": "build/aic.jar"
+      },
+      "exit_code": 0,
+      "command": "bash ./build.sh"
+    },
+    "scope": {
+      "unit": "DI15",
+      "changed_paths": [
+        "src/main/java/aic/R8NativeEntryInput.java",
+        "src/main/java/aic/R8LinuxEntryIssuance.java",
+        "src/main/java/aic/R8WindowsEntryIssuance.java",
+        "src/main/java/aic/R8InstalledSsaCarrierAuthority.java"
+      ],
+      "consumer": "typed protected CONSOLE entry capability issuance and SSA carrier admission"
+    },
+    "adopted_contract": {
+      "unresolved": "actual inherited console handle/fd binding and io.console.read/write service consumer are not connected",
+      "capability_registry": "docs/r8-design/DP10_FinalCapabilityRegistry.jsonl#CONSOLE",
+      "service_rows": "docs/r8-design/DP10_ServiceTableRows.jsonl#io.console.read,io.console.write",
+      "runtime_bindings": "docs/r8-design/DP15_FinalStandardServicePlanBindings.jsonl#io.console.read/write@target",
+      "source": "docs/r8/06_AICompiler_R8_設計指示書.jsonl#DI15"
+    },
+    "product_execution": "NOT_RUN",
+    "remaining": [
+      "The issued resource_id is not yet resolved to an actual inherited stdin/stdout/stderr handle/fd with provider evidence.",
+      "io.console.read/write serviceInputs and D20 broker counted dispatch are not installed or connected.",
+      "Target native endpoint Source/Authority population for console routes remains absent.",
+      "All 14 console target rows and the remaining 7-target/4-artifact link, loader, runtime-service, product execution and independent quality obligations remain open."
+    ]
+  },
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

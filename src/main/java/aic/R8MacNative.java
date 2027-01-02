@@ -9,6 +9,7 @@ import java.math.BigInteger;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
@@ -32,6 +33,8 @@ final class R8MacNative {
     private static final MethodHandle PIPE = bind("pipe", int.class, I, new Class<?>[]{A}, P);
     private static final MethodHandle CLOSE = bind("close", int.class, I, new Class<?>[]{int.class}, I);
     private static final MethodHandle DUP2 = bind("dup2", int.class, I, new Class<?>[]{int.class, int.class}, I, I);
+    private static final MethodHandle FCNTL = C.downcallHandle(CLinker.systemLookup().lookup("fcntl").orElseThrow(),
+            MethodType.methodType(int.class,int.class,int.class,int.class),FunctionDescriptor.of(I,I,I,CLinker.asVarArg(I)));
     private static final MethodHandle READ = bind("read", long.class, L, new Class<?>[]{int.class, A, long.class}, I, P, L);
     private static final MethodHandle WRITE = bind("write", long.class, L, new Class<?>[]{int.class, A, long.class}, I, P, L);
     private static final MethodHandle FA_INIT = bind("posix_spawn_file_actions_init", int.class, I, new Class<?>[]{A}, P);
@@ -108,19 +111,72 @@ final class R8MacNative {
         return result.address();
     }
 
-    record Child(int pid, int command, int observations) {}
-    static Child spawn(String java, List<String> argv) throws Exception {
+    static final class Child {
+        private final int pid,command,observations;
+        private int stdinDescriptor,stdoutDescriptor,stderrDescriptor;
+        Child(int pid,int command,int observations,int stdinDescriptor,int stdoutDescriptor,int stderrDescriptor){
+            this.pid=pid;this.command=command;this.observations=observations;
+            this.stdinDescriptor=stdinDescriptor;this.stdoutDescriptor=stdoutDescriptor;this.stderrDescriptor=stderrDescriptor;
+        }
+        int pid(){return pid;}
+        int command(){return command;}
+        int observations(){return observations;}
+        synchronized int standardDescriptor(int descriptor)throws Exception{
+            int result=switch(descriptor){case 0->stdinDescriptor;case 1->stdoutDescriptor;case 2->stderrDescriptor;default->throw new IllegalArgumentException("standard descriptor outside stdin/stdout/stderr");};
+            require(result>=0,"Actual Darwin inherited standard descriptor is retired");return result;
+        }
+        synchronized int duplicateStandardDescriptor(int descriptor)throws Exception{return duplicateDescriptor(standardDescriptor(descriptor));}
+        synchronized void closeStandardDescriptors()throws Exception{
+            Exception failure=null;
+            for(int descriptor=0;descriptor<3;descriptor++){
+                int current=descriptor==0?stdinDescriptor:descriptor==1?stdoutDescriptor:stderrDescriptor;
+                if(current<0)continue;
+                // A close error leaves the numeric fd unsafe to reuse. Retire
+                // its identity before the single native close attempt so a
+                // later cleanup path cannot close a newly reused descriptor.
+                if(descriptor==0)stdinDescriptor=-1;else if(descriptor==1)stdoutDescriptor=-1;else stderrDescriptor=-1;
+                try{closeKnown(current);}
+                catch(Exception error){if(failure==null)failure=error;else failure.addSuppressed(error);}
+            }
+            if(failure!=null)throw failure;
+        }
+    }
+    private static final int F_DUPFD=0,F_GETFD=1,F_SETFD=2,FD_CLOEXEC=1;
+    private static int duplicateDescriptor(int descriptor)throws Exception{
+        int duplicate=integer(FCNTL,descriptor,F_DUPFD,16);require(duplicate>=16,"Actual Darwin descriptor duplication failed");
+        try{success(integer(FCNTL,duplicate,F_SETFD,FD_CLOEXEC),"descriptor close-on-exec");return duplicate;}
+        catch(Exception failure){try{close(duplicate);}catch(Exception close){failure.addSuppressed(close);}throw failure;}
+    }
+    private static int openStandardDescriptor(String selected,boolean write)throws Exception{
+        boolean useNull=selected==null||selected.isEmpty();String path=useNull?"/dev/null":selected;int flags=write?1:0;
+        if(write&&!useNull)flags|=0x0200|0x0800|0x0100;
+        int opened;try(ResourceScope scope=ResourceScope.newConfinedScope()){opened=integer(OPEN,str(path,scope),flags,0600);}
+        require(opened>=0,"Actual Darwin standard stream open failed (errno="+error()+")");
+        int duplicate=-1;Exception failure=null;
+        try{duplicate=duplicateDescriptor(opened);}catch(Exception error){failure=error;}
+        try{closeKnown(opened);}catch(Exception error){if(failure==null)failure=error;else failure.addSuppressed(error);}
+        if(failure!=null){if(duplicate>=0)try{closeKnown(duplicate);}catch(Exception error){failure.addSuppressed(error);}throw failure;}
+        return duplicate;
+    }
+    private static void closeKnown(int descriptor)throws Exception{
+        int closed=integer(CLOSE,descriptor);require(closed==0,"Actual Darwin descriptor close failed (errno="+error()+")");
+        int present=integer(FCNTL,descriptor,F_GETFD,0);if(present>=0)throw new IllegalStateException("Actual Darwin descriptor remains after close");
+        require(error()==9,"Actual Darwin close absence observation failed");
+    }
+    static Child spawn(String java, List<String> argv,String stdin,String stdout,String stderr) throws Exception {
         try (ResourceScope s = ResourceScope.newConfinedScope()) {
             MemorySegment inputs = nativeBuffer(8, s), outputs = nativeBuffer(8, s);
             success(integer(PIPE, inputs.address()), "pipe");
             int inR = MemoryAccess.getIntAtOffset(inputs, 0), inW = MemoryAccess.getIntAtOffset(inputs, 4);
             int outR = -1, outW = -1;
+            int stdIn=-1,stdOut=-1,stdErr=-1;
             boolean owner = false;
             try {
                 require(inR>=3&&inW>=3,"private spawn channel descriptor collision");
                 success(integer(PIPE, outputs.address()), "pipe");
                 outR = MemoryAccess.getIntAtOffset(outputs, 0); outW = MemoryAccess.getIntAtOffset(outputs, 4);
                 require(outR>=3&&outW>=3,"private observation channel descriptor collision");
+                stdIn=openStandardDescriptor(stdin,false);stdOut=openStandardDescriptor(stdout,true);stdErr=openStandardDescriptor(stderr,true);
                 MemorySegment actions = nativeBuffer(8, s), attrs = nativeBuffer(8, s), pid = nativeBuffer(4, s);
                 success(integer(FA_INIT, actions.address()), "spawn actions init");
                 try {
@@ -132,19 +188,23 @@ final class R8MacNative {
                         success(integer(FA_DUP, actions.address(), inR, 0), "spawn stdin");
                         success(integer(FA_DUP, actions.address(), outW, 1), "spawn stdout");
                         success(integer(FA_DUP, actions.address(), outW, 2), "spawn stderr");
+                        success(integer(FA_DUP,actions.address(),stdIn,10),"spawn inherited stdin source");
+                        success(integer(FA_DUP,actions.address(),stdOut,11),"spawn inherited stdout source");
+                        success(integer(FA_DUP,actions.address(),stdErr,12),"spawn inherited stderr source");
                         for (int fd : new int[]{inR,inW,outR,outW}) success(integer(FA_CLOSE, actions.address(), fd), "spawn descriptor close");
+                        for(int fd:new int[]{stdIn,stdOut,stdErr})success(integer(FA_CLOSE,actions.address(),fd),"spawn standard source close");
                         int rc = integer(SPAWN, pid.address(), str(java, s), actions.address(), attrs.address(),
                                 vector(argv, s), vector(List.of(), s));
                         require(rc == 0, "posix_spawn failed with " + rc);
                         int child = MemoryAccess.getInt(pid);
                         require(child > 0, "spawn PID not observed");
                         owner = true;
-                        return new Child(child, inW, outR);
+                        return new Child(child,inW,outR,stdIn,stdOut,stdErr);
                     } finally { integer(ATTR_DESTROY, attrs.address()); }
                 } finally { integer(FA_DESTROY, actions.address()); }
             } finally {
                 close(inR); close(outW);
-                if (!owner) { close(inW); close(outR); }
+                if (!owner) { close(inW); close(outR);for(int fd:new int[]{stdIn,stdOut,stdErr})if(fd>=0)try{closeKnown(fd);}catch(Exception ignored){} }
             }
         }
     }
@@ -578,6 +638,44 @@ final class R8MacNative {
                 }
             });
         }
+        /** Decode the four private callback carriers from the exact stopped Darwin primary thread. */
+        record ServiceCallbackEntry(ThreadState state,long context,long plan,long arguments,long result,long returnAddress,Map<String,Object> registers){
+            ServiceCallbackEntry{registers=Map.copyOf(registers);}
+        }
+        ServiceCallbackEntry serviceCallbackEntry(R8MacBootstrapPins.Selection sdk,R8Product.Target target,long expectedThread,long expectedPc,String expectedImage)throws Exception{
+            ThreadState state=primaryThreadState(sdk,target);require(state.id()==expectedThread&&state.pc()==expectedPc,"Actual Darwin service callback stopped on a different thread or address");
+            boolean arm=target==R8Product.Target.T_MA;ByteBuffer raw=ByteBuffer.wrap(HexFormat.of().parseHex(state.rawState())).order(ByteOrder.LITTLE_ENDIAN);
+            long context,plan,arguments,result,returnAddress;Map<String,Object> words=new LinkedHashMap<>();
+            if(arm){context=raw.getLong(0);plan=raw.getLong(8);arguments=raw.getLong(16);result=raw.getLong(24);returnAddress=raw.getLong(240);
+                words.put("x0",Long.toUnsignedString(context));words.put("x1",Long.toUnsignedString(plan));words.put("x2",Long.toUnsignedString(arguments));words.put("x3",Long.toUnsignedString(result));words.put("x30",Long.toUnsignedString(returnAddress));
+                require((state.sp()&15)==0&&returnAddress>0&&(returnAddress&3)==0,"Actual Darwin ARM64 service callback ABI alignment or link register differs");
+            }else{
+                context=raw.getLong(32);plan=raw.getLong(40);arguments=raw.getLong(24);result=raw.getLong(16);
+                require((state.sp()&15)==8,"Actual Darwin x86-64 service callback entry stack alignment differs");
+                Region stack=nextRegion(state.sp(),sdk);require(stack!=null&&stack.includes(state.sp(),8)&&(stack.protection()&3)==3&&(stack.protection()&4)==0,"Actual Darwin x86-64 callback return slot is not in writable nonexecutable stack memory");
+                returnAddress=ByteBuffer.wrap(remoteBytes(state.sp(),8)).order(ByteOrder.LITTLE_ENDIAN).getLong();
+                words.put("rdi",Long.toUnsignedString(context));words.put("rsi",Long.toUnsignedString(plan));words.put("rdx",Long.toUnsignedString(arguments));words.put("rcx",Long.toUnsignedString(result));words.put("rsp",Long.toUnsignedString(state.sp()));words.put("rip",Long.toUnsignedString(state.pc()));
+                require(returnAddress>0,"Actual Darwin x86-64 callback return address is null");
+            }
+            Region continuation=nextRegion(returnAddress,sdk);require(continuation!=null&&continuation.includes(returnAddress,arm?4:1)&&(continuation.protection()&4)!=0&&Path.of(mappedFile(returnAddress)).toRealPath().equals(Path.of(expectedImage).toRealPath()),"Actual Darwin service callback continuation escapes the pinned caller image");
+            require(context>0&&plan>0&&arguments>0&&result>0,"Actual Darwin service callback argument carrier is null");
+            return new ServiceCallbackEntry(state,context,plan,arguments,result,returnAddress,words);
+        }
+        /** Retire a trapped adapter through its real target ABI after typed terminal publication. */
+        ThreadState returnServiceCallback(R8MacBootstrapPins.Selection sdk,R8Product.Target target,long expectedThread,long expectedPc,long expectedSp,
+                                          long expectedReturn,String expectedImage,int status)throws Exception{
+            require(status>=0&&status<=2,"Actual Darwin private callback status differs");ServiceCallbackEntry entry=serviceCallbackEntry(sdk,target,expectedThread,expectedPc,expectedImage);
+            require(entry.state().sp()==expectedSp&&entry.returnAddress()==expectedReturn,"Actual Darwin callback return coordinates changed before ABI settlement");
+            byte[] update=HexFormat.of().parseHex(entry.state().rawState());ByteBuffer raw=ByteBuffer.wrap(update).order(ByteOrder.LITTLE_ENDIAN);boolean arm=target==R8Product.Target.T_MA;
+            if(arm){raw.putLong(0,Integer.toUnsignedLong(status));raw.putLong(256,expectedReturn);}
+            else{raw.putLong(0,Integer.toUnsignedLong(status));raw.putLong(56,Math.addExact(expectedSp,8));raw.putLong(128,expectedReturn);}
+            withPrimaryThread(thread->{require(threadId(thread)==expectedThread,"Actual Darwin callback return primary thread changed");
+                var before=registers(thread,entry.state().flavor(),entry.state().count(),false);require(Arrays.equals(before.bytes(),HexFormat.of().parseHex(entry.state().rawState())),"Actual Darwin callback registers changed before ABI return");
+                setRegisters(thread,new RegisterImage(entry.state().flavor(),entry.state().count(),update));return null;});
+            RegisterImage actual=withPrimaryThread(thread->registers(thread,entry.state().flavor(),entry.state().count(),false));require(Arrays.equals(update,actual.bytes()),"Actual Darwin callback ABI return register readback differs");
+            ThreadState returned=primaryThreadState(sdk,target);require(returned.id()==expectedThread&&returned.pc()==expectedReturn&&returned.sp()==(arm?expectedSp:Math.addExact(expectedSp,8)),"Actual Darwin callback ABI continuation or stack restoration differs");
+            return returned;
+        }
         /** Actual vnode path for a mapped target address, as returned by libproc. */
         String mappedFile(long address)throws Exception{
             verify();require(address>0,"Actual mapped Darwin address unavailable");
@@ -774,20 +872,14 @@ final class R8MacNative {
                     "required sandbox denials not observed");
         }
     }
-    static void redirectAndExec(String directory, List<String> argv, List<String> environment,
-                                String stdin, String stdout, String stderr,boolean guardWorker,boolean suspendedImage) throws Exception {
+    static void redirectAndExec(String directory,List<String> argv,List<String> environment,
+                                boolean guardWorker,boolean suspendedImage) throws Exception {
         try (ResourceScope s = ResourceScope.newConfinedScope()) {
             success(integer(CHDIR, str(directory, s)), "chdir");
             for (int fd = 0; fd < 3; fd++) {
                 if(guardWorker&&fd<2)continue; // actual inherited duplex worker protocol
-                String dest = fd == 0 ? stdin : fd == 1 ? stdout : stderr;
-                int flags = fd == 0 ? 0 : 1;
-                if (dest.isEmpty()) dest = "/dev/null";
-                else if (fd != 0) flags |= 0x0200 | 0x0800 | 0x0100; // CREAT|EXCL|NOFOLLOW, Darwin
-                int actual = integer(OPEN, str(dest, s), flags, 0600);
-                require(actual >= 0, "open guarded standard stream failed");
-                require(integer(DUP2, actual, fd) == fd, "dup2 failed");
-                if (actual != fd) close(actual);
+                int source=fd==0?10:fd==1?11:12;
+                require(integer(DUP2,source,fd)==fd,"dup2 actual inherited standard stream failed");
             }
             int max = integer(DTABLE);
             require(max >= 3 && max <= 1_048_576, "descriptor extent unavailable");

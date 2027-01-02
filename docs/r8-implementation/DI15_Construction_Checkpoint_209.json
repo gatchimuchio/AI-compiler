@@ -1,0 +1,51 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_209",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_worktree_state": "DIRTY_LOCAL_CONSTRUCTION",
+  "prior_checkpoint_sha256": "8cb693adc9df95ac8006d2a09b6847e7523c0e60692675d7ddd75d224327f367",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8WindowsGuard.java",
+      "bytes": 255125,
+      "sha256": "7f413ae1afdd6801348ba082516cc9ff939763adf18cdcabb746a59a2020954a"
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_208.json",
+      "bytes": 3956,
+      "sha256": "8cb693adc9df95ac8006d2a09b6847e7523c0e60692675d7ddd75d224327f367"
+    }
+  ],
+  "construction": {
+    "state": "IN_PROGRESS",
+    "scope": {
+      "unit": "DI15",
+      "consumer": "Windows native process terminal observation through the existing guarded process provider",
+      "changed_paths": [
+        "src/main/java/aic/R8WindowsGuard.java"
+      ]
+    },
+    "summary": "For Windows native runs without selected identity callbacks, the loader debugger now remains attached after the exact pre-payload entry stop and consumes actual post-entry debug events. An observed EXIT_PROCESS_DEBUG_EVENT supplies the process status and root identity. An observed last-chance EXCEPTION_DEBUG_EVENT is passed to the OS as unhandled and classified as EXCEPTION only when the terminal process status matches its observed exception code. An EXIT_PROCESS_DEBUG_EVENT without a last-chance exception is classified as NORMAL_EXIT. RIP_EVENT, event-stream integrity failures, and exception/status mismatches remain UNKNOWN and mark the run incomplete. The terminal evidence is returned through the existing Windows session terminal evidence path. This construction does not infer a cause from GetExitCodeProcess alone.",
+    "build": {
+      "command": "bash ./build.sh",
+      "exit_code": 0,
+      "toolchain": "JDK 17",
+      "artifact": {
+        "path": "build/aic.jar",
+        "bytes": 20752885,
+        "sha256": "1858949401d5f80d1eef19c41c7ce14b5af2a93933b3aeb8bb343e453fe6ee69"
+      }
+    },
+    "product_execution": "NOT_RUN",
+    "native_link": "NOT_RUN",
+    "quality": "NOT_RUN",
+    "remaining": [
+      "Selected Windows identity-callback runs still use the separate callback debug-event path and do not yet produce typed terminal event evidence.",
+      "Windows target execution, all 4 artifact x 7 target routes, remaining target runtime and service paths, ABI and consumer closure, and independent QP/QI evidence remain incomplete or NOT_RUN."
+    ]
+  },
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

@@ -1,0 +1,76 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_224",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "recorded_at_utc": "2027-01-02T15:13:10Z",
+  "basis_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_worktree_state": "DIRTY_LOCAL_CONSTRUCTION",
+  "prior_checkpoint_sha256": "96c6a13dd3aa9bf62a3c7c3e8619a2a397b00681dcdbf5356a79638813a73252",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8WindowsInstalledStartupSource.java",
+      "sha256": "741c003b5c5d131f69774f546cbd3780885a831068f0614dce4b50174ad2612c"
+    },
+    {
+      "path": "src/main/java/aic/R8MacInstalledRuntimeTables.java",
+      "sha256": "47842eea39c15db5fa8f28448a1993c9a001a01c1b3ee681747a61d73013c278"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxRuntimeRegistry.java",
+      "sha256": "27f5bf685d373bb460b6f42f3ece00986725331dc47b8468dd6934497eb37bdb"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeImmutableConstantLowering.java",
+      "sha256": "c69403571cc2cd2518cf8477702ee6be6d7bff69c9531f81ab6ba1efaaaf77e2"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsRuntimeTablesController.java",
+      "sha256": "58f10110bdc1b09eb897ea70f5a0fa07c19d6126272356a15486df7ce61a55fc"
+    }
+  ],
+  "construction": {
+    "quality": "NOT_RUN",
+    "state": "IN_PROGRESS",
+    "summary": "Connected Windows installed startup to prepopulate the shared immutable constant registry before static globals, matching the existing Linux and macOS startup path. The existing registry row sizing, backing allocation and Windows protected table initialization consume the prepared records. Java 17 construction succeeded. No native target link or product runtime execution was performed.",
+    "native_link": "NOT_RUN",
+    "build": {
+      "toolchain": "Microsoft OpenJDK 17.0.20.1",
+      "warning": "jdk.incubator.foreign module warning",
+      "artifact": {
+        "sha256": "8145b3cf90bf1cbc714f7d0f5f238a49d5f16eb79ed193bd32d012212985ef40",
+        "bytes": 20781479,
+        "path": "build/aic.jar"
+      },
+      "command": "bash ./build.sh",
+      "result": "BUILD_ARTIFACT_WRITTEN",
+      "exit_code": 0
+    },
+    "scope": {
+      "unit": "DI15",
+      "changed_paths": [
+        "src/main/java/aic/R8WindowsInstalledStartupSource.java"
+      ],
+      "verified_paths": [
+        "src/main/java/aic/R8WindowsInstalledStartupSource.java",
+        "src/main/java/aic/R8MacInstalledRuntimeTables.java",
+        "src/main/java/aic/R8LinuxRuntimeRegistry.java",
+        "src/main/java/aic/R8NativeImmutableConstantLowering.java",
+        "src/main/java/aic/R8WindowsRuntimeTablesController.java"
+      ],
+      "consumer": "Windows installed startup registry, protected target table and runtime constant lookup"
+    }
+  },
+  "adopted_contract": {
+    "source": "docs/r8/06_AICompiler_R8_設計指示書.jsonl#DI15",
+    "runtime": "DP15 target/runtime profile and immutable startup registry bindings",
+    "rule": "Populate exact accepted immutable constant records and backing in the installed Windows native runtime. Java build evidence does not prove Windows runtime behavior or native witness."
+  },
+  "product_execution": "NOT_RUN",
+  "remaining": [
+    "Complete the 4 artifact × 7 target LinkProfile/RuntimeProfile/NativeObservation contracts, link/loader/relocation/ABI behavior and native consumer connections.",
+    "Complete target-specific linker, loader, runtime initialization, and typical memory/float/exception/thread/effect service paths, with documented authorization, limit, and result handling.",
+    "Native target execution, cross-host artifact consumers and DI15 quality remain NOT_RUN."
+  ]
+}

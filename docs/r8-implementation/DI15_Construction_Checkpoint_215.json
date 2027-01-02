@@ -1,0 +1,74 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_215",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_worktree_state": "DIRTY_LOCAL_CONSTRUCTION",
+  "prior_checkpoint_sha256": "2c4c74f2911fa3017deabfa7c9a28e971f177488c6335dfd1d1dea286fcb8676",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8NativeStandardEndpointCall.java",
+      "sha256": "ec209a74d4b6c25291c175c0f45fa195d76abbcd6c1b856cc27e736601f97cc1",
+      "bytes": 15620
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_214.json",
+      "sha256": "2c4c74f2911fa3017deabfa7c9a28e971f177488c6335dfd1d1dea286fcb8676",
+      "bytes": 3489
+    },
+    {
+      "sha256": "fb50116f67cb8b887f73d6b264e2dddcb7b2fb475dd93b7f0c5389b72dd22c2b",
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindingsEndpoints.jsonl"
+    },
+    {
+      "sha256": "dc66b5217241c56bbc130e796ce9af514e4b7f653595dcf5a93d87cfea1fc034",
+      "path": "docs/r8-design/DP09_FinalABIClassification.jsonl"
+    },
+    {
+      "path": "build/aic.jar",
+      "sha256": "9f4bd6c4853245664bb7888fa25f24bf514ec7d39436e6cf9fbaf98b97004210",
+      "bytes": 20756569
+    }
+  ],
+  "construction": {
+    "quality": "NOT_RUN",
+    "scope": {
+      "changed_paths": [
+        "src/main/java/aic/R8NativeStandardEndpointCall.java"
+      ],
+      "consumer": "fixed direct native endpoint call ABI placement",
+      "unit": "DI15"
+    },
+    "remaining": [
+      "No installed source/Authority currently issues this direct endpoint route for target-native console services.",
+      "Windows x64 exact outgoing-area authority binding remains to be wired to the actual caller frame proof.",
+      "All 14 target-native console rows, 7-target/4-artifact links/loaders/runtime services, product execution and quality remain open."
+    ],
+    "build": {
+      "warning": "jdk.incubator.foreign module warning",
+      "command": "bash ./build.sh",
+      "artifact": {
+        "path": "build/aic.jar",
+        "sha256": "9f4bd6c4853245664bb7888fa25f24bf514ec7d39436e6cf9fbaf98b97004210",
+        "bytes": 20756569
+      },
+      "toolchain": "Microsoft OpenJDK 17.0.20.1",
+      "exit_code": 0
+    },
+    "product_execution": "NOT_RUN",
+    "native_link": "NOT_RUN",
+    "state": "IN_PROGRESS",
+    "summary": "資料で採用済みのWindows x64 5引数endpointで必要となるstack引数について、分類済みCALL_SP位置への書込み経路を実装した。stackBytesがhome areaを超える場合はAuthority.verifyCallAreaの実証がなければ拒否し、未予約の発呼側領域を使わない。",
+    "adopted_contract": {
+      "stack_base": "CALL_SP",
+      "frame_area": "exact caller outgoing-area proof required",
+      "minimum_stack_offset_bytes": 32,
+      "argument_count": 5,
+      "source": "docs/r8-design/DP15_FinalStandardServicePlanBindingsEndpoints.jsonl",
+      "endpoint": "WIN-STREAM ReadFile/WriteFile"
+    }
+  },
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

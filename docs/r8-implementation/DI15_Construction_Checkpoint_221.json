@@ -1,0 +1,99 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_221",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "recorded_at_utc": "2027-01-02T14:27:45Z",
+  "basis_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_worktree_state": "DIRTY_LOCAL_CONSTRUCTION",
+  "prior_checkpoint_sha256": "c5cae0f001b77e4956d7b90981d4b5f6f27080b52854f3daf7911e36d5492733",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8MacNative.java",
+      "sha256": "1c3e4d723ccebbbc6ef4bd86ef21bddabdb44486d844842e7f6a0bbe3d9a2cce"
+    },
+    {
+      "path": "src/main/java/aic/R8MacGuard.java",
+      "sha256": "9dbd1a530d2ff30f9e060bf4af6f5a164c1d76f5c0864e78825b4cbcfcf76840"
+    },
+    {
+      "path": "src/main/java/aic/R8MacServiceEffects.java",
+      "sha256": "764e560b77fdcd9ad192b19b6750f28b8c1b592a6d82d303e0601266b928bef0"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxStreamServiceIssuer.java",
+      "sha256": "ab1ec688e49d389b2d43f8b04e4e7729e154699a1568273e8cc96ba466b7c419"
+    },
+    {
+      "path": "src/main/java/aic/R8InstalledNativePlatform.java",
+      "sha256": "1b269fff5b02735788355daaf77f2fe0e06683bff48268998241efbd1a8355c8"
+    },
+    {
+      "path": "src/main/java/aic/R8MacStartupCoordinator.java",
+      "sha256": "511208436b463a0799392248b38db92b80f5f9727124b0480ab328097b3c286b"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxServiceSourceAuthority.java",
+      "sha256": "ea99a6922c59c4b37b3eac7900e62c68accb33aa2ce7d9e2b88f2334832f773a"
+    },
+    {
+      "path": "docs/r8-design/DP10_ServiceTableRows.jsonl",
+      "sha256": "f6130dd21b455f921d82b8eac95cd3999a09beebcd696a3b2833d8d00f52a3ca"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindingsContract.jsonl",
+      "sha256": "b3175cf4c298605752480238dfda3bda6c445f8ed952b2747c4c3871dc7d3234"
+    },
+    {
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindingsRecipes.jsonl",
+      "sha256": "71ef27317b80b9bc80b0b3a2f28178b8efee876601d97d7ba730bc82a9acdbea"
+    }
+  ],
+  "construction": {
+    "quality": "NOT_RUN",
+    "state": "IN_PROGRESS",
+    "summary": "macOS io.console.read/write now routes through the exact inherited stdin/stdout/stderr file descriptions retained by the native root gate. The controller-owned backend registers the inherited descriptor identity, rechecks that identity before POSIX read/write, accounts only the observed byte count, records EOF and temporary status, preserves the accepted output prefix, and does not resend an uncertain or partial write. Service-source issuance selects the macOS profile and binds the route through the existing startup authority. A JDK 17.0.21.1 construction build passed. No macOS target execution or native link was performed.",
+    "native_link": "NOT_RUN",
+    "build": {
+      "toolchain": "Microsoft OpenJDK 17.0.21.1",
+      "warning": "jdk.incubator.foreign module warning",
+      "artifact": {
+        "sha256": "7a98f9cebda9ca594672bd023271a21b3f411aa127e15ee8e54e2e594446d5dc",
+        "bytes": 20781428,
+        "path": "build/aic.jar"
+      },
+      "command": "bash ./build.sh",
+      "result": "BUILD_ARTIFACT_WRITTEN"
+    },
+    "scope": {
+      "unit": "DI15",
+      "changed_paths": [
+        "src/main/java/aic/R8MacNative.java",
+        "src/main/java/aic/R8MacGuard.java",
+        "src/main/java/aic/R8MacServiceEffects.java",
+        "src/main/java/aic/R8LinuxStreamServiceIssuer.java"
+      ],
+      "consumer": "TypedIR io.console.read/write -> macOS native-service issuer -> startup source authority and protected service lease -> exact inherited target fd 0/1/2 retained by the native root gate -> POSIX read/write and counted service terminal."
+    }
+  },
+  "adopted_contract": {
+    "source": "docs/r8/06_AICompiler_R8_設計指示書.jsonl#DI15",
+    "capability": "docs/r8-design/DP10_FinalCapabilityRegistry.jsonl#CONSOLE",
+    "services": [
+      "docs/r8-design/DP10_ServiceTableRows.jsonl#io.console.read",
+      "docs/r8-design/DP10_ServiceTableRows.jsonl#io.console.write"
+    ],
+    "runtime": "docs/r8-design/DP15_FinalStandardServicePlanBindingsContract.jsonl#STD-STREAM",
+    "recipes": [
+      "docs/r8-design/DP15_FinalStandardServicePlanBindingsRecipes.jsonl#io.console.read",
+      "docs/r8-design/DP15_FinalStandardServicePlanBindingsRecipes.jsonl#io.console.write"
+    ],
+    "mapping_note": "The source contract requires exact inherited controlled standard streams but does not prescribe literal resource-ID spellings. This implementation follows the existing cross-host stdin/stdout/stderr mapping and rejects a direction mismatch before native dispatch."
+  },
+  "product_execution": "NOT_RUN",
+  "remaining": [
+    "macOS native console behavior, EOF/error cases, native link, and consumer use have not been executed on an adopted macOS target; quality remains NOT_RUN.",
+    "Complete remaining DI15 linker, loader, runtime, 7-target x 4-artifact and independent native-consumer construction. Full product construction and all quality gates remain incomplete."
+  ]
+}

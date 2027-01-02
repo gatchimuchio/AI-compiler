@@ -1,0 +1,57 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_206",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "prior_checkpoint_sha256": "A6409446132A4C78184D00C9F062BF061E567E656714E6964B7B5AC8D8A0C963",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8NativeReceiptRetention.java",
+      "bytes": 75719,
+      "sha256": "B1AFFFDD0741DA8920D0A6292DD7107E272A0A86953040F97BE813E8C6CED9BD"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsInstalledStartupSource.java",
+      "bytes": 47911,
+      "sha256": "6ED37281626635DC43E52A4F7C11665E4DB2911B949AF660A678D42AEC0A8244"
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_205.json",
+      "bytes": 4092,
+      "sha256": "A6409446132A4C78184D00C9F062BF061E567E656714E6964B7B5AC8D8A0C963"
+    }
+  ],
+  "construction": {
+    "state": "IN_PROGRESS",
+    "scope": {
+      "unit": "DI15",
+      "consumer": "Windows protected native receipt retention closeout after verified settlement",
+      "changed_paths": [
+        "src/main/java/aic/R8NativeReceiptRetention.java",
+        "src/main/java/aic/R8WindowsInstalledStartupSource.java"
+      ]
+    },
+    "summary": "Connected the Windows post-settlement receipt closeout to the actual closed native actor history and exact target-mapped receipt sections. The installed source reads directory, record and phase backing bytes from the retained Windows section under a bounded terminal checkpoint, retains their byte references and digests, and passes them to Windows-specific quiescent reconciliation. Reconciliation checks the actor-history binding, all three backing extents and contents, initialized directory/retention geometry, settled ticket population, and each prior durable acknowledgement before closing retention and releasing unused reserved receipt slots. If capture or reconciliation is unresolved, retention is held UNKNOWN. This construction does not implement the still-missing Windows managed-ledger observation and known-unused settlement producer."
+  },
+  "build": {
+    "command": "bash ./build.sh",
+    "exit_code": 0,
+    "toolchain": "JDK 17.0.21.1",
+    "artifact": {
+      "path": "build/aic.jar",
+      "bytes": 20727443,
+      "sha256": "777A0F1B9764B37C6B371B1D46B1A347EE0AE69884B94BC22DA92F46089D5286"
+    }
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Implement and connect the Windows managed-ledger terminal observation and known-unused settlement receipt producer. The source observation and settlement methods remain fail-closed pending that producer.",
+    "Complete remaining D15 linker, loader, runtime/provider and native-consumer connections across all adopted host/target/artifact routes.",
+    "Native product execution, target linking, and all independent QP/QI evidence remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

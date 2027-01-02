@@ -1,6 +1,7 @@
 package aic;
 
 import aic.R8GuardChannel.Ref;
+import aic.R8NativeLedgerBootstrap.Region;
 import jdk.incubator.foreign.CLinker;
 import jdk.incubator.foreign.FunctionDescriptor;
 import jdk.incubator.foreign.MemoryAccess;
@@ -25,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -94,6 +96,13 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         private R8GuardChannel.Ref loaderStop;
         private volatile boolean callbackDebugger;
         private Thread callbackDebugThread;
+        private volatile boolean nativeExitDebugger;
+        private long nativeDebugEvents;
+        private Integer nativeLastChanceExceptionCode;
+        private long nativeLastChanceExceptionThread;
+        private long nativeLastChanceExceptionAddress;
+        private volatile Map<String,Object> nativeTerminalEvent=Map.of();
+        private boolean nativeRipObserved;
         private R8GuardSupervisor callbackSupervisor;
         private final Map<Long,R8WindowsStartupEndpoint.IdentityCallback> identityCallbacks=new LinkedHashMap<>();
         private final Map<Long,R8WindowsStartupEndpoint.IdentityCallback> callbackPlans=new LinkedHashMap<>();
@@ -102,10 +111,16 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         private final Map<Long,List<CallbackBacking>> callbackTerminalReadBackings=new LinkedHashMap<>();
   private final Map<Long,List<CallbackBacking>> callbackTerminalFrameBackings=new LinkedHashMap<>();
         private final Map<Long,R8NativeServiceTerminalInstallation> callbackTerminalInstallations=new LinkedHashMap<>();
+        private final Map<Long,R8LinuxServiceCallback.Controller> callbackControllers=new LinkedHashMap<>();
         private CallbackBacking callbackContextBacking;
         private R8GuardChannel.Ref callbackInstallation;
         private R8WindowsStartupCoordinator.TargetMaterial callbackMaterial;
+        private R8WindowsServiceSourceAuthority callbackSourceAuthority;
+        private R8WindowsServiceSourceAuthority.Pool callbackSuccessorPool;
+        private R8WindowsServiceEffects callbackServiceEffects;
+        private R8NativeServiceEvidenceRegistry callbackEvidenceRegistry;
         private long pendingCallbackPid,pendingCallbackTid;
+        private int pendingDebugContinueStatus=0x00010002;
         private long loadedImageBase,loadedTeb,stoppedEntry;
         private volatile ArmedIsolation liveIsolation;
         private final java.util.concurrent.locks.ReentrantLock access=new java.util.concurrent.locks.ReentrantLock();private volatile boolean closed,closeFailure,handlesClosed,retainedForLive;
@@ -131,6 +146,58 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             }catch(RuntimeException|R8ExecutionGuard.GuardFailure error){for(MemoryAddress handle:retained)if(api.i("CloseHandle",handle)==0)run.incomplete=true;throw error;}
         }
         R8ProtectedActorAuthority.NativeGate proof(){return proof;}
+        MemoryAddress duplicateInheritedStandardStream(int descriptor)throws R8ExecutionGuard.GuardFailure{
+            access.lock();try{
+                if(handlesClosed||processCreation(retainedProcess)!=creation||api.i("WaitForSingleObject",retainedProcess,0)!=WAIT_TIMEOUT
+                        ||!member(retainedProcess,retainedRun)||!member(retainedProcess,retainedGroup)||!member(retainedProcess,retainedLeaf))
+                    throw fail("Actual inherited standard-stream process custody is unavailable",false);
+                MemoryAddress original=born.serviceStream(descriptor);if(!valid(original))throw fail("Actual inherited standard-stream endpoint is unavailable",false);
+                return duplicateGateHandle(original);
+            }finally{access.unlock();}
+        }
+        record StandardStreamTransfer(boolean success,int transferred,int nativeError,byte[] returned){
+            StandardStreamTransfer{if(returned!=null)returned=returned.clone();}
+            @Override public byte[] returned(){return returned==null?null:returned.clone();}
+        }
+        StandardStreamTransfer readInheritedStandardStream(int descriptor,MemoryAddress retained,int requested)throws R8ExecutionGuard.GuardFailure{
+            return transferInheritedStandardStream(descriptor,retained,null,requested,true);
+        }
+        StandardStreamTransfer writeInheritedStandardStream(int descriptor,MemoryAddress retained,byte[] bytes)throws R8ExecutionGuard.GuardFailure{
+            return transferInheritedStandardStream(descriptor,retained,Objects.requireNonNull(bytes).clone(),bytes.length,false);
+        }
+        private StandardStreamTransfer transferInheritedStandardStream(int descriptor,MemoryAddress retained,byte[] input,int requested,boolean receiving)throws R8ExecutionGuard.GuardFailure{
+            if(requested<0||requested>Integer.MAX_VALUE-8||receiving!=(descriptor==0)||!receiving&&descriptor!=1&&descriptor!=2)
+                throw fail("Actual inherited standard-stream direction or extent differs",false);
+            access.lock();try{
+                if(handlesClosed||processCreation(retainedProcess)!=creation||api.i("WaitForSingleObject",retainedProcess,0)!=WAIT_TIMEOUT
+                        ||!member(retainedProcess,retainedRun)||!member(retainedProcess,retainedGroup)||!member(retainedProcess,retainedLeaf))
+                    throw fail("Actual inherited standard-stream process custody is unavailable",false);
+                if(!valid(retained))throw fail("Actual retained standard-stream endpoint is unavailable",false);
+                MemoryAddress current=duplicateInheritedStandardStream(descriptor);
+                try{if(api.i("CompareObjectHandles",retained,current)==0)throw fail("Actual inherited standard-stream identity changed",false);}
+                finally{api.close(current);}
+                try(ResourceScope scratch=ResourceScope.newConfinedScope()){
+                    MemorySegment data=mem(Math.max(1,requested),scratch),count=mem(4,scratch);
+                    if(!receiving&&requested>0)data.asSlice(0,requested).copyFrom(MemorySegment.ofArray(input));
+                    int ok=receiving?api.i("ReadFile",retained,data.address(),requested,count.address(),NULL)
+                            :api.i("WriteFile",retained,data.address(),requested,count.address(),NULL);
+                    int transferred=getI(count,0);if(transferred<0||transferred>requested)throw fail("Actual inherited standard-stream count exceeds its request",true);
+                    int error=ok==0?api.i("GetLastError"):0;
+                    byte[] returned=receiving&&ok!=0?data.asSlice(0,transferred).toByteArray():null;
+                    return new StandardStreamTransfer(ok!=0,transferred,error,returned);
+                }
+            }finally{access.unlock();}
+        }
+        boolean retireInheritedStandardStream(MemoryAddress retained){
+            access.lock();try{if(!valid(retained))return true;return api.i("CloseHandle",retained)!=0;}catch(RuntimeException failure){return false;}finally{access.unlock();}
+        }
+        boolean retireConsoleStreams(){return callbackServiceEffects==null||callbackServiceEffects.retireConsoleStreams();}
+        void verifyInheritedStandardStream(int descriptor,MemoryAddress retained)throws R8ExecutionGuard.GuardFailure{
+            if(!valid(retained))throw fail("Actual retained standard-stream endpoint is unavailable",false);
+            MemoryAddress current=duplicateInheritedStandardStream(descriptor);
+            try{if(api.i("CompareObjectHandles",retained,current)==0)throw fail("Actual inherited standard-stream identity changed",false);}
+            finally{api.close(current);}
+        }
         /** Compare the actual process image name against the pre-creation file-handle pin. */
         private void verifyNativeImage(MemoryAddress process)throws R8ExecutionGuard.GuardFailure{
             try { imagePin.verify(); }
@@ -208,13 +275,89 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         R8GuardChannel.Ref sharedImagePinEvidence(){return sharedImagePinObservation;}
         R8GuardChannel.Ref actualLoaderStop(){return loaderStop;}
         private boolean selectedIdentityCallbacks(){
-            return spec.control().get("actualNativeEffectLease") instanceof R8EffectBroker.Lease lease&&lease.reservation.effects().keySet().stream().anyMatch(effect->"file.identity.observe".equals(effect.serviceId()));
+            return spec.control().get("actualNativeEffectLease") instanceof R8EffectBroker.Lease lease&&lease.reservation.effects().keySet().stream().anyMatch(effect->R8WindowsStartupEndpoint.SUPPORTED_SERVICE_CALLBACKS.contains(effect.serviceId()));
         }
         boolean callbackDebuggerRetained(){return callbackDebugger;}
+        boolean nativeExitDebuggerRetained(){return nativeExitDebugger;}
 
-        /** Run the approved Windows loader only. The actual PE entry is stopped by a
-         * hardware execution breakpoint before its first instruction and the exact
-         * primary thread is re-suspended and detached before ordinary startup. */
+        private void recordNativeTerminalExit(long pid,long tid,int status){
+            Map<String,Object> terminal=new LinkedHashMap<>();
+            terminal.put("source","WaitForDebugEvent/EXIT_PROCESS_DEBUG_EVENT");
+            terminal.put("process_id",Long.toUnsignedString(pid));terminal.put("thread_id",Long.toUnsignedString(tid));
+            terminal.put("native_status",Integer.toUnsignedString(status));terminal.put("debug_event_ordinal",Long.toString(nativeDebugEvents));
+            terminal.put("process_creation_ticks",Long.toUnsignedString(creation));terminal.put("actual_root_gate_ref",proof.evidence().wire());
+            terminal.put("actual_image_sha256",imagePin.sha256());
+            if(nativeRipObserved){terminal.put("kind","UNKNOWN");terminal.put("reason","Windows RIP_EVENT preceded process exit");}
+            else if(nativeLastChanceExceptionCode!=null&&nativeLastChanceExceptionCode==status){
+                terminal.put("kind","EXCEPTION");terminal.put("exception_code",Integer.toUnsignedString(nativeLastChanceExceptionCode));
+                terminal.put("exception_thread_id",Long.toUnsignedString(nativeLastChanceExceptionThread));
+                terminal.put("exception_address",Long.toUnsignedString(nativeLastChanceExceptionAddress));
+                terminal.put("exception_first_chance",false);
+            }else if(nativeLastChanceExceptionCode==null){terminal.put("kind","NORMAL_EXIT");}
+            else{terminal.put("kind","UNKNOWN");terminal.put("reason","Last-chance exception code and actual process exit status differ");}
+            if("UNKNOWN".equals(terminal.get("kind")))run.incomplete=true;
+            nativeTerminalEvent=Map.copyOf(terminal);
+        }
+
+        /** Consume actual post-entry debug events without interpreting a raw process status as an exit cause. */
+        void observeNativeExitEvents()throws R8ExecutionGuard.GuardFailure{
+            if(!nativeExitDebugger)return;
+            if(!access.tryLock())throw fail("Actual Windows native exit event observation is busy",true);
+            try(ResourceScope scope=ResourceScope.newConfinedScope()){
+                if(processCreation(retainedProcess)!=creation)throw fail("Actual Windows terminal event process generation differs",true);
+                MemorySegment event=mem(176,scope);
+                long allowance=((R8Policy.Grant)spec.control().get("grant")).profile().cap("record_count");
+                while(true){
+                    event.fill((byte)0);
+                    if(api.i("WaitForDebugEvent",event.address(),0)==0){if(api.i("GetLastError")==121)return;throw fail("Actual Windows terminal debug-event observation unavailable",true);}
+                    long pid=Integer.toUnsignedLong(getI(event,4)),tid=Integer.toUnsignedLong(getI(event,8));
+                    int code=getI(event,0),continueStatus=0x00010002;boolean unrecognized=false;
+                    if(pid!=born.pid()||tid==0)throw fail("Unadmitted Windows process or thread appeared in terminal debug stream",true);
+                    if(nativeDebugEvents>=allowance){
+                        if(code==1)continueStatus=0x80010001;
+                        else if(code==3||code==6){MemoryAddress file=getP(event,16);if(valid(file))api.ok("CloseHandle",file);}
+                        nativeTerminalEvent=Map.of("kind","UNKNOWN","source","WaitForDebugEvent","reason","Actual Windows debug-event allowance exhausted","debug_events",Long.toString(nativeDebugEvents),"unrecorded_event_code",code);
+                        run.incomplete=true;api.ok("ContinueDebugEvent",(int)pid,(int)tid,continueStatus);
+                        throw fail("Actual Windows debug-event allowance exhausted",true);
+                    }
+                    nativeDebugEvents++;
+                    if(code==1){
+                        int exceptionCode=getI(event,16);long address=getP(event,32).toRawLongValue();boolean firstChance=getI(event,168)==1;
+                        continueStatus=0x80010001;
+                        if(!firstChance){
+                            nativeLastChanceExceptionCode=exceptionCode;nativeLastChanceExceptionThread=tid;nativeLastChanceExceptionAddress=address;
+                        }
+                    }else if(code==5){
+                        recordNativeTerminalExit(pid,tid,getI(event,16));
+                    }else if(code==3){
+                        MemoryAddress file=getP(event,16);if(valid(file))api.ok("CloseHandle",file);
+                    }else if(code==6){
+                        MemoryAddress file=getP(event,16);if(valid(file))api.ok("CloseHandle",file);
+                    }else if(code==9){
+                        nativeRipObserved=true;
+                        run.incomplete=true;
+                        nativeTerminalEvent=Map.of("kind","UNKNOWN","source","WaitForDebugEvent/RIP_EVENT","reason","Windows process died outside the system debugger","error_code",Integer.toUnsignedString(getI(event,16)),"error_type",Integer.toUnsignedString(getI(event,20)),"debug_event_ordinal",Long.toString(nativeDebugEvents));
+                    }else if(code<4||code>9){
+                        nativeTerminalEvent=Map.of("kind","UNKNOWN","source","WaitForDebugEvent","reason","Unrecognized actual Windows debug event","debug_event_code",code,"debug_event_ordinal",Long.toString(nativeDebugEvents));
+                        run.incomplete=true;unrecognized=true;
+                    }
+                    api.ok("ContinueDebugEvent",(int)pid,(int)tid,continueStatus);
+                    if(unrecognized)throw fail("Unrecognized actual Windows debug event",true);
+                    if(code==5)return;
+                }
+            }catch(RuntimeException failure){throw fail("Actual Windows native terminal event observation unresolved",true);}
+            finally{access.unlock();}
+        }
+
+        Map<String,Object> nativeTerminalEvidence(int observedExitCode){
+            Map<String,Object> observed=nativeTerminalEvent;
+            if(observed.isEmpty())return Map.of("kind","UNKNOWN","source","WaitForSingleObject/GetExitCodeProcess","native_status",Integer.toUnsignedString(observedExitCode),"reason","No actual Windows EXIT_PROCESS_DEBUG_EVENT was observed");
+            if(!Integer.toUnsignedString(observedExitCode).equals(observed.get("native_status")))return Map.of("kind","UNKNOWN","source",Objects.toString(observed.get("source"),"WaitForDebugEvent"),"native_status",Integer.toUnsignedString(observedExitCode),"reason","Actual process handle status differs from observed EXIT_PROCESS_DEBUG_EVENT","event",observed);
+            return observed;
+        }
+
+        /** Run the approved Windows loader only. The actual PE entry is stopped before its
+         * first instruction. The debugger remains attached to observe the actual terminal event. */
         void stopAtNativeEntry(R8WindowsLoaderPlan plan,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
             if(loaderPlan!=null||loaderStop!=null||liveIsolation==null)throw fail("Actual Windows loader gate is not armed or was already attempted",false);
             loaderPlan=java.util.Objects.requireNonNull(plan);
@@ -284,11 +427,12 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                             api.ok("SetThreadContext",retainedThread,context.address());getDebugContext(context,layout);
                             if(instructionPointer(context,layout)!=entry||entryBreakpointMatches(context,layout,entry))throw fail("Actual entry execution breakpoint retirement differs",true);
                             api.ok("ContinueDebugEvent",(int)eventPid,(int)eventTid,0x00010002);eventPending=false;
-                            boolean keep=selectedIdentityCallbacks();
-                            if(!keep){api.ok("DebugActiveProcessStop",(int)born.pid());detached=true;}
+                            boolean keepCallbacks=selectedIdentityCallbacks();
                             MemorySegment debugger=mem(4,scope);api.ok("CheckRemoteDebuggerPresent",retainedProcess,debugger.address());
-                            if((getI(debugger,0)!=0)!=keep)throw fail("Actual loader debugger custody readback differs",true);
-                            if(keep){callbackDebugger=true;callbackDebugThread=Thread.currentThread();}
+                            if(getI(debugger,0)==0)throw fail("Actual loader debugger custody readback differs",true);
+                            if(keepCallbacks){callbackDebugger=true;callbackDebugThread=Thread.currentThread();}
+                            else{nativeExitDebugger=true;}
+                            nativeDebugEvents=Math.addExact(ordinal,1);
                             verify(proof.root());getDebugContext(context,layout);
                             if(instructionPointer(context,layout)!=entry)throw fail("Actual payload entry was no longer suspended at the approved boundary",true);
                             loaderStop=plan.stopped(proof.evidence(),proof.root(),imageBase,entry,teb,born.threadId(),initialBreakpoint,detached);
@@ -305,7 +449,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                     if(api.i("TerminateProcess",retainedProcess,1)==0)run.incomplete=true;
                     else{
                         if(eventPending)api.ok("ContinueDebugEvent",(int)eventPid,(int)eventTid,0x00010002);
-                        api.ok("DebugActiveProcessStop",(int)born.pid());callbackDebugger=false;
+                        api.ok("DebugActiveProcessStop",(int)born.pid());callbackDebugger=false;nativeExitDebugger=false;
                     }
                 }catch(RuntimeException|R8ExecutionGuard.GuardFailure stop){run.incomplete=true;failure.addSuppressed(stop);}
                 var refused=fail("Actual protected Windows loader startup unavailable: "+failure.getMessage(),true);refused.addSuppressed(failure);throw refused;
@@ -347,7 +491,8 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         /** Exact existing debugger ownership and the already-observed immutable callback symbols. */
         Ref installIdentityCallbackTraps(R8ActorLedger.ActorRecord root,R8GuardSupervisor supervisor,Map<Long,R8WindowsStartupEndpoint.IdentityCallback> selected,
   Map<Long,CallbackBacking> providerBackings,Map<Long,List<CallbackBacking>> terminalBackings,Map<Long,List<CallbackBacking>> terminalFrameBackings,
-                R8WindowsStartupCoordinator.TargetMaterial material,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+                R8WindowsStartupCoordinator.TargetMaterial material,R8WindowsServiceSourceAuthority.Pool successorPool,
+                R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
             var terminal=material.serviceTerminals();
             if(!callbackDebugger||callbackDebugThread!=Thread.currentThread()||callbackInstallation!=null||selected.isEmpty()||!identityCallbacks.isEmpty()||liveIsolation==null)
                 throw fail("Actual Windows held callback debugger/installation unavailable",false);
@@ -355,13 +500,13 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             return withSuspendedRoot(root,(process,gate)->{
                 check.check();supervisor.verifyControllerNativeProof(terminal.actualPublication());
                 Map<Long,R8WindowsServiceTerminalBootstrap.Installed> registrations=new TreeMap<>();for(var registered:terminal.installed()){
-                    if(!"file.identity.observe".equals(registered.service().serviceId())||registrations.putIfAbsent(registered.service().sourceSite(),registered)!=null)throw fail("Actual Windows selected callback provider population differs",false);
+                    if(!R8WindowsStartupEndpoint.SUPPORTED_SERVICE_CALLBACKS.contains(registered.service().serviceId())||registrations.putIfAbsent(registered.service().sourceSite(),registered)!=null)throw fail("Actual Windows selected callback provider population differs",false);
                 }
   if(!registrations.keySet().equals(selected.keySet())||!registrations.keySet().equals(providerBackings.keySet())||!registrations.keySet().equals(terminalBackings.keySet())||!registrations.keySet().equals(terminalFrameBackings.keySet()))throw fail("Actual Windows callback registration/linked/backing population differs",false);
                 Map<Long,R8NativeServiceTerminalInstallation> terminalInstallations=new TreeMap<>();
                 for(var installation:terminal.serviceInstallations()){
                     long sourceSite=installation.site().source().numericId();
-                    if(!"file.identity.observe".equals(installation.site().source().service())||terminalInstallations.putIfAbsent(sourceSite,installation)!=null)
+                    if(!R8WindowsStartupEndpoint.SUPPORTED_SERVICE_CALLBACKS.contains(installation.site().source().service())||terminalInstallations.putIfAbsent(sourceSite,installation)!=null)
                         throw fail("Actual Windows common service-terminal installation population differs",false);
                 }
                 if(!terminalInstallations.keySet().equals(registrations.keySet()))throw fail("Actual Windows common service-terminal installation sites differ",false);
@@ -429,10 +574,18 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                     if(instructionPointer(context,layout)!=stoppedEntry||!callbackBreakpointsMatch(context,layout,addresses))throw fail("Actual Windows callback execution breakpoint readback differs",true);
                     for(var callback:selected.values())if(!Arrays.equals(readLoaderMemory(process,callback.address(),callback.code().length),callback.code()))throw fail("Actual Windows callback immutable code changed during breakpoint installation",true);
                 }
-                // Lookup by actual execution address, never by a target-supplied site ID.
-  for(var entry:registrations.entrySet()){long site=entry.getKey();var callback=selected.get(site);long address=callback.address(),plan=callback.bound().placement().plan().address();identityCallbacks.putIfAbsent(address,callback);if(callbackPlans.putIfAbsent(plan,callback)!=null||callbackPlanSites.putIfAbsent(plan,site)!=null)throw fail("Actual Windows callback immutable plan address is ambiguous",false);callbackProviderBackings.put(site,providerBackings.get(site));callbackTerminalReadBackings.put(site,terminalBackings.get(site));callbackTerminalFrameBackings.put(site,terminalFrameBackings.get(site));callbackTerminalInstallations.put(site,terminalInstallations.get(site));}callbackSupervisor=supervisor;callbackMaterial=material;
-                var lease=(R8EffectBroker.Lease)spec.control().get("actualNativeEffectLease");
-                callbackInstallation=supervisor.retainMetadata("windows-native-identity-callback-trap-installation",Json.obj("kind","ACTUAL_WINDOWS_NATIVE_IDENTITY_CALLBACK_TRAP_INSTALLATION","identity",supervisor.nativeAdmissionScope().identity(),"lease_id",lease.id,"actual_root_gate_ref",gate.wire(),"actual_root_birth_ref",root.birth().observation().wire(),"actual_loader_stop_ref",loaderStop.wire(),"actual_terminal_directory_ref",terminal.actualPublication().wire(),"actual_common_service_terminal_installations",terminalInstallations.values().stream().map(entry->Json.obj("source_site",Long.toString(entry.site().source().numericId()),"actual_physical_registration_ref",entry.physicalRegistration().wire(),"provider_row_address",entry.providerRow().address().toString(),"provider_row_bytes",Long.toString(entry.providerRow().bytes()),"directory_generation",Long.toString(entry.directoryGeneration()),"directory_gate",Long.toString(entry.directoryGate()),"provider_image_sha256",Archive.sha256(entry.providerImage()))).toList(),"actual_primary_thread_id",Long.toString(born.threadId()),"actual_primary_thread_creation_ticks",Long.toUnsignedString(threadCreation),"actual_breakpoint_readbacks",observed,"actual_debugger_retained",true,"actual_payload_unstarted",true,"actual_dispatch_handler_installed",false));
+                // Bind only the held, observed callback to the generic typed terminal controller.
+  var lease=(R8EffectBroker.Lease)spec.control().get("actualNativeEffectLease");if(lease==null)throw fail("Actual Windows typed callback native effect lease unavailable",false);
+  R8NativeServiceEvidenceRegistry registry=new R8NativeServiceEvidenceRegistry(supervisor,material.scope().local().preallocation().binding(),material.scope().local().preallocation().lease());
+  R8WindowsServiceEffects effects=new R8WindowsServiceEffects(material,lease,registry,check);
+  long serviceDeadline=Math.addExact(System.nanoTime(),Math.multiplyExact(spec.wallMs(),1_000_000L));
+  var rootRuntime=java.util.Objects.requireNonNull(material.runtime().publication().roots().get(material.receipts().worker()),"Actual Windows service worker root unavailable");
+  R8WindowsServiceSourceAuthority authority=new R8WindowsServiceSourceAuthority(material,lease,registry,effects,material.memory(),material.runtime(),rootRuntime,successorPool,serviceDeadline);
+  for(var entry:registrations.entrySet()){long site=entry.getKey();var callback=selected.get(site);long address=callback.address(),plan=callback.bound().placement().plan().address();identityCallbacks.putIfAbsent(address,callback);if(callbackPlans.putIfAbsent(plan,callback)!=null||callbackPlanSites.putIfAbsent(plan,site)!=null)throw fail("Actual Windows callback immutable plan address is ambiguous",false);callbackProviderBackings.put(site,providerBackings.get(site));callbackTerminalReadBackings.put(site,terminalBackings.get(site));callbackTerminalFrameBackings.put(site,terminalFrameBackings.get(site));callbackTerminalInstallations.put(site,terminalInstallations.get(site));
+      R8LinuxServiceCallback.Controller controller=new R8LinuxServiceCallback.Controller(R8NativeServiceTerminalContext.fromWindows(material),lease,registry,effects,terminalInstallations.get(site),callback.bound(),authority,serviceDeadline);
+      if(callbackControllers.putIfAbsent(site,controller)!=null)throw fail("Actual Windows typed callback controller repeated",false);
+  }callbackSupervisor=supervisor;callbackMaterial=material;callbackEvidenceRegistry=registry;callbackServiceEffects=effects;callbackSourceAuthority=authority;callbackSuccessorPool=successorPool;
+                callbackInstallation=supervisor.retainMetadata("windows-native-identity-callback-trap-installation",Json.obj("kind","ACTUAL_WINDOWS_NATIVE_IDENTITY_CALLBACK_TRAP_INSTALLATION","identity",supervisor.nativeAdmissionScope().identity(),"lease_id",lease.id,"actual_root_gate_ref",gate.wire(),"actual_root_birth_ref",root.birth().observation().wire(),"actual_loader_stop_ref",loaderStop.wire(),"actual_terminal_directory_ref",terminal.actualPublication().wire(),"actual_common_service_terminal_installations",terminalInstallations.values().stream().map(entry->Json.obj("source_site",Long.toString(entry.site().source().numericId()),"actual_physical_registration_ref",entry.physicalRegistration().wire(),"provider_row_address",entry.providerRow().address().toString(),"provider_row_bytes",Long.toString(entry.providerRow().bytes()),"directory_generation",Long.toString(entry.directoryGeneration()),"directory_gate",Long.toString(entry.directoryGate()),"provider_image_sha256",Archive.sha256(entry.providerImage()))).toList(),"actual_primary_thread_id",Long.toString(born.threadId()),"actual_breakpoint_readbacks",observed,"actual_debugger_retained",true,"actual_payload_unstarted",true,"actual_dispatch_handler_installed",true,"actual_generic_controller_sites",callbackControllers.keySet().stream().map(value->Long.toString(value)).toList()));
                 return callbackInstallation;
             });
         }
@@ -451,15 +604,80 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             for(int i=0;i<8;i++){setI(context,layout.breakpointControlOffset()+4*i,0);setJ(context,layout.breakpointValueOffset()+8*i,0);}
         }
 
+        private List<CallbackBacking> actualCallbackBackings(R8WindowsStartupCoordinator.TargetMaterial material,
+                CallbackBacking provider,CallbackBacking context,List<CallbackBacking> terminalReads,List<CallbackBacking> terminalFrames,
+                R8WindowsServiceSourceAuthority.Pool successorPool,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+            var pre=material.scope().local().preallocation();Set<R8NativeLedgerBootstrap.Allocation> required=new LinkedHashSet<>();
+            required.add(provider.region().allocation());required.add(context.region().allocation());
+            terminalReads.forEach(backing->required.add(backing.region().allocation()));terminalFrames.forEach(backing->required.add(backing.region().allocation()));
+            required.add(successorPool.backing().allocation());required.add(pre.serviceTerminals().allocation());
+            required.addAll(pre.memory().roles().keySet());required.addAll(pre.runtime().roles().keySet());
+            if(pre.arena()==null)throw fail("Actual Windows callback has no initialized D20 arena custody",true);
+            required.addAll(pre.arena().roles().keySet());
+            var ledger=pre.receiptBacking().ledger();required.add(ledger.allocation());
+            Map<R8NativeLedgerBootstrap.Allocation,R8WindowsProtectedMapping> mappings=new LinkedHashMap<>(pre.allocator().additional());
+            for(var slot:pre.memory().slots())mappings.putIfAbsent(slot.allocation(),slot.mapping());
+            for(var backing:pre.runtime().backings())mappings.putIfAbsent(backing.allocation(),backing.mapping());
+            mappings.putIfAbsent(pre.serviceTerminals().allocation(),pre.serviceTerminals().mapping());
+            var ledgerMapping=((R8NativeMappedLedgerFactory.WindowsView)ledger.localView()).actual();
+            R8WindowsProtectedMapping previous=mappings.put(ledger.allocation(),ledgerMapping);
+            if(previous!=null&&previous!=ledgerMapping)throw fail("Actual Windows callback ledger mapping identity is ambiguous",true);
+            Map<R8NativeLedgerBootstrap.Allocation,CallbackBacking> result=new LinkedHashMap<>();
+            for(var allocation:required){
+                check.check();R8WindowsProtectedMapping mapping=mappings.get(allocation);
+                if(mapping==null||!mapping.localAllocation().equals(allocation))throw fail("Actual Windows callback source or terminal allocation has no exact retained mapping",true);
+                Ref role=mapping.callbackRoleAssignment(),view=mapping.callbackInitializedView();
+                pre.heap().verifyWindowsTargetView(pre.heap().reservationFor(allocation),view,proof);
+                Region region=new Region(allocation,allocation.base(),allocation.mappedBytes());
+                if(result.putIfAbsent(allocation,new CallbackBacking(mapping,region,role,view))!=null)throw fail("Actual Windows callback allocation backing repeated",true);
+            }
+            return List.copyOf(result.values());
+        }
+
         /** Consume only an actual debugger event. Capture uses the retained private ABI/frame contract;
          * a caller-supplied address or ticket cannot authorize the native effect. */
+        private void continueHeldNonCallbackDebugEvent(MemorySegment event)throws R8ExecutionGuard.GuardFailure{
+            long pid=pendingCallbackPid,tid=pendingCallbackTid;int code=getI(event,0),status=0x00010002;boolean unrecognized=false;
+            if(pid!=born.pid()||tid==0)throw fail("Unadmitted process or thread appeared in retained Windows callback debugger",true);
+            if(code==1){
+                status=0x80010001;
+                int exceptionCode=getI(event,16);long address=getP(event,32).toRawLongValue();boolean firstChance=getI(event,168)==1;
+                if(!firstChance){nativeLastChanceExceptionCode=exceptionCode;nativeLastChanceExceptionThread=tid;nativeLastChanceExceptionAddress=address;}
+            }else if(code==5){
+                recordNativeTerminalExit(pid,tid,getI(event,16));
+            }else if(code==3){
+                MemoryAddress file=getP(event,16);if(valid(file))api.ok("CloseHandle",file);
+            }else if(code==6){
+                MemoryAddress file=getP(event,16);if(valid(file))api.ok("CloseHandle",file);
+            }else if(code==9){
+                nativeRipObserved=true;run.incomplete=true;
+                nativeTerminalEvent=Map.of("kind","UNKNOWN","source","WaitForDebugEvent/RIP_EVENT","reason","Windows process died outside the system debugger","error_code",Integer.toUnsignedString(getI(event,16)),"error_type",Integer.toUnsignedString(getI(event,20)),"debug_event_ordinal",Long.toString(nativeDebugEvents));
+            }else if(code<1||code>9){
+                run.incomplete=true;unrecognized=true;
+                nativeTerminalEvent=Map.of("kind","UNKNOWN","source","WaitForDebugEvent","reason","Unrecognized actual Windows debug event","debug_event_code",code,"debug_event_ordinal",Long.toString(nativeDebugEvents));
+            }
+            pendingDebugContinueStatus=status;
+            api.ok("ContinueDebugEvent",(int)pid,(int)tid,status);
+            pendingCallbackPid=0;pendingCallbackTid=0;pendingDebugContinueStatus=0x00010002;
+            if(unrecognized)throw fail("Unrecognized actual Windows callback debug event",true);
+        }
         void captureStoppedIdentityCallback(R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
             if(!callbackDebugger||callbackDebugThread!=Thread.currentThread()||callbackInstallation==null||callbackSupervisor==null||callbackMaterial==null||pendingCallbackPid!=0)throw fail("Actual Windows callback debugger/dispatch custody unavailable",true);
             if(!access.tryLock())throw fail("Actual Windows callback mapping observation busy",true);
+            boolean callbackContinued=false;
             try(ResourceScope scratch=ResourceScope.newConfinedScope()){
                 MemorySegment event=mem(176,scratch);if(api.i("WaitForDebugEvent",event.address(),0)==0){if(api.i("GetLastError")==121)return;throw fail("Actual retained Windows callback debug event unavailable",true);}
-                pendingCallbackPid=Integer.toUnsignedLong(getI(event,4));pendingCallbackTid=Integer.toUnsignedLong(getI(event,8));long at=getP(event,32).toRawLongValue();
-                if(getI(event,0)!=1||getI(event,16)!=0x80000004||getI(event,168)!=1||pendingCallbackPid!=born.pid()||pendingCallbackTid!=born.threadId()||!identityCallbacks.containsKey(at))throw fail("Actual unregistered Windows debug event during protected callback run",true);
+                pendingCallbackPid=Integer.toUnsignedLong(getI(event,4));pendingCallbackTid=Integer.toUnsignedLong(getI(event,8));int eventCode=getI(event,0);
+                pendingDebugContinueStatus=eventCode==1?0x80010001:0x00010002;nativeDebugEvents=Math.incrementExact(nativeDebugEvents);
+                long allowance=((R8Policy.Grant)spec.control().get("grant")).profile().cap("record_count");long at=getP(event,32).toRawLongValue();
+                boolean selectedCallback=eventCode==1&&getI(event,16)==0x80000004&&getI(event,168)==1&&pendingCallbackPid==born.pid()&&pendingCallbackTid==born.threadId()&&identityCallbacks.containsKey(at);
+                if(nativeDebugEvents>allowance){
+                    run.incomplete=true;pendingDebugContinueStatus=eventCode==1?0x80010001:0x00010002;
+                    if(eventCode==3||eventCode==6){MemoryAddress file=getP(event,16);if(valid(file))api.ok("CloseHandle",file);}
+                    nativeTerminalEvent=Map.of("kind","UNKNOWN","source","WaitForDebugEvent","reason","Actual Windows callback debug-event allowance exhausted","debug_events",Long.toString(nativeDebugEvents-1),"unrecorded_event_code",eventCode);
+                    throw fail("Actual Windows callback debug-event allowance exhausted",true);
+                }
+                if(!selectedCallback){continueHeldNonCallbackDebugEvent(event);return;}
                 var live=actorAuthority.liveWindowsRoot(spec.operationId());verifyLive(live);
                 var layout=ContextLayout.forMachine(machineCode(text(spec.control(),"expectedProcessMachine")));MemorySegment context=MemorySegment.allocateNative(layout.bytes(),16,scratch).fill((byte)0);
                 setI(context,layout.flagsOffset(),layout.debugFlags()|2);api.ok("GetThreadContext",retainedThread,context.address());
@@ -473,26 +691,27 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 CallbackBacking providerBacking=callbackProviderBackings.get(sourceSite);if(providerBacking==null||callbackContextBacking==null)throw fail("Actual callback stopped frame backing unavailable",true);
                 Ref providerBefore=callbackContinuity(providerBacking,live,check),contextBefore=callbackContinuity(callbackContextBacking,live,check);
                 var placement=callback.bound().placement();verifyCallbackImage(at,callback.code(),placement.plan(),check);
-  List<CallbackBacking> memoryBackings=new ArrayList<>(List.of(providerBacking,callbackContextBacking));List<CallbackBacking> terminalReadBackings=callbackTerminalReadBackings.get(sourceSite),terminalFrames=callbackTerminalFrameBackings.get(sourceSite);
-  if(terminalReadBackings==null||terminalFrames==null||terminalFrames.size()!=6)throw fail("Actual Windows callback ticket/receipt or typed terminal frame backing unavailable",true);memoryBackings.addAll(terminalReadBackings);memoryBackings.addAll(terminalFrames);
+  List<CallbackBacking> terminalReadBackings=callbackTerminalReadBackings.get(sourceSite),terminalFrames=callbackTerminalFrameBackings.get(sourceSite);
+  if(terminalReadBackings==null||terminalFrames==null||terminalFrames.size()!=6)throw fail("Actual Windows callback ticket/receipt or typed terminal frame backing unavailable",true);
+                if(callbackSuccessorPool==null||callbackSourceAuthority==null)throw fail("Actual Windows typed callback source or successor pool authority unavailable",true);
+                List<CallbackBacking> memoryBackings=actualCallbackBackings(callbackMaterial,providerBacking,callbackContextBacking,terminalReadBackings,terminalFrames,callbackSuccessorPool,check);
                 List<R8LinuxLinkMeter.CallbackRegion> callbackRanges=new ArrayList<>(List.of(placement.context(),placement.plan(),placement.arguments(),placement.argumentBitmap(),placement.result(),placement.resultBitmap()).stream()
                         .map(region->new R8LinuxLinkMeter.CallbackRegion(region.address(),region.extent())).toList());
-                terminalReadBackings.stream().map(backing->new R8LinuxLinkMeter.CallbackRegion(backing.region().address().longValueExact(),backing.region().bytes())).forEach(callbackRanges::add);
-  terminalFrames.stream().map(backing->new R8LinuxLinkMeter.CallbackRegion(backing.region().address().longValueExact(),backing.region().bytes())).forEach(callbackRanges::add);
+                memoryBackings.stream().map(backing->new R8LinuxLinkMeter.CallbackRegion(backing.region().address().longValueExact(),backing.region().bytes())).forEach(callbackRanges::add);
+                R8LinuxServiceCallback.Controller controller=callbackControllers.get(sourceSite);if(controller==null)throw fail("Actual Windows callback has no generic typed controller for this site",true);
                 var selectedSlot=callbackMaterial.scope().local().preallocation().serviceTerminals().slots().stream()
                         .filter(slot->slot.site().sourceSite()==terminalInstallation.site().source().numericId()).toList();
                 if(selectedSlot.size()!=1)throw fail("Actual Windows callback writable ticket/receipt slot is absent or ambiguous",true);
                 var slot=selectedSlot.get(0);
-                List<R8LinuxLinkMeter.CallbackRegion> callbackWritable=new ArrayList<>(List.of(
+                List<R8LinuxLinkMeter.CallbackRegion> callbackWritable=new ArrayList<>(controller.writable());callbackWritable.addAll(List.of(
                         new R8LinuxLinkMeter.CallbackRegion(placement.result().address(),placement.result().extent()),
                         new R8LinuxLinkMeter.CallbackRegion(placement.resultBitmap().address(),placement.resultBitmap().extent()),
                         new R8LinuxLinkMeter.CallbackRegion(terminalInstallation.providerRow().address().longValueExact(),terminalInstallation.providerRow().bytes()),
                         new R8LinuxLinkMeter.CallbackRegion(terminalInstallation.directoryGate(),Integer.BYTES),
                         new R8LinuxLinkMeter.CallbackRegion(slot.tickets().region().address().longValueExact(),slot.tickets().region().bytes()),
                         new R8LinuxLinkMeter.CallbackRegion(slot.receipts().region().address().longValueExact(),slot.receipts().region().bytes())));
-  terminalFrames.stream().map(backing->new R8LinuxLinkMeter.CallbackRegion(backing.region().address().longValueExact(),backing.region().bytes())).forEach(callbackWritable::add);
                 R8LinuxLinkMeter.CallbackAccess callbackMemory=callbackMemory(memoryBackings,callbackRanges,callbackWritable,
-                        new R8LinuxLinkMeter.CallbackRegion(placement.plan().address(),placement.plan().extent()),callback.bound().immutablePlan(),at,callback.code(),placement.plan(),live,check);
+                        new R8LinuxLinkMeter.CallbackRegion(placement.plan().address(),placement.plan().extent()),callback.bound().immutablePlan(),at,callback.code(),placement.plan(),live,check,callbackSourceAuthority);
                 byte[] providerRow=readStoppedWords(callbackMemory,terminalInstallation.providerRow().address().longValueExact(),Math.toIntExact(terminalInstallation.providerRow().bytes()));
                 if(!Arrays.equals(providerRow,terminalInstallation.providerImage()))throw fail("Actual Windows callback provider row changed after common installation",true);
                 var captured=R8LinuxServiceCallback.capture(callback.bound(),at,ctx,plan,args,result,callbackMemory::read);
@@ -500,9 +719,13 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 Ref providerAfter=callbackContinuity(providerBacking,live,check),contextAfter=callbackContinuity(callbackContextBacking,live,check);
                 Ref ticket=captureIdentityTicket(live,captured,callbackMemory,check);
                 Ref capture=callbackSupervisor.retainMetadata("windows-native-identity-callback-capture",Json.obj("kind","ACTUAL_WINDOWS_NATIVE_IDENTITY_CALLBACK_CAPTURE","identity",callbackSupervisor.nativeAdmissionScope().identity(),"actual_root_gate_ref",proof.evidence().wire(),"actual_callback_installation_ref",callbackInstallation.wire(),"actual_common_terminal_provider_registration_ref",terminalInstallation.physicalRegistration().wire(),"actual_common_terminal_provider_row_address",terminalInstallation.providerRow().address().toString(),"actual_common_terminal_provider_row_sha256",Archive.sha256(providerRow),"actual_linked_callback_ref",callback.observation().wire(),"actual_resume_ref",live.resume().wire(),"source_site",Long.toString(captured.sourceSite()),"actual_debug_pid",Long.toString(pendingCallbackPid),"actual_debug_tid",Long.toString(pendingCallbackTid),"actual_callback_address",Long.toString(at),"actual_return_address",Long.toString(continuation),"actual_stack_pointer",Long.toString(sp),"actual_callback_arguments",captured.arguments().entrySet().stream().map(e->Json.obj("word",e.getKey(),"value",Long.toUnsignedString(e.getValue()))).toList(),"actual_result_frame_sha256",Archive.sha256(captured.originalResult()),"actual_result_bitmap_sha256",Archive.sha256(captured.originalBitmap()),"actual_ticket_readback_ref",ticket==null?null:ticket.wire(),"actual_provider_mapping_before_ref",providerBefore.wire(),"actual_provider_mapping_after_ref",providerAfter.wire(),"actual_runtime_context_mapping_before_ref",contextBefore.wire(),"actual_runtime_context_mapping_after_ref",contextAfter.wire(),"actual_typed_ticket_dispatched",false));
+                R8WindowsIdentitySourceAuthority.Admission sourceAdmission=null;
                 if(captured.phase()==R8LinuxStreamServiceIssuer.RESERVE){
+                    var serviceSite=callbackMaterial.scope().local().preallocation().startupSources().services().get(captured.sourceSite());
+                    if(serviceSite==null)throw fail("Actual Windows stopped callback site is absent from retained service sources",true);
+                    if("file.identity.observe".equals(serviceSite.service())){
                     var lease=(R8EffectBroker.Lease)spec.control().get("actualNativeEffectLease");
-                    R8WindowsIdentitySourceAuthority.Admission sourceAdmission=new R8WindowsIdentitySourceAuthority(callbackMaterial,(charge,address,bytes)->readIdentitySource(live,charge,address,bytes,check),check).observe(captured,lease,capture);
+                    sourceAdmission=new R8WindowsIdentitySourceAuthority(callbackMaterial,(charge,address,bytes)->readIdentitySource(live,charge,address,bytes,check),check).observe(captured,lease,capture);
                     callbackSupervisor.verifyControllerNativeProof(sourceAdmission.evidence());
                     capture=callbackSupervisor.retainMetadata("windows-native-identity-callback-admission-link",Json.obj(
                             "kind","ACTUAL_WINDOWS_NATIVE_IDENTITY_CALLBACK_ADMISSION_LINK",
@@ -532,11 +755,80 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                             "actual_ticket_readback_ref",ticket==null?null:ticket.wire(),
                             "actual_effect_started",false,
                             "actual_typed_ticket_dispatched",false));
+                    }else if(!R8WindowsStartupEndpoint.SUPPORTED_SERVICE_CALLBACKS.contains(serviceSite.service())){
+                        throw fail("Actual Windows stopped callback service route remains fail-closed",true);
+                    }
                 }
-                // Capture is not permission. Stop with the debug event held when the product
-                // has no independently validated typed admission/terminal producer for this occurrence.
-                throw fail("Actual Windows callback typed ticket/dispatch and terminal authority unavailable",true);
-            }catch(IOException|RuntimeException failure){var unresolved=fail("Actual Windows protected callback capture unresolved",true);unresolved.addSuppressed(failure);throw unresolved;}
+                if(sourceAdmission!=null)callbackSourceAuthority.bindWindowsAdmission(sourceAdmission);
+                R8LinuxLinkMeter.CallbackResult response=controller.invoke(new R8LinuxLinkMeter.CallbackEntry(at,continuation,sp,ctx,plan,args,result,Map.of()),callbackMemory);
+                if(response.status()!=0)throw fail("Actual Windows typed callback returned a non-success ABI status",true);
+                callbackSupervisor.verifyControllerNativeProof(response.actualTerminal());
+                Map<String,Object> publicationBody=callbackSupervisor.readNativeAdmissionContent(response.actualTerminal());
+                if(!"ACTUAL_LINUX_NATIVE_SERVICE_CALLBACK_RESPONSE".equals(publicationBody.get("kind"))
+                        ||!Long.toString(captured.sourceSite()).equals(publicationBody.get("source_site"))
+                        ||!Boolean.TRUE.equals(publicationBody.get("actual_publication_readback_verified")))
+                    throw fail("Actual Windows generic callback result publication evidence differs",true);
+                Ref terminalProof=Ref.read(publicationBody.get("actual_phase_ref"));callbackSupervisor.verifyControllerNativeProof(terminalProof);
+                Map<String,Object> terminalBody=callbackSupervisor.readNativeAdmissionContent(terminalProof);
+                if(!"ACTUAL_LINUX_NATIVE_SERVICE_TERMINAL_COMMIT".equals(terminalBody.get("kind")))throw fail("Actual Windows callback lacks a committed typed terminal",true);
+                var published=R8LinuxServiceCallback.capture(callback.bound(),at,ctx,plan,args,result,callbackMemory::read);
+                if(published.sourceSite()!=captured.sourceSite()||published.phase()!=captured.phase()||!published.arguments().equals(captured.arguments()))throw fail("Actual Windows callback typed dispatch changed its captured source or phase",true);
+                byte[] resultImage=published.originalResult(),resultBitmap=published.originalBitmap();
+                callbackSupervisor.verifyControllerNativeProof(response.actualTerminal());
+                MemorySegment returnContext=MemorySegment.allocateNative(layout.bytes(),16,scratch).fill((byte)0);
+                setI(returnContext,layout.flagsOffset(),layout.debugFlags()|2);api.ok("GetThreadContext",retainedThread,returnContext.address());
+                if((getI(returnContext,layout.flagsOffset())&(layout.debugFlags()|2))!=(layout.debugFlags()|2)||instructionPointer(returnContext,layout)!=at
+                        ||!callbackBreakpointsMatch(returnContext,layout,all)||layout.machine()==0x8664&&(getJ(returnContext,104)&(1L<<all.indexOf(at)))==0)
+                    throw fail("Actual Windows callback stop changed before ABI return",true);
+                if(layout.machine()==0x8664){
+                    if(getJ(returnContext,layout.stackPointerOffset())!=sp||readLoaderWord(retainedProcess,sp)!=continuation)throw fail("Actual Windows callback x64 return address or stack changed",true);
+                    setJ(returnContext,120,response.status());setJ(returnContext,layout.stackPointerOffset(),Math.addExact(sp,Long.BYTES));setJ(returnContext,layout.instructionPointerOffset(),continuation);
+                    setJ(returnContext,104,getJ(returnContext,104)&~(1L<<all.indexOf(at)));
+                }else{
+                    if(getJ(returnContext,layout.stackPointerOffset())!=sp||getJ(returnContext,248)!=continuation)throw fail("Actual Windows callback ARM64 link or stack changed",true);
+                    setJ(returnContext,8,response.status());setJ(returnContext,layout.instructionPointerOffset(),continuation);
+                }
+                Ref ready=callbackSupervisor.retainMetadata("windows-native-typed-callback-ready-to-return",Json.obj(
+                        "kind","ACTUAL_WINDOWS_TYPED_CALLBACK_READY_TO_RETURN","identity",callbackSupervisor.nativeAdmissionScope().identity(),
+                        "lease_id",callbackMaterial.scope().local().preallocation().lease().leaseId(),"source_site",Long.toString(captured.sourceSite()),
+                        "actual_callback_capture_ref",capture.wire(),"actual_ticket_readback_ref",ticket==null?null:ticket.wire(),
+                        "actual_callback_response_ref",response.actualTerminal().wire(),"actual_terminal_commit_ref",terminalProof.wire(),"actual_result_status",response.status(),
+                        "actual_result_frame_sha256",Archive.sha256(resultImage),"actual_result_bitmap_sha256",Archive.sha256(resultBitmap),
+                        "actual_callback_address",Long.toString(at),"actual_return_address",Long.toString(continuation),
+                        "actual_stack_before",Long.toUnsignedString(sp),"actual_stack_after",Long.toUnsignedString(layout.machine()==0x8664?Math.addExact(sp,Long.BYTES):sp),
+                        "actual_abi_return_register",layout.machine()==0x8664?"RAX":"X0","actual_abi_return_value",response.status(),
+                        "actual_source_admission_ref",sourceAdmission==null?null:sourceAdmission.evidence().wire(),"actual_typed_ticket_dispatched",true,"actual_debug_event_held",true));
+                api.ok("SetThreadContext",retainedThread,returnContext.address());
+                MemorySegment readback=MemorySegment.allocateNative(layout.bytes(),16,scratch).fill((byte)0);setI(readback,layout.flagsOffset(),layout.debugFlags()|2);api.ok("GetThreadContext",retainedThread,readback.address());
+                long expectedStack=layout.machine()==0x8664?Math.addExact(sp,Long.BYTES):sp;
+                long actualReturn=layout.machine()==0x8664?getJ(readback,120):getJ(readback,8);
+                if((getI(readback,layout.flagsOffset())&(layout.debugFlags()|2))!=(layout.debugFlags()|2)
+                        ||instructionPointer(readback,layout)!=continuation||getJ(readback,layout.stackPointerOffset())!=expectedStack||actualReturn!=response.status()
+                        ||!callbackBreakpointsMatch(readback,layout,all)||layout.machine()==0x8664&&(getJ(readback,104)&(1L<<all.indexOf(at)))!=0)
+                    throw fail("Actual Windows callback ABI return context readback differs",true);
+                if(layout.machine()==0x8664){
+                    for(int offset:new int[]{128,136,144,160,168,176,184,192,200,208,216,224,232,240})
+                        if(getJ(returnContext,offset)!=getJ(readback,offset))throw fail("Actual Windows x64 callback changed an unselected return register",true);
+                }else{
+                    for(int offset=16;offset<=248;offset+=8)if(getJ(returnContext,offset)!=getJ(readback,offset))throw fail("Actual Windows ARM64 callback changed an unselected return register",true);
+                }
+                byte[] contextImage=readback.toByteArray();
+                Ref armed=callbackSupervisor.retainMetadata("windows-native-typed-callback-return-context",Json.obj(
+                        "kind","ACTUAL_WINDOWS_TYPED_CALLBACK_RETURN_CONTEXT_READBACK","identity",callbackSupervisor.nativeAdmissionScope().identity(),
+                        "lease_id",callbackMaterial.scope().local().preallocation().lease().leaseId(),"actual_ready_ref",ready.wire(),
+                        "actual_terminal_commit_ref",terminalProof.wire(),"actual_callback_response_ref",response.actualTerminal().wire(),"actual_context_bytes_sha256",Archive.sha256(contextImage),
+                        "actual_return_address",Long.toString(continuation),"actual_stack_pointer",Long.toString(expectedStack),
+                        "actual_return_value",actualReturn,"actual_debug_breakpoint_population",all.stream().map(value->Long.toString(value)).toList(),
+                        "actual_return_context_readback_verified",true,"actual_debug_event_held",true));
+                long continuedPid=pendingCallbackPid,continuedTid=pendingCallbackTid;
+                api.ok("ContinueDebugEvent",(int)continuedPid,(int)continuedTid,0x00010002);callbackContinued=true;pendingCallbackPid=0;pendingCallbackTid=0;
+                callbackSupervisor.retainMetadata("windows-native-typed-callback-continued",Json.obj(
+                        "kind","ACTUAL_WINDOWS_TYPED_CALLBACK_CONTINUED","identity",callbackSupervisor.nativeAdmissionScope().identity(),
+                        "lease_id",callbackMaterial.scope().local().preallocation().lease().leaseId(),"actual_ready_ref",ready.wire(),
+                        "actual_return_context_ref",armed.wire(),"actual_terminal_commit_ref",terminalProof.wire(),"actual_callback_response_ref",response.actualTerminal().wire(),
+                        "actual_debug_pid",Long.toString(continuedPid),"actual_debug_tid",Long.toString(continuedTid),
+                        "actual_continue_status","DBG_CONTINUE","actual_continue_debug_event_succeeded",true));
+            }catch(IOException|RuntimeException failure){if(callbackContinued)run.incomplete=true;var unresolved=fail("Actual Windows protected callback dispatch or ABI return unresolved",true);unresolved.addSuppressed(failure);throw unresolved;}
             finally{access.unlock();}
         }
         private R8WindowsIdentitySourceAuthority.Observed readIdentitySource(R8ProtectedActorAuthority.LiveWindowsRoot live,long charge,long address,int bytes,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
@@ -556,7 +848,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         private R8LinuxLinkMeter.CallbackAccess callbackMemory(List<CallbackBacking> backings,List<R8LinuxLinkMeter.CallbackRegion> ranges,
                 List<R8LinuxLinkMeter.CallbackRegion> writable,R8LinuxLinkMeter.CallbackRegion immutablePlan,byte[] expectedPlan,
                 long callbackAddress,byte[] callbackCode,R8LinuxServiceCallback.Region planRegion,
-                R8ProtectedActorAuthority.LiveWindowsRoot live,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
+                R8ProtectedActorAuthority.LiveWindowsRoot live,R8SymbolJson.Checkpoint check,R8WindowsServiceSourceAuthority sourceAuthority)throws R8ExecutionGuard.GuardFailure{
             List<CallbackBacking> admittedBackings=List.copyOf(backings);
             if(pendingCallbackPid!=born.pid()||pendingCallbackTid!=born.threadId()||!access.isHeldByCurrentThread()||admittedBackings.isEmpty()||ranges.isEmpty()||writable.isEmpty()
                     ||expectedPlan.length!=immutablePlan.bytes()
@@ -573,6 +865,25 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                     List<CallbackBacking> selected=admittedBackings.stream().filter(backing->{long base=backing.region().address().longValue();long extent=backing.region().bytes();return address>=base&&bytes>0&&bytes<=extent&&address-base<=extent-bytes;}).toList();
                     if(selected.size()!=1)throw new IOException("Actual Windows callback request has no unique retained protected backing");
                     return selected.get(0);
+                }
+                private void writeProvenStorage(Ref proof,long address,byte[] expected,byte[] update,boolean diagnostic)throws IOException{
+                    java.util.Objects.requireNonNull(proof);java.util.Objects.requireNonNull(expected);java.util.Objects.requireNonNull(update);requireRange(address,expected.length);
+                    if(expected.length==0||update.length!=expected.length)throw new IOException("Actual Windows proven storage write extent differs");
+                    if(diagnostic)sourceAuthority.verifyDiagnosticStorageWrite(proof,address,update.length);else sourceAuthority.verifyTerminalStorageWrite(proof,address,update.length);
+                    try{
+                        callbackSupervisor.verifyControllerNativeProof(proof);CallbackBacking backing=protectedBacking(address,expected.length);
+                        check.check();Ref before=callbackContinuity(backing,live,check);byte[] initial=readLoaderMemory(retainedProcess,address,expected.length);
+                        if(!Arrays.equals(initial,expected))throw new IOException("Actual Windows proven storage changed before publication");
+                        try(ResourceScope scratch=ResourceScope.newConfinedScope()){
+                            MemorySegment data=mem(update.length,scratch),count=mem(8,scratch);data.copyFrom(MemorySegment.ofArray(update));
+                            api.ok("WriteProcessMemory",retainedProcess,MemoryAddress.ofLong(address),data.address(),(long)update.length,count.address());
+                            if(getJ(count,0)!=update.length)throw new IOException("Actual Windows proven storage write was partial");
+                        }
+                        check.check();byte[] first=readLoaderMemory(retainedProcess,address,update.length),second=readLoaderMemory(retainedProcess,address,update.length);
+                        Ref after=callbackContinuity(backing,live,check);
+                        if(!Arrays.equals(first,update)||!Arrays.equals(second,update))throw new IOException("Actual Windows proven storage readback differs");
+                        callbackSupervisor.verifyControllerNativeProof(before);callbackSupervisor.verifyControllerNativeProof(after);
+                    }catch(IOException failure){throw failure;}catch(R8ExecutionGuard.GuardFailure|RuntimeException failure){throw new IOException("Actual Windows proven storage publication unresolved",failure);}
                 }
                 @Override public byte[] read(long address,int bytes)throws IOException{
                     requireRange(address,bytes);
@@ -609,6 +920,8 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                         callbackSupervisor.verifyControllerNativeProof(before);callbackSupervisor.verifyControllerNativeProof(after);
                     }catch(IOException failure){throw failure;}catch(R8ExecutionGuard.GuardFailure|RuntimeException failure){throw new IOException("Actual Windows callback publication unresolved",failure);}
                 }
+                @Override public void writeDiagnosticStorage(Ref proof,long address,byte[] expected,byte[] update)throws IOException{writeProvenStorage(proof,address,expected,update,true);}
+                @Override public void writeTerminalStorage(Ref proof,long address,byte[] expected,byte[] update)throws IOException{writeProvenStorage(proof,address,expected,update,false);}
                 @Override public String maps(){return admitted.stream().map(region->Long.toUnsignedString(region.address())+":"+Long.toUnsignedString(region.bytes())).toList().toString();}
             };
         }
@@ -1112,6 +1425,43 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 throw fail("Actual resumed native process generation or nested Jobs differ",false);
             verifyChild(spec,retainedProcess);verifyAppContainer(api,retainedProcess,sid);verifyNativeImage(retainedProcess);
         }
+        private void verifyCallbackDispatchReady()throws R8ExecutionGuard.GuardFailure{
+            if(!callbackDebugger)return;
+            if(callbackDebugThread!=Thread.currentThread()||callbackInstallation==null||callbackSupervisor==null||callbackMaterial==null
+                    ||callbackEvidenceRegistry==null||callbackServiceEffects==null||callbackSourceAuthority==null||callbackSuccessorPool==null
+                    ||identityCallbacks.isEmpty()||callbackControllers.size()!=identityCallbacks.size()
+                    ||!callbackControllers.keySet().equals(callbackTerminalInstallations.keySet())
+                    ||!callbackControllers.keySet().equals(callbackProviderBackings.keySet())
+                    ||!callbackControllers.keySet().equals(callbackTerminalReadBackings.keySet())
+                    ||!callbackControllers.keySet().equals(callbackTerminalFrameBackings.keySet()))
+                throw fail("Actual Windows callback dispatch, terminal backing, or effect authority is incomplete before payload release",false);
+            callbackSupervisor.verifyControllerNativeProof(callbackInstallation);
+            Map<String,Object> installed=callbackSupervisor.readNativeAdmissionContent(callbackInstallation);
+            List<String> expectedSites=callbackControllers.keySet().stream().map(value->Long.toString(value)).toList();
+            if(!(spec.control().get("actualNativeEffectLease") instanceof R8EffectBroker.Lease effectLease))
+                throw fail("Actual Windows callback effect lease is unavailable before payload release",false);
+            if(!"ACTUAL_WINDOWS_NATIVE_IDENTITY_CALLBACK_TRAP_INSTALLATION".equals(installed.get("kind"))
+                    ||!callbackSupervisor.nativeAdmissionScope().identity().equals(installed.get("identity"))
+                    ||!proof.evidence().wire().equals(installed.get("actual_root_gate_ref"))
+                    ||!effectLease.id.equals(installed.get("lease_id"))
+                    ||!Long.toString(born.threadId()).equals(installed.get("actual_primary_thread_id"))
+                    ||!Boolean.TRUE.equals(installed.get("actual_debugger_retained"))
+                    ||!Boolean.TRUE.equals(installed.get("actual_payload_unstarted"))
+                    ||!Boolean.TRUE.equals(installed.get("actual_dispatch_handler_installed"))
+                    ||!expectedSites.equals(installed.get("actual_generic_controller_sites")))
+                throw fail("Actual Windows callback dispatch installation evidence differs from the retained root",false);
+            try(ResourceScope scratch=ResourceScope.newConfinedScope()){
+                MemorySegment debugger=mem(4,scratch);api.ok("CheckRemoteDebuggerPresent",retainedProcess,debugger.address());
+                if(getI(debugger,0)==0)throw fail("Actual Windows callback debugger is not retained at payload release",false);
+            }
+        }
+        private void verifyNativeExitObserverReady()throws R8ExecutionGuard.GuardFailure{
+            if(!nativeExitDebugger)throw fail("Actual Windows native terminal observer is not retained before payload release",false);
+            try(ResourceScope scratch=ResourceScope.newConfinedScope()){
+                MemorySegment debugger=mem(4,scratch);api.ok("CheckRemoteDebuggerPresent",retainedProcess,debugger.address());
+                if(getI(debugger,0)==0)throw fail("Actual Windows native terminal observer is detached before payload release",false);
+            }
+        }
         private void verify(R8ActorLedger.ActorRecord root)throws R8ExecutionGuard.GuardFailure{
             if(closed||!proof.root().equals(root)||born.pid()!=root.birth().identity().pid()||!Long.toUnsignedString(creation).equals(root.birth().identity().generation()))throw fail("Actual suspended native root gate differs or closed",false);
             actorAuthority.verifyNativeGate(spec.operationId(),proof);
@@ -1126,7 +1476,8 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             try{
                 verify(proof.root());
                 if(loaderStop==null)throw fail("Actual pre-payload Windows loader entry stop unavailable",false);
-                if(callbackDebugger)throw fail("Actual Windows identity callback typed ticket/dispatch, retained terminal and D20 settlement authority unavailable before native release",false);
+                verifyCallbackDispatchReady();
+                if(!callbackDebugger)verifyNativeExitObserverReady();
                 if(sharedImage!=null){
                     if(sharedImagePin==null||sharedImagePinObservation==null)throw fail("Actual shared image pin incomplete before release",false);
                     try{sharedImagePin.verify();}catch(IOException failed){throw fail("Actual shared image pin changed before release",false);}
@@ -1139,7 +1490,44 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 if(access.tryLock())try{retireHeldCallbackDebugger();}catch(RuntimeException|R8ExecutionGuard.GuardFailure unresolved){closeFailure=true;run.incomplete=true;}finally{access.unlock();}
                 else{closeFailure=true;run.incomplete=true;}
             }
+            if(nativeExitDebugger&&!retainedForLive)try{retireNativeExitDebuggerAtEntry();}catch(RuntimeException|R8ExecutionGuard.GuardFailure unresolved){closeFailure=true;run.incomplete=true;}
             closed=true;retainedForLive=false;closeIfIdle();
+        }
+        private void retireNativeExitDebuggerAtEntry()throws R8ExecutionGuard.GuardFailure{
+            if(!nativeExitDebugger)return;
+            if(!access.tryLock())throw fail("Actual Windows entry debugger retirement is busy",true);
+            try(ResourceScope scratch=ResourceScope.newConfinedScope()){
+                int state=api.i("WaitForSingleObject",retainedProcess,0);
+                if(state==WAIT_TIMEOUT){
+                    var layout=ContextLayout.forMachine(machineCode(text(spec.control(),"expectedProcessMachine")));
+                    MemorySegment context=MemorySegment.allocateNative(layout.bytes(),16,scratch);getDebugContext(context,layout);
+                    if(instructionPointer(context,layout)!=stoppedEntry)throw fail("Actual Windows entry changed before debugger retirement",true);
+                    requireNoDebugBreakpoints(context,layout);
+                }else if(state!=WAIT_OBJECT)throw fail("Actual Windows entry process retirement state unavailable",true);
+                api.ok("DebugActiveProcessStop",(int)born.pid());
+                MemorySegment debugger=mem(4,scratch);api.ok("CheckRemoteDebuggerPresent",retainedProcess,debugger.address());
+                if(getI(debugger,0)!=0)throw fail("Actual Windows entry debugger detachment unavailable",true);
+                nativeExitDebugger=false;
+            }finally{access.unlock();}
+        }
+        void retireNativeExitDebuggerAfterStop(boolean terminationRequested)throws R8ExecutionGuard.GuardFailure{
+            if(!nativeExitDebugger)return;
+            if(!terminationRequested||!access.tryLock())throw fail("Actual Windows terminal debugger stop custody unresolved",true);
+            R8ExecutionGuard.GuardFailure unresolved=null;
+            try{
+                try{observeNativeExitEvents();}catch(R8ExecutionGuard.GuardFailure|RuntimeException failed){run.incomplete=true;unresolved=fail("Actual Windows terminal event finalization unresolved",true);unresolved.addSuppressed(failed);}
+                try(ResourceScope scratch=ResourceScope.newConfinedScope()){
+                    api.ok("DebugActiveProcessStop",(int)born.pid());
+                    MemorySegment debugger=mem(4,scratch);api.ok("CheckRemoteDebuggerPresent",retainedProcess,debugger.address());
+                    if(getI(debugger,0)!=0)throw fail("Actual stopped Windows terminal debugger detachment unavailable",true);
+                    nativeExitDebugger=false;
+                }catch(R8ExecutionGuard.GuardFailure|RuntimeException failed){
+                    run.incomplete=true;
+                    if(unresolved==null){unresolved=fail("Actual stopped Windows terminal debugger detachment unavailable",true);unresolved.addSuppressed(failed);}
+                    else unresolved.addSuppressed(failed);
+                }
+                if(unresolved!=null)throw unresolved;
+            }finally{access.unlock();}
         }
         private void retireHeldCallbackDebugger()throws R8ExecutionGuard.GuardFailure{
             if(!callbackDebugger)return;
@@ -1159,14 +1547,14 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
             if(!callbackDebugger)return;
             if(!terminationRequested||callbackDebugThread!=Thread.currentThread()||!access.tryLock())throw fail("Actual Windows callback debugger stop custody unresolved",true);
             try{
-                if(pendingCallbackPid!=0){api.ok("ContinueDebugEvent",(int)pendingCallbackPid,(int)pendingCallbackTid,0x00010002);pendingCallbackPid=0;pendingCallbackTid=0;}
+                if(pendingCallbackPid!=0){api.ok("ContinueDebugEvent",(int)pendingCallbackPid,(int)pendingCallbackTid,pendingDebugContinueStatus);pendingCallbackPid=0;pendingCallbackTid=0;pendingDebugContinueStatus=0x00010002;}
                 api.ok("DebugActiveProcessStop",(int)born.pid());
                 try(ResourceScope scratch=ResourceScope.newConfinedScope()){MemorySegment debugger=mem(4,scratch);api.ok("CheckRemoteDebuggerPresent",retainedProcess,debugger.address());if(getI(debugger,0)!=0)throw fail("Actual stopped callback debugger detachment unavailable",true);}
                 callbackDebugger=false;
             }finally{access.unlock();}
         }
-        private void closeIfIdle(){if(closed&&!retainedForLive&&!callbackDebugger&&access.tryLock())try{closeRetained();}finally{access.unlock();}}
-        private void closeRetained(){if(handlesClosed)return;for(MemoryAddress handle:List.of(retainedProcess,retainedThread,retainedRun,retainedGroup,retainedLeaf))try{if(api.i("CloseHandle",handle)==0)closeFailure=true;}catch(RuntimeException failed){closeFailure=true;}if(!imagePin.closeKnown())closeFailure=true;if(sharedImagePin!=null&&!sharedImagePin.closeKnown())closeFailure=true;if(loaderPlan!=null&&!loaderPlan.retire())closeFailure=true;handlesClosed=true;}
+        private void closeIfIdle(){if(closed&&!retainedForLive&&!callbackDebugger&&!nativeExitDebugger&&access.tryLock())try{closeRetained();}finally{access.unlock();}}
+        private void closeRetained(){if(handlesClosed)return;if(callbackServiceEffects!=null&&!callbackServiceEffects.retireConsoleStreams())closeFailure=true;for(MemoryAddress handle:List.of(retainedProcess,retainedThread,retainedRun,retainedGroup,retainedLeaf))try{if(api.i("CloseHandle",handle)==0)closeFailure=true;}catch(RuntimeException failed){closeFailure=true;}if(!imagePin.closeKnown())closeFailure=true;if(sharedImagePin!=null&&!sharedImagePin.closeKnown())closeFailure=true;if(loaderPlan!=null&&!loaderPlan.retire())closeFailure=true;handlesClosed=true;}
         boolean actualHandlesClosed(){return handlesClosed&&!closeFailure;}
     }
     enum SettlementState { KNOWN_COMPLETE, KNOWN_PARTIAL, UNKNOWN }
@@ -1751,9 +2139,11 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         }catch(IOException e){var failure=fail("Actual capture file identity unavailable",false);failure.addSuppressed(e);throw failure;}
         finally{if(!handed){api.close(read);api.close(writer);api.close(file);}}
     }
-    private record Born(MemoryAddress process,MemoryAddress thread,long pid,long threadId,Pipes pipes,List<StreamCapture> captures) {
-        Born{captures=List.copyOf(captures);}
-        void closePipe(){if(pipes!=null)pipes.close();captures.forEach(StreamCapture::abort);}
+    private record Born(MemoryAddress process,MemoryAddress thread,long pid,long threadId,Pipes pipes,List<StreamCapture> captures,Map<Integer,MemoryAddress> serviceStreams,Set<Integer> closedServiceStreams) {
+        Born{captures=List.copyOf(captures);serviceStreams=Map.copyOf(serviceStreams);closedServiceStreams=java.util.concurrent.ConcurrentHashMap.newKeySet();}
+        MemoryAddress serviceStream(int descriptor){return serviceStreams.getOrDefault(descriptor,NULL);}
+        boolean closeServiceStreams(Win api){boolean ok=true;for(var entry:serviceStreams.entrySet())if(closedServiceStreams.add(entry.getKey()))try{if(api.i("CloseHandle",entry.getValue())==0)ok=false;}catch(RuntimeException failure){ok=false;}return ok;}
+        void closePipe(Win api){if(pipes!=null)pipes.close();closeServiceStreams(api);captures.forEach(StreamCapture::abort);}
         void startCaptures(){captures.forEach(StreamCapture::start);}
         boolean captureViolation(){return captures.stream().anyMatch(c->c.limitReached);}
         boolean captureUnknown(){return captures.stream().anyMatch(c->c.unknown);}
@@ -1767,7 +2157,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
 
     private Born spawn(R8ExecutionGuard.Spec spec,boolean loaderDebug) throws R8ExecutionGuard.GuardFailure {
         MemoryAddress in=NULL,out=NULL,err=NULL,parentRead=NULL,parentWrite=NULL;
-        List<StreamCapture> captures=new ArrayList<>();
+        List<StreamCapture> captures=new ArrayList<>();Map<Integer,MemoryAddress> serviceStreams=new LinkedHashMap<>();
         boolean handed=false;
         try(ResourceScope s=ResourceScope.newConfinedScope()){
             if(Boolean.TRUE.equals(spec.control().get("guardWorker"))){
@@ -1815,11 +2205,12 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                         NULL,NULL,1,0x00080404|(loaderDebug?0x00000002:0),environment(spec.environment(),s),
                         wstr(spec.workingDirectory().toString(),s),startup.address(),info.address());
                 Pipes pipes=valid(parentRead)&&valid(parentWrite)?new Pipes(parentRead,parentWrite):null;
+                if(!Boolean.TRUE.equals(spec.control().get("guardWorker"))){serviceStreams.put(0,duplicateGateHandle(in));serviceStreams.put(1,duplicateGateHandle(out));serviceStreams.put(2,duplicateGateHandle(err));}
                 handed=true;
-                return new Born(getP(info,0),getP(info,8),Integer.toUnsignedLong(getI(info,16)),Integer.toUnsignedLong(getI(info,20)),pipes,captures);
+                return new Born(getP(info,0),getP(info,8),Integer.toUnsignedLong(getI(info,16)),Integer.toUnsignedLong(getI(info,20)),pipes,captures,serviceStreams,Set.of());
             }finally{api.call("DeleteProcThreadAttributeList",attrs.address());}
             }finally{api.p("LocalFree",appSid);}
-        }finally{api.close(in);api.close(out);api.close(err);if(!handed){api.close(parentRead);api.close(parentWrite);captures.forEach(StreamCapture::abort);}}
+        }finally{api.close(in);api.close(out);api.close(err);if(!handed){serviceStreams.values().forEach(api::close);api.close(parentRead);api.close(parentWrite);captures.forEach(StreamCapture::abort);}}
     }
 
     private record ContextLayout(int machine,int bytes,int flagsOffset,int controlFlags,int debugFlags,
@@ -1979,9 +2370,11 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                     stopped=api.i("WaitForSingleObject",born.process(),5000)==WAIT_OBJECT;
                 }catch(RuntimeException x){stopped=false;}
                 finally{
+                    if(nativeGate!=null&&!nativeGate.retireConsoleStreams())run.incomplete=true;
+                    if(!born.closeServiceStreams(api))run.incomplete=true;
                     long captureDeadline=System.nanoTime()+250_000_000L;
                     for(StreamCapture capture:born.captures())captureClosed&=capture.await(captureDeadline)&&capture.verifyTerminal();
-                    api.close(born.thread());api.close(born.process());born.closePipe();
+                     api.close(born.thread());api.close(born.process());if(!born.closeServiceStreams(api))run.incomplete=true;born.closePipe(api);
                 }
             }
             boolean pinClosed=imagePin==null||imagePin.closeKnown();
@@ -2140,7 +2533,10 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
         @Override public R8ExecutionGuard.Sample sample() throws R8ExecutionGuard.GuardFailure {
             synchronized(R8WindowsGuard.this){
                 try{
-                    if(nativeGate!=null&&nativeGate.callbackDebuggerRetained())nativeGate.captureStoppedIdentityCallback(()->{if(timeNs()-startNs>Math.multiplyExact(spec.wallMs(),1_000_000L)||run.incomplete||run.violation)throw new AicException("E_RESOURCE_LIMIT","Actual Windows callback execution deadline or resource gate closed");});
+                    if(nativeGate!=null){
+                        if(nativeGate.callbackDebuggerRetained())nativeGate.captureStoppedIdentityCallback(()->{if(timeNs()-startNs>Math.multiplyExact(spec.wallMs(),1_000_000L)||run.incomplete||run.violation)throw new AicException("E_RESOURCE_LIMIT","Actual Windows callback execution deadline or resource gate closed");});
+                        else nativeGate.observeNativeExitEvents();
+                    }
                     Accounting a=accounting(job);Resident r=resident(job,spec.processLimit(),observed);
                     group.observed.addAll(r.identities());
                     parentSample(run);
@@ -2164,6 +2560,10 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
 
         @Override public boolean exited() throws R8ExecutionGuard.GuardFailure {
             synchronized(R8WindowsGuard.this){
+                if(nativeGate!=null){
+                    if(nativeGate.callbackDebuggerRetained())nativeGate.captureStoppedIdentityCallback(()->{if(timeNs()-startNs>Math.multiplyExact(spec.wallMs(),1_000_000L)||run.incomplete||run.violation)throw new AicException("E_RESOURCE_LIMIT","Actual Windows callback execution deadline or resource gate closed");});
+                    else nativeGate.observeNativeExitEvents();
+                }
                 int r=api.i("WaitForSingleObject",process,0);
                 if(r==WAIT_OBJECT)return true;
                 if(r==WAIT_TIMEOUT)return false;
@@ -2181,8 +2581,9 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
 
         @Override public Map<String,Object> terminalExitEvidence(){
             synchronized(R8WindowsGuard.this){
-                return observedNativeExitCode==null?Map.of("kind","UNKNOWN","reason","Actual Windows process exit status unavailable"):
-                        Map.of("kind","UNKNOWN","source","WaitForSingleObject/GetExitCodeProcess","native_status",Integer.toUnsignedString(observedNativeExitCode),"reason","Raw Windows process exit status alone does not identify normal return or exception");
+                if(observedNativeExitCode==null)return Map.of("kind","UNKNOWN","reason","Actual Windows process exit status unavailable");
+                return nativeGate==null?Map.of("kind","UNKNOWN","source","WaitForSingleObject/GetExitCodeProcess","native_status",Integer.toUnsignedString(observedNativeExitCode),"reason","No exact Windows debug-event terminal observer is attached"):
+                        nativeGate.nativeTerminalEvidence(observedNativeExitCode);
             }
         }
 
@@ -2202,6 +2603,8 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                 if(forced)terminate=api.i("TerminateJobObject",job,1);long returned=timeNs();
                 if(nativeGate!=null&&nativeGate.callbackDebuggerRetained())try{nativeGate.retireCallbackDebuggerAfterStop(terminate!=0);}
                 catch(R8ExecutionGuard.GuardFailure unresolved){brokerComplete=false;run.incomplete=true;evidence.put("actual_callback_debugger_retirement","UNKNOWN");}
+                if(nativeGate!=null&&nativeGate.nativeExitDebuggerRetained())try{nativeGate.retireNativeExitDebuggerAfterStop(terminate!=0);}
+                catch(R8ExecutionGuard.GuardFailure unresolved){brokerComplete=false;run.incomplete=true;evidence.put("actual_native_exit_debugger_retirement","UNKNOWN");}
                 long requestDelay=Math.max(0,timeNs()-stopClock)+100;
                 evidence.put("forced",forced);
                 evidence.put("terminate_succeeded",terminate!=0);
@@ -2215,6 +2618,10 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
 
                 boolean nativeActorKnown=actor==null||!actor.isNativeRoot()||actor.terminate(quiet,true,Json.obj("provider",PROVIDER_ID,"actual_pid",Long.toString(domain.pid()),"creation_ticks",Long.toUnsignedString(domain.creationTicks()),"wait_for_exact_handles",waits,"final_active",last.active(),"final_pids",remaining,"total_associated",last.total(),"observed_actors",observed.size(),"termination_observed_at",terminationUtc));
                 if(!nativeActorKnown){brokerComplete=false;evidence.put("actor_retirement","UNKNOWN");}
+
+                boolean consoleClosed=nativeGate==null||nativeGate.retireConsoleStreams();boolean inheritedStreamsClosed=born.closeServiceStreams(api);
+                evidence.put("actual_inherited_console_handles_closed",consoleClosed&&inheritedStreamsClosed);
+                if(!consoleClosed||!inheritedStreamsClosed){brokerComplete=false;run.incomplete=true;}
 
                 boolean captured=quiet;
                 for(StreamCapture capture:born.captures())if(!capture.await(deadline)||!capture.verifyTerminal()){captured=false;capture.abort();}
@@ -2277,7 +2684,7 @@ final class R8WindowsGuard implements R8ExecutionGuard.Provider {
                     closed=true;
                     if(nativeGate!=null){nativeGate.closeForStop();if(!nativeGate.actualHandlesClosed())run.incomplete=true;}
                     for(MemoryAddress h:observed.values())api.close(h);
-                    api.close(job);born.closePipe();run.sessions--;
+                    api.close(job);if(!born.closeServiceStreams(api))run.incomplete=true;born.closePipe(api);run.sessions--;
                 }
             }
         }

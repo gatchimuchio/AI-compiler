@@ -33,7 +33,7 @@ final class R8NativeEntryInput {
     record Plan(String entryId,String signatureSha256,List<Binding> protectedArguments){
         Plan{protectedArguments=List.copyOf(protectedArguments);}
     }
-    static boolean supports(Type t){return t.kind()==TypeKind.EFFECT_TOKEN||t.kind()==TypeKind.CAPABILITY_HANDLE&&"ROOT".equals(t.field("kind_id"));}
+    static boolean supports(Type t){return t.kind()==TypeKind.EFFECT_TOKEN||t.kind()==TypeKind.CAPABILITY_HANDLE&&Set.of("ROOT","CONSOLE").contains(t.field("kind_id"));}
     static Source parseSource(Map<String,Object> row){
         require(row.keySet().equals(Set.of("schema","parameter_id","type_id","kind","effect_domain","resource_id","root_path","root_identity","root_access","files"))
                 &&"AIC.RuntimeEntryValue/1".equals(row.get("schema")),"Invalid typed protected entry source");
@@ -50,6 +50,10 @@ final class R8NativeEntryInput {
         }
         if("EFFECT_TOKEN".equals(kind)){
             require(!domain.isBlank()&&resource.isEmpty()&&path.isEmpty()&&identity.isEmpty()&&access.isEmpty()&&files.isEmpty(),"Effect token request cannot contain a capability or resource");
+            return new Source(parameter,type,kind,domain,resource,null,identity,null,files);
+        }
+        if("CONSOLE".equals(kind)){
+            require(domain.isEmpty()&&!resource.isBlank()&&path.isEmpty()&&identity.isEmpty()&&access.isEmpty()&&files.isEmpty(),"Invalid protected CONSOLE source");
             return new Source(parameter,type,kind,domain,resource,null,identity,null,files);
         }
         require("ROOT".equals(kind)&&domain.isEmpty()&&!resource.isBlank()&&!path.isBlank()&&!identity.isBlank()&&!access.isBlank(),"Invalid protected ROOT source");
@@ -78,13 +82,27 @@ final class R8NativeEntryInput {
             require("EFFECT_TOKEN".equals(source.kind())&&type.field("effect_domain").equals(source.effectDomain()),"Protected effect token domain differs");
         }else{
             var capability=R8ServiceRegistry.capability(type);
-            require("ROOT".equals(source.kind())&&"ROOT".equals(capability.kind()),"Protected ROOT type differs");
-            require(source.rootAccess()!=R8Policy.RootAccess.READ_ONLY||Set.of("OPEN_R","IDENTIFY").containsAll(capability.rights()),"ROOT rights exceed read-only authority");
+            require(source.kind().equals(capability.kind()),"Protected capability kind differs");
+            if("ROOT".equals(capability.kind()))require(source.rootAccess()!=R8Policy.RootAccess.READ_ONLY||Set.of("OPEN_R","IDENTIFY").containsAll(capability.rights()),"ROOT rights exceed read-only authority");
         }
     }
-    static void validateRoot(Source source,R8Policy.Grant grant){
+    static void validateRoot(Source source,R8Policy.Grant grant){validateRoot(source,grant,null);}
+    static void validateRoot(Source source,R8Policy.Grant grant,Type type){
         grant.require(R8Policy.Action.EXECUTE);
         if("EFFECT_TOKEN".equals(source.kind()))return;
+        if("CONSOLE".equals(source.kind())){
+            Set<String> services=grant.effectPermits().stream().filter(permit->permit.resourceIds().contains(source.resourceId()))
+                    .map(R8Policy.EffectPermit::serviceId).filter(service->Set.of("io.console.read","io.console.write").contains(service))
+                    .collect(java.util.stream.Collectors.toSet());
+            boolean scoped=!services.isEmpty();
+            if(type!=null){
+                validateType(source,type);var capability=R8ServiceRegistry.capability(type);Set<String> rights=capability.rights();
+                require(!rights.isEmpty()&&Set.of("READ","WRITE").containsAll(rights),"Protected CONSOLE capability must declare only exact READ/WRITE rights");
+                Set<String> required=new HashSet<>();if(rights.contains("READ"))required.add("io.console.read");if(rights.contains("WRITE"))required.add("io.console.write");
+                require(services.containsAll(required),"Actual console effect grant does not cover the exact capability rights");
+            }
+            require(scoped,"Actual console stream identity is outside the exact admitted console effect scope");return;
+        }
         Path root=source.root();
         grant.requireRoot(source.rootAccess(),root,true);
         require(Files.isDirectory(root,LinkOption.NOFOLLOW_LINKS)&&R8Policy.stableDirectoryIdentity(root).equals(source.rootIdentity()),"Actual protected ROOT identity differs from approved input");

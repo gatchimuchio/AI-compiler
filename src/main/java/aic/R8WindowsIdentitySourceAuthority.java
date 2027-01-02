@@ -13,13 +13,13 @@ final class R8WindowsIdentitySourceAuthority {
     record Observed(byte[] bytes,Ref evidence){}
     /** Values needed by the D15 reservation are returned with their source proof so
      * the caller cannot reconstruct service identity from callback-supplied words. */
-    record Admission(Ref evidence,Ref typedIr,Ref serviceBinding,String siteIdentity,String effectId,String resourceId,
+    record Admission(Ref evidence,long sourceSite,Ref typedIr,Ref serviceBinding,String siteIdentity,String effectId,String resourceId,
                      long actor,long actorGeneration,long scope,long worker,long workerGeneration,long semanticSequence,
                      long admissionOrdinal,long outcomeReservation,long outcomeSequence,long rootDescriptor,long effectToken,
                      R8NativeEntryInput.Source rootSource,R8EffectBroker.EffectKey effect,R8EffectBroker.FileAllowance fileAllowance,
                      R8LinuxServiceEffects.OpenAdmission rootedPathAdmission,Ref rootedIdentityInstallation,byte[] pathBytes,
                      R8LinuxServiceCallback.Source callbackSource){
-        Admission{Objects.requireNonNull(evidence);Objects.requireNonNull(typedIr);Objects.requireNonNull(serviceBinding);
+        Admission{Objects.requireNonNull(evidence);require(sourceSite>0,"Actual Windows source site identity unavailable");Objects.requireNonNull(typedIr);Objects.requireNonNull(serviceBinding);
             Objects.requireNonNull(siteIdentity);Objects.requireNonNull(effectId);Objects.requireNonNull(resourceId);
             Objects.requireNonNull(rootSource);Objects.requireNonNull(effect);Objects.requireNonNull(fileAllowance);
             Objects.requireNonNull(rootedPathAdmission);Objects.requireNonNull(rootedIdentityInstallation);Objects.requireNonNull(callbackSource);pathBytes=pathBytes.clone();
@@ -100,8 +100,8 @@ final class R8WindowsIdentitySourceAuthority {
         var slots=lease.reservation.files().stream().filter(f->f.slotId().equals(need.slotId())&&f.path().equals(need.path(initial.root()))&&f.access()==need.access()&&f.existing()==need.existing()).toList();require(slots.size()==1,"Actual identity file allowance differs");
         var attrs=Json.object(Json.object(attributes.get("source_syntax")).get("attrs"));var budget=Json.object(attrs.getOrDefault("declared_limit",attrs.get("budget_ref")));
         String effectId=Json.text(budget.get("effect_permission_ref"));var effect=new R8EffectBroker.EffectKey(effectId,site.service(),initial.resourceId());
-        R8LinuxServiceEffects.OpenAdmission rootedPathAdmission=material.rootedIdentity().inspect(supervisor,pre.binding(),lease,effect,initial,slots.get(0),path,
-                pre.binding().grant().profile().cap("native_heap"),path.length/2L,check);
+        R8LinuxServiceEffects.OpenAdmission rootedPathAdmission=R8WindowsServiceEffects.inspectIdentityEndpoint(
+                material.rootedIdentity(),supervisor,pre.binding(),lease,effect,initial,slots.get(0),path,check);
         var selectedSlot=Json.obj("slot_id",need.slotId(),"path",need.path(initial.root()).toString(),"access",need.access().name(),"existing",need.existing());
         require(Json.array(scope.get("actual_file_slots")).contains(selectedSlot),"Actual identity file slot absent from retained ROOT scope");
         var bound=lease.reservation.effects().get(effect);var permit=pre.binding().grant().requireEffect(effectId,site.service(),pre.binding().plan().operationId(),initial.resourceId());require(bound!=null&&bound.uses()>0&&bound.uses()<=permit.maxUses()&&bound.bytes()<=permit.maxBytes(),"Actual selected identity effect reservation unavailable");
@@ -122,7 +122,7 @@ final class R8WindowsIdentitySourceAuthority {
         var callbackSource=new R8LinuxServiceCallback.Source(evidence,typed,identity,effect,null,call.word("root"),occurrence.actor(),occurrence.generation(),occurrence.scope(),
                 occurrence.worker(),occurrence.workerGeneration(),occurrence.semanticSequence(),occurrence.admissionOrdinal(),occurrence.outcomeReservation(),occurrence.outcomeSequence(),
                 call.word("effect"),tokenPayload,domainId,sequence,predecessor,canonicalToken,inputValues,authority,null,null,null,identityObservation,null);
-        return new Admission(evidence,typed,service,identity,effectId,initial.resourceId(),occurrence.actor(),occurrence.generation(),occurrence.scope(),
+        return new Admission(evidence,call.sourceSite(),typed,service,identity,effectId,initial.resourceId(),occurrence.actor(),occurrence.generation(),occurrence.scope(),
                 occurrence.worker(),occurrence.workerGeneration(),occurrence.semanticSequence(),occurrence.admissionOrdinal(),
                 occurrence.outcomeReservation(),occurrence.outcomeSequence(),call.word("root"),call.word("effect"),initial,effect,slots.get(0),rootedPathAdmission,endpointInstallation,path,callbackSource);
     }

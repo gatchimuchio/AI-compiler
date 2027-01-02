@@ -9,6 +9,8 @@ import java.util.*;
 /** Windows loader publication from the actual independently stopped PE entry and static TLS state. */
 final class R8WindowsStartupEndpoint {
     private R8WindowsStartupEndpoint(){ }
+    static final Set<String> SUPPORTED_SERVICE_CALLBACKS=Set.of("file.identity.observe","io.file.open","io.file.delete",
+            "io.stream.read","io.stream.write","io.console.read","io.console.write","io.stream.seek","io.stream.flush","io.handle.close");
 
     record IdentityCallback(R8LinuxServiceCallback.Bound bound,Ref observation,long address,byte[] code){
         IdentityCallback{code=code.clone();}
@@ -18,7 +20,7 @@ final class R8WindowsStartupEndpoint {
     /** Resolve the actual protected callback and immutable HelperPlan in the held executable. No trap or dispatch is claimed here. */
     static IdentityCallback observeIdentityCallback(R8WindowsStartupCoordinator.TargetScope scope,R8LinuxServiceRuntimeRoot.Site site,R8SymbolJson.Checkpoint check)throws R8ExecutionGuard.GuardFailure{
         var pre=scope.local().preallocation();var binding=pre.binding();var supervisor=pre.supervisor();var selected=site.source();var callback=selected.plan().callback();
-        require(selected.service().equals("file.identity.observe")&&callback!=null&&Objects.equals(pre.startupSources().services().get(selected.numericId()),selected),"Actual Windows identity callback selection differs");
+        require(SUPPORTED_SERVICE_CALLBACKS.contains(selected.service())&&callback!=null&&Objects.equals(pre.startupSources().services().get(selected.numericId()),selected),"Actual Windows service callback selection differs");
         Ref loaderStop=Objects.requireNonNull(scope.gate().actualLoaderStop());supervisor.verifyControllerNativeProof(loaderStop);Map<String,Object> stopped=supervisor.readNativeAdmissionContent(loaderStop);
         require("ACTUAL_WINDOWS_PREPAYLOAD_LOADER_STOP".equals(stopped.get("kind"))&&binding.plan().identity().equals(stopped.get("identity"))&&pre.lease().leaseId().equals(stopped.get("lease_id"))&&scope.gate().proof().evidence().wire().equals(stopped.get("actual_root_gate_ref"))&&Boolean.TRUE.equals(stopped.get("actual_payload_entry_unexecuted")),"Actual Windows callback loader gate differs");
         var request=supervisor.readNativeAdmissionContent(binding.plan().payload());ContentRef image=ContentRef.read(request.get("executable_or_loader_ref"));require(image.present()&&image.sha256().equals(stopped.get("actual_exe_sha256")),"Actual Windows callback executable differs");

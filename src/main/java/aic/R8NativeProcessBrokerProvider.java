@@ -133,15 +133,34 @@ final class R8NativeProcessBrokerProvider implements Provider {
         List<R8GuardedWriteReceipt> writes=new ArrayList<>();for(Object receipt:Json.array(broker.get("writeReceipts")))writes.add(readReceipt(Json.object(receipt)));
         Set<String> allowedSlots=lease.reservation.files().stream().map(FileAllowance::slotId).collect(java.util.stream.Collectors.toUnmodifiableSet());
         require(count.keySet().equals(lease.reservation.counters().keySet())&&files.keySet().equals(lease.reservation.filesManaged()?Set.of():allowedSlots)&&effects.keySet().equals(lease.reservation.effects().keySet()),"Incomplete actual native cumulative accounting");
-        ManagedObservation managed=null;
+        ManagedObservation managed=null;boolean managedUnusedProved=false;
         if(lease.reservation.managed()!=null){
-            R8GuardChannel.Ref actualLedger=R8GuardChannel.Ref.read(counters.get("managedLedgerRef"));supervisor().verifyNativeAdmissionReference(actualLedger);
-            Map<String,Long> managedCounters=amounts(counters.get("managedCumulativeCounters")),managedFiles=amounts(counters.get("managedCumulativeFileEntries"));
-            require(managedCounters.keySet().containsAll(lease.reservation.managed().cumulativeFields())&&managedFiles.keySet().equals(lease.reservation.filesManaged()?allowedSlots:Set.of()),"Actual protected native managed count population incomplete");
-            managed=new ManagedObservation(actualLedger,null,managedCounters,managedFiles);
+            if(host.grant.host()==R8Product.Host.WINDOWS&&lease.reservation.managed() instanceof R8ProtectedNativeManagedPlan nativePlan){
+                Object exitFact=actual.evidence().get("terminal_exit");if(!(exitFact instanceof Map<?,?>))exitFact=Json.obj("kind","UNKNOWN","reason","Actual Windows typed terminal exit evidence unavailable");
+                Map<String,Object> terminalFacts=Json.obj("status",actual.status().name(),"started",actual.started(),
+                        "terminal_exit",exitFact,"stop_complete",actual.stop().complete(),
+                        "stop_quiescent",actual.stop().quiescent(),"broker_state",broker.get("state"),"actual_stop",actual.stop().evidence());
+                Map<String,Long> managedFiles=amounts(counters.getOrDefault("managedCumulativeFileEntries",Map.of()));
+                R8NativeManagedLedgerBacking.WindowsTerminal terminal;
+                try{terminal=nativePlan.windowsTerminal(lease,terminalFacts,count,managedFiles);}
+                catch(R8ExecutionGuard.GuardFailure failure){AicException unavailable=new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual Windows managed terminal observation unresolved");unavailable.addSuppressed(failure);throw unavailable;}
+                require(terminal.commonCounters().equals(count),"Actual Windows managed terminal common counter population differs");
+                require(terminal.managedCounters().keySet().containsAll(lease.reservation.managed().cumulativeFields())
+                        &&terminal.managedFiles().keySet().equals(lease.reservation.filesManaged()?allowedSlots:Set.of()),"Actual Windows protected managed terminal count population incomplete");
+                managed=new ManagedObservation(terminal.actualLedger(),null,terminal.managedCounters(),terminal.managedFiles());
+                managedUnusedProved=terminal.unusedProved();
+            }else{
+                R8GuardChannel.Ref actualLedger=R8GuardChannel.Ref.read(counters.get("managedLedgerRef"));supervisor().verifyNativeAdmissionReference(actualLedger);
+                Map<String,Long> managedCounters=amounts(counters.get("managedCumulativeCounters")),managedFiles=amounts(counters.get("managedCumulativeFileEntries"));
+                require(managedCounters.keySet().containsAll(lease.reservation.managed().cumulativeFields())&&managedFiles.keySet().equals(lease.reservation.filesManaged()?allowedSlots:Set.of()),"Actual protected native managed count population incomplete");
+                managed=new ManagedObservation(actualLedger,null,managedCounters,managedFiles);
+            }
         }
-        String state=Json.text(broker.get("state"));R8GuardChannel.Effect terminal=actual.status()==R8ExecutionGuard.Status.UNKNOWN||state.equals("UNKNOWN")?R8GuardChannel.Effect.UNKNOWN:state.equals("KNOWN_COMPLETE")&&actual.status()==R8ExecutionGuard.Status.COMPLETE?R8GuardChannel.Effect.COMPLETED:R8GuardChannel.Effect.PARTIAL;
-        active.unusedProved=Boolean.TRUE.equals(counters.get("unusedProved"))&&terminal!=R8GuardChannel.Effect.UNKNOWN;
+        Object exitFact=actual.evidence().get("terminal_exit");String state=Json.text(broker.get("state"));boolean windowsExitKnown=host.grant.host()!=R8Product.Host.WINDOWS
+                ||actual.status()==R8ExecutionGuard.Status.TIMEOUT||actual.status()==R8ExecutionGuard.Status.LIMIT_EXCEEDED
+                ||exitFact instanceof Map<?,?> exit&&exit.get("kind") instanceof String kind&&Set.of("NORMAL_EXIT","TRAP","SIGNAL","EXCEPTION").contains(kind);
+        R8GuardChannel.Effect terminal=actual.status()==R8ExecutionGuard.Status.UNKNOWN||state.equals("UNKNOWN")||!windowsExitKnown?R8GuardChannel.Effect.UNKNOWN:state.equals("KNOWN_COMPLETE")&&actual.status()==R8ExecutionGuard.Status.COMPLETE?R8GuardChannel.Effect.COMPLETED:R8GuardChannel.Effect.PARTIAL;
+        active.unusedProved=(managedUnusedProved||Boolean.TRUE.equals(counters.get("unusedProved")))&&terminal!=R8GuardChannel.Effect.UNKNOWN;
         Observation common=observation(lease,1,terminal,count,files,effects,writes);
         active.terminal=new Observation(common.observationId(),common.runId(),common.operationId(),common.actionId(),common.leaseId(),common.actorId(),common.guardIdentity(),common.sequence(),common.effect(),count,files,effects,writes,managed);
     }

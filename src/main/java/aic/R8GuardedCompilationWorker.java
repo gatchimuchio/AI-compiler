@@ -316,6 +316,10 @@ public final class R8GuardedCompilationWorker {
     /** Same selected native construction for direct compile and an admitted model attempt. */
     static NativeBuild buildNative(R8GuardWorker.Session worker,Prepared prepared,ContentRef providerProfile,ContentRef admission,String attempt)throws IOException{
         var store=prepared.store();var journal=prepared.journal();var grant=prepared.grant();var resources=prepared.resources();
+        R8Product.Target selectedTarget=grant.target();R8Product.ArtifactKind selectedKind=prepared.intent().emittedKind();
+        Map<String,Object> selectedArtifactProfile=R8NativeLinkCommand.artifactProfile(selectedTarget,selectedKind);
+        require(selectedTarget.id.equals(selectedArtifactProfile.get("target"))&&selectedKind.name().equals(selectedArtifactProfile.get("artifact_kind")),
+                "E_ARTIFACT_CONFLICT","Adopted target/artifact profile differs before native construction");
         var material=R8NativeTargetInstallation.material(store,journal,prepared.validation(),prepared.intent(),prepared.guard(),prepared.authorization(),resources,providerProfile,prepared.target(),attempt+"-target");
         ContentRef basis=R8BuildProvenance.workerBasis(worker,prepared,material,attempt+"-build-identity");
         var selected=material.bind(R8NativeLoaderRoot.authority());var domains=prepared.validation().admitted(journal);

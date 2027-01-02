@@ -3,6 +3,7 @@ package aic;
 import aic.R8EvidenceStore.ContentRef;
 import aic.R8GuardChannel.Ref;
 import aic.R8NativeServiceEvidenceRegistry.Ticket;
+import aic.R8NativeServiceEffectBackend.DeleteRefusal;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
@@ -25,10 +26,6 @@ final class R8LinuxServiceCallback {
     record FileIdentityObservation(Path root,byte[] relative,R8LinuxServiceEffects.OpenAdmission admission,long rootHandle,long rootGeneration,long rootScope,long rootLifetime,long pathAddress,long pathExtent) implements RootedPath {
         FileIdentityObservation{Objects.requireNonNull(root);relative=relative.clone();Objects.requireNonNull(admission);}
         @Override public byte[] relative(){return relative.clone();}
-    }
-    record DeleteRefusal(R8NativeFileBroker.Failure failure,Ref evidence,int nativeErrno){
-        DeleteRefusal(R8NativeFileBroker.Failure failure,Ref evidence){this(failure,evidence,0);}
-        DeleteRefusal{Objects.requireNonNull(failure);Objects.requireNonNull(evidence);require(nativeErrno>=0,"Actual prestart observed native errno differs");}
     }
     record FileDelete(Path root,byte[] relative,R8LinuxServiceEffects.OpenAdmission admission,long rootHandle,long rootGeneration,long rootScope,long rootLifetime,long pathAddress,long pathExtent,
                       R8LinuxServiceEffects.IdentityKey identityKey,IdentityClaim identityClaim,DeleteRefusal refusal) implements RootedPath {

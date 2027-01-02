@@ -90,7 +90,9 @@ final class R8NativeArchive {
             rawPopulation = add(rawPopulation, member.object.length, maximum);
             if (format.equals(COFF)) require(ascii(member.name()), "COFF archive member basename is not ASCII");
             NativeSymbols nativeSymbols = nativeSymbols(target, member.object, check);
-            require(nativeSymbols.kind().equals("OBJECT") && multiset(member.eligibleSymbols()).equals(multiset(nativeSymbols.eligible())),
+            boolean importMember = format.equals(COFF) && nativeSymbols.kind().equals("SHORT_IMPORT");
+            require((nativeSymbols.kind().equals("OBJECT") || importMember)
+                            && multiset(member.eligibleSymbols()).equals(multiset(nativeSymbols.eligible())),
                     "Archive supplied symbol index population differs from actual native member definitions");
             entries.add(new Entry(member, nativeSymbols));
         }
@@ -676,7 +678,8 @@ final class R8NativeArchive {
         Map<String, Object> importInfo = Json.obj("machine", machine, "version", 0, "timestamp", reader.unsigned(8, 4), "data_size", size,
                 "import_type", type, "name_type", nameType, "ordinal_or_hint", hint, "public_symbol", symbol.value(),
                 "dll", dll.value(), "imported_name", imported, "ordinal", nameType == 0 ? hint : null);
-        return new NativeSymbols("SHORT_IMPORT", List.of(symbol.value(), "__imp_" + symbol.value()), importInfo);
+        List<String> eligible = type == 1 ? List.of("__imp_" + symbol.value()) : List.of(symbol.value(), "__imp_" + symbol.value());
+        return new NativeSymbols("SHORT_IMPORT", eligible, importInfo);
     }
 
     private static List<String> machSymbols(Target target, byte[] bytes, Checkpoint check) {

@@ -1,0 +1,90 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_205",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "prior_checkpoint_sha256": "4C00980651F9AEA04C1F7AE06B9B1EDB8034196ABB44F51C3A8C53138200D8F6",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8GuardedCompilationWorker.java",
+      "bytes": 55180,
+      "sha256": "CC0A629027D49D11C90EDB076DFE1E8BC6FBD768256824051D0BD94D5FFB1330"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeLinkCommand.java",
+      "bytes": 38759,
+      "sha256": "086941607A58181040269B0BCBDFDFE9D9EFF09D1379707CDF549B633C0D5E8F"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeObjectPipeline.java",
+      "bytes": 26177,
+      "sha256": "2584B59AAC4E514DA167281872072D9FFA4C5BB316A512B480F4C1848BE21181"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeStaticArchivePipeline.java",
+      "bytes": 21246,
+      "sha256": "64EB41C81D330DA963B933DFB0190CE4D68B7904CC25A35381D555C4C39DFF60"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeLinkCoordinator.java",
+      "bytes": 30799,
+      "sha256": "F8FEE54934A02D25D39D43872E7EB6B82ABEC7CBA4C18B3D3B69F8BA5A042ADB"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeLinkPipeline.java",
+      "bytes": 26517,
+      "sha256": "977DFCCCE08B2F25ECAD807CE1FCF0C2EFC657B0727F4520E040B0987AD1CC62"
+    },
+    {
+      "path": "src/main/java/aic/R8OrdinaryRunWorker.java",
+      "bytes": 45321,
+      "sha256": "0A784C7DC45EC9EDF9506E1140FE9E9260A7D9A3A5524F57B26C76BDDE92D931"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeRunCoordinator.java",
+      "bytes": 13840,
+      "sha256": "A25465C4C20AE60FA6B40907AF3CD6B29EFEF4D9330394C053AD95EA817EA826"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeLinkObservation.java",
+      "bytes": 10963,
+      "sha256": "5D66D1DB55F11F69EC08A7FA8FE271C1EDE66DB61F0E5033A3507A71EF3C118A"
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_204.json",
+      "bytes": 4406,
+      "sha256": "4C00980651F9AEA04C1F7AE06B9B1EDB8034196ABB44F51C3A8C53138200D8F6"
+    }
+  ],
+  "construction": {
+    "state": "IN_PROGRESS",
+    "scope": {
+      "unit": "DI15",
+      "consumer": "ordinary compile/model native-construction entry, DP15 target-artifact profile matrix, object/archive/link writers and native consumer path",
+      "changed_paths": [
+        "src/main/java/aic/R8GuardedCompilationWorker.java"
+      ]
+    },
+    "summary": "At the ordinary native-construction entry, resolve the adopted DP15 target/artifact profile from the authorization target and emitted ArtifactKind before target materialization or object lowering/encoding/writing, and reject a target/artifact mismatch at that boundary. The existing DP15 profile loader verifies the complete 7-target by 4-artifact table. Object, static archive, executable and shared-library producers and the independent native consumer/runner connections remain in their existing downstream routes. This is construction evidence only. Java 17 build passed; product execution, native link and independent quality were not run."
+  },
+  "build": {
+    "command": "bash ./build.sh",
+    "exit_code": 0,
+    "toolchain": "Microsoft OpenJDK 17.0.20.1",
+    "artifact": {
+      "path": "build/aic.jar",
+      "bytes": 20722977,
+      "sha256": "B76AB6511AB79459C546EA6D07133B4022484EA3869F51CE1943CB4755F9A631"
+    }
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Complete any remaining D15 implementation-level link/loader/runtime/provider and target consumer connections from the adopted contracts, with exact path/digest/identity evidence.",
+    "Actual target execution/native linking and all independent QP/QI target, artifact, ABI and native consumer evidence remain NOT_RUN."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

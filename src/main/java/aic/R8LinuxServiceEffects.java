@@ -22,27 +22,14 @@ import java.util.*;
  * actions. Kernel file descriptors never become caller capabilities. One protected
  * native service ticket identifies one actual dispatch. */
 final class R8LinuxServiceEffects extends R8NativeServiceEffectBackend {
-    enum OpenMode { OPEN_EXISTING_R,OPEN_EXISTING_W,OPEN_EXISTING_RW,CREATE_NEW_RW,APPEND_EXISTING,TRUNCATE_EXISTING_W }
-    enum Origin { BEGIN,CURRENT,END }
-    record HandleKey(BigInteger id,BigInteger generation){HandleKey{require(id.signum()>0&&generation.signum()>0,"Actual owned service handle identity missing");}}
     record FileIdentity(long device,long inode,int mode,long size,long links) implements R8RootedFileIdentity{
         @Override public boolean regular(){return (mode&0170000)==0100000;}
         @Override public boolean sameFile(R8RootedFileIdentity other){return other instanceof FileIdentity actual&&device==actual.device&&inode==actual.inode;}
         @Override public Map<String,Object> wire(){return Json.obj("device",Long.toUnsignedString(device),"inode",Long.toUnsignedString(inode),"mode",Integer.toOctalString(mode),"size_bytes",Long.toString(size),"links",Long.toString(links));}
     }
-    record IdentityKey(HandleKey lease,String rootIdentity,String pathSha256,String identitySha256,Ref observation){}
-    record Result(R8EffectRuntime.Start start,R8EffectRuntime.Kind kind,int nativeError,Ref evidence,Map<String,Object> facts,byte[] returned){
-        Result{facts=Collections.unmodifiableMap(new LinkedHashMap<>(facts));returned=returned==null?null:returned.clone();}
-        @Override public byte[] returned(){return returned==null?null:returned.clone();}
-    }
-    /** Actual serialized cursor and held file identity, observed before dispatch. */
-    record SeekAdmission(HandleKey handle,String fileSlot,EffectKey effect,long cursor,long originBase,Ref evidence){}
-    record CloseAdmission(HandleKey handle,String fileSlot,EffectKey effect,Ref evidence){}
-    record FlushAdmission(HandleKey handle,String fileSlot,EffectKey effect,FileIdentity identity,long cursor,Ref evidence){}
-    record CountedAdmission(HandleKey handle,String fileSlot,EffectKey effect,long requested,boolean receiving,Ref evidence){}
-    /** The exclusive namespace, exact authorized name and identities observed before effect start. */
-    record OpenAdmission(String fileSlot,String pathSha256,String rootIdentity,R8Policy.RootAccess rootAccess,R8RootedFileIdentity rootFileIdentity,R8RootedFileIdentity parentFileIdentity,R8RootedFileIdentity target,Ref evidence){}
     private record Handle(HandleKey key,FileAllowance allowance,OpenMode mode,int fd,FileIdentity identity,String pathSha256,String resourceId){}
+    private record ConsoleKey(HandleKey handle,boolean receiving){}
+    private record ConsoleHandle(HandleKey key,String resourceId,boolean receiving,int targetFd,int fd,FileIdentity identity,Ref registration){}
     private static final class Identity {IdentityKey key;final FileIdentity actual,root,parent;final FileAllowance allowance;final int fd;Identity(FileIdentity actual,FileIdentity root,FileIdentity parent,FileAllowance allowance,int fd){this.actual=actual;this.root=root;this.parent=parent;this.allowance=allowance;this.fd=fd;}}
     private record ScopedFile(FileAllowance allowance,Path root,String rootIdentity,R8Policy.RootAccess rootAccess,byte[] relative,String pathHash){ScopedFile{relative=relative.clone();}}
     private record Pending(Admission admission,EffectKey effect,Ref start){ }
@@ -54,7 +41,7 @@ final class R8LinuxServiceEffects extends R8NativeServiceEffectBackend {
     private static final long SYS_OPENAT2=437,RESOLVE_BENEATH_NO_LINKS_NO_XDEV=0x0f;
     private static final int ENOENT=2,EEXIST=17,AT_SYMLINK_NOFOLLOW=0x100;
     private final R8GuardSupervisor supervisor;private final R8LinuxStartupCoordinator.Target target;private final R8EffectBroker.Lease effectLease;private final R8NativeServiceEvidenceRegistry registry;private final R8Policy.Grant grant;private final Native api;
-    private final Map<HandleKey,Handle> handles=new LinkedHashMap<>();private final Map<HandleKey,Identity> identities=new LinkedHashMap<>();
+    private final Map<HandleKey,Handle> handles=new LinkedHashMap<>();private final Map<ConsoleKey,ConsoleHandle> consoleHandles=new LinkedHashMap<>();private final Map<HandleKey,Identity> identities=new LinkedHashMap<>();
     private final Map<HandleKey,Map<String,Integer>> unresolvedOpenDescriptors=new LinkedHashMap<>();
     private final Map<HandleKey,Handle> confirmedClosedHandles=new LinkedHashMap<>();
     private final Map<String,Long> counters=new LinkedHashMap<>(),files=new LinkedHashMap<>();private final Map<EffectKey,Usage> effects=new LinkedHashMap<>();private final List<Ref> observations=new ArrayList<>();private boolean unknown,retired;
@@ -87,16 +74,13 @@ final class R8LinuxServiceEffects extends R8NativeServiceEffectBackend {
         grant.requireEffect(effect.effectId(),effect.serviceId(),effectLease.plan.operationId(),effect.resourceId());Usage limit=effectLease.reservation.effects().get(effect),used=effects.getOrDefault(effect,new Usage(0,0));require(limit!=null&&used.uses()<limit.uses(),"Actual file identity effect reservation exhausted or absent");
         return inspectOpen(effect,root,file(root,relative,false,false,rootAccess,expectedRoot));
     }
-    record DeleteInspection(OpenAdmission admission,R8LinuxServiceCallback.DeleteRefusal refusal){
-        DeleteInspection{require((admission==null)!=(refusal==null),"Actual delete preflight has no definitive bound decision");}
-    }
-    private R8LinuxServiceCallback.DeleteRefusal deleteRefusal(EffectKey effect,R8NativeFileBroker.Failure failure,String reason,Map<String,Object> actual){return deleteRefusal(effect,failure,reason,actual,0);}
-    private R8LinuxServiceCallback.DeleteRefusal deleteRefusal(EffectKey effect,R8NativeFileBroker.Failure failure,String reason,Map<String,Object> actual,int observedNativeErrno){
+    private DeleteRefusal deleteRefusal(EffectKey effect,R8NativeFileBroker.Failure failure,String reason,Map<String,Object> actual){return deleteRefusal(effect,failure,reason,actual,0);}
+    private DeleteRefusal deleteRefusal(EffectKey effect,R8NativeFileBroker.Failure failure,String reason,Map<String,Object> actual,int observedNativeErrno){
         long tag=R8NativeFileBroker.serviceFailureTag(failure);
         Ref proof=supervisor.retainMetadata("linux-service-delete-prestart-refusal",Json.obj("kind","ACTUAL_LINUX_DELETE_PRESTART_REFUSAL","identity",effectLease.plan.identity(),"lease_id",effectLease.id,"actual_effect_id",effect.effectId(),"actual_service_id",effect.serviceId(),"actual_resource_id",effect.resourceId(),"actual_failure_tag",Long.toString(tag),"registered_code",R8NativeFileBroker.serviceFailureCode(tag),"reason",reason,"actual_decision",actual,"actual_native_dispatch_started",false,"actual_delete_endpoint_started",false,"actual_prestart_native_errno",Integer.toString(observedNativeErrno)));
-        return new R8LinuxServiceCallback.DeleteRefusal(failure,proof,observedNativeErrno);
+        return new DeleteRefusal(failure,proof,observedNativeErrno);
     }
-    synchronized R8LinuxServiceCallback.DeleteRefusal deleteStartPermission(EffectKey effect,long deadline){
+    @Override synchronized DeleteRefusal deleteStartPermission(EffectKey effect,long deadline){
         require(!unknown&&!retired&&System.nanoTime()-deadline<0&&"io.file.delete".equals(effect.serviceId()),"Actual delete custody or hard deadline unresolved");
         try{grant.requireEffect(effect.effectId(),effect.serviceId(),effectLease.plan.operationId(),effect.resourceId());}
         catch(AicException denied){
@@ -365,7 +349,30 @@ final class R8LinuxServiceEffects extends R8NativeServiceEffectBackend {
         return new Actual(outcome,errno,facts,null);
     }
 
+    private synchronized Result consoleRead(Ticket ticket,EffectKey effect,HandleKey handle,long requested,Map<String,Long> otherCounters,long deadline){
+        Admission admitted=admit(ticket,effect,"io.console.read",requested,deadline);ConsoleHandle actual=console(handle,true);require(Objects.equals(actual.resourceId(),effect.resourceId()),"Actual console read resource differs");verifyConsoleBeforeStart(actual);boundedTransfer(requested);room("io_bytes",requested,otherCounters);
+        Pending started=begin(ticket,admitted,effect,Json.obj("owned_handle",keyWire(handle),"target_standard_fd",Integer.toString(actual.targetFd()),"requested",Long.toString(requested),"actual_console_registration_ref",actual.registration().wire()));
+        return execute(started,()->{Map<String,Object> facts=countedFacts(handle,requested);facts.put("target_standard_fd",Integer.toString(actual.targetFd()));facts.put("actual_console_registration_ref",actual.registration().wire());byte[] returned=null;int errno=0;
+            try{verifyConsole(actual);facts.put("actual_endpoint_started",true);try{returned=api.read(actual.fd(),Math.toIntExact(requested));}
+                catch(NativeFailure failure){errno=failure.error;facts.put("actual_endpoint_returned_failure",true);facts.put("actual_native_errno",Integer.toString(errno));facts.put("count","0");facts.put("actual_count_known",true);facts.put("eof",false);facts.put("temporary",errno==11);return new Actual(R8EffectRuntime.Kind.KNOWN_ERROR,errno,facts,null);}
+                facts.put("actual_endpoint_returned_success",true);facts.put("count",Integer.toString(returned.length));facts.put("actual_count_known",true);facts.put("eof",requested>0&&returned.length==0);facts.put("temporary",false);facts.put("actual_returned_sha256",Archive.sha256(returned));
+                consume("io_bytes",returned.length);consumeEffect(effect,returned.length);facts.put("actual_prefix_counter_observed",true);verifyConsole(actual);return new Actual(R8EffectRuntime.Kind.COMPLETED,0,facts,returned);
+            }catch(IOException|RuntimeException unresolved){facts.put("actual_observer_failure",unresolved.getClass().getName());return countedUnknown(facts,errno,returned,"Actual inherited console read observation or accounting unavailable");}});
+    }
+    private synchronized Result consoleWrite(Ticket ticket,EffectKey effect,HandleKey handle,byte[] bytes,Map<String,Long> otherCounters,long deadline){
+        byte[] exact=bytes.clone();Admission admitted=admit(ticket,effect,"io.console.write",exact.length,deadline);ConsoleHandle actual=console(handle,false);require(Objects.equals(actual.resourceId(),effect.resourceId()),"Actual console write resource differs");verifyConsoleBeforeStart(actual);boundedTransfer(exact.length);String outputCounter=consoleOutputCounter(actual);room("io_bytes",exact.length,otherCounters);room(outputCounter,exact.length,otherCounters);
+        Pending started=begin(ticket,admitted,effect,Json.obj("owned_handle",keyWire(handle),"target_standard_fd",Integer.toString(actual.targetFd()),"requested",Integer.toString(exact.length),"actual_input_sha256",Archive.sha256(exact),"actual_console_registration_ref",actual.registration().wire()));
+        return execute(started,()->{Map<String,Object> facts=countedFacts(handle,exact.length);facts.put("target_standard_fd",Integer.toString(actual.targetFd()));facts.put("actual_console_registration_ref",actual.registration().wire());int errno=0;
+            try{verifyConsole(actual);facts.put("actual_endpoint_started",true);long count;
+                try{count=api.write(actual.fd(),exact);}catch(NativeFailure failure){errno=failure.error;facts.put("actual_endpoint_returned_failure",true);facts.put("actual_native_errno",Integer.toString(errno));facts.put("count","0");facts.put("actual_count_known",true);facts.put("temporary",errno==11);return new Actual(R8EffectRuntime.Kind.KNOWN_ERROR,errno,facts,null);}
+                facts.put("actual_endpoint_returned_success",true);facts.put("actual_native_count",Long.toString(count));if(count<0||count>exact.length)return countedUnknown(facts,0,null,"Actual console write count exceeds initialized input");
+                facts.put("count",Long.toString(count));facts.put("actual_count_known",true);facts.put("actual_input_prefix_sha256",Archive.sha256(Arrays.copyOf(exact,Math.toIntExact(count))));facts.put("temporary",false);
+                consume("io_bytes",count);consume(outputCounter,count);consumeEffect(effect,count);facts.put("actual_output_counter",outputCounter);facts.put("actual_prefix_counter_observed",true);verifyConsole(actual);
+                return new Actual(count==exact.length?R8EffectRuntime.Kind.COMPLETED:R8EffectRuntime.Kind.PARTIAL,0,facts,null);
+            }catch(IOException|RuntimeException unresolved){facts.put("actual_observer_failure",unresolved.getClass().getName());return countedUnknown(facts,errno,null,"Actual inherited console write observation or accounting unavailable");}});
+    }
     synchronized Result read(Ticket ticket,EffectKey effect,HandleKey handle,long requested,Map<String,Long> otherCounters,long deadline){
+        if("io.console.read".equals(effect.serviceId()))return consoleRead(ticket,effect,handle,requested,otherCounters,deadline);
         Admission admitted=admit(ticket,effect,"io.stream.read",requested,deadline);Handle actual=handle(handle,true,false);verifyHandleResource(admitted,actual);boundedTransfer(requested);room("io_bytes",requested,otherCounters);Pending started=begin(ticket,admitted,effect,Json.obj("owned_handle",keyWire(handle),"requested",Long.toString(requested)));
         return execute(started,()->{
             Map<String,Object> facts=countedFacts(handle,requested);byte[] returned=null;int errno=0;
@@ -395,6 +402,7 @@ final class R8LinuxServiceEffects extends R8NativeServiceEffectBackend {
         });
     }
     synchronized Result write(Ticket ticket,EffectKey effect,HandleKey handle,byte[] bytes,Map<String,Long> otherCounters,long deadline){
+        if("io.console.write".equals(effect.serviceId()))return consoleWrite(ticket,effect,handle,bytes,otherCounters,deadline);
         byte[] exact=bytes.clone();Admission admitted=admit(ticket,effect,"io.stream.write",exact.length,deadline);Handle actual=handle(handle,false,true);verifyHandleResource(admitted,actual);boundedTransfer(exact.length);room("io_bytes",exact.length,otherCounters);room("filesystem_write_bytes",exact.length,otherCounters);Pending started=begin(ticket,admitted,effect,Json.obj("owned_handle",keyWire(handle),"requested",Integer.toString(exact.length),"actual_input_sha256",Archive.sha256(exact)));
         return execute(started,()->{
             Map<String,Object> facts=countedFacts(handle,exact.length);int errno=0;
@@ -432,19 +440,54 @@ final class R8LinuxServiceEffects extends R8NativeServiceEffectBackend {
     }
     synchronized Ref holdCountedUnresolved(CountedAdmission admitted,Result terminal,Ref controllerObservation){
         supervisor.verifyControllerNativeProof(admitted.evidence());supervisor.verifyControllerNativeProof(controllerObservation);if(terminal!=null)supervisor.verifyControllerNativeProof(terminal.evidence());
-        require(Set.of("io.stream.read","io.stream.write").contains(admitted.effect().serviceId())&&handles.containsKey(admitted.handle()),"Actual unresolved counted scope lacks its retained handle identity");
+        require(Set.of("io.stream.read","io.stream.write","io.console.read","io.console.write").contains(admitted.effect().serviceId())&&(handles.containsKey(admitted.handle())||consoleHandles.values().stream().anyMatch(actual->actual.key().equals(admitted.handle()))),"Actual unresolved counted scope lacks its retained handle identity");
         unknown=true;
         return supervisor.retainMetadata("linux-counted-backend-unknown-hold",Json.obj("kind","ACTUAL_LINUX_COUNTED_BACKEND_UNKNOWN_HOLD","identity",effectLease.plan.identity(),"lease_id",effectLease.id,"owned_handle",keyWire(admitted.handle()),"actual_effect_id",admitted.effect().effectId(),"actual_service_id",admitted.effect().serviceId(),"actual_counted_admission_ref",admitted.evidence().wire(),"actual_kernel_terminal_ref",terminal==null?null:terminal.evidence().wire(),"actual_controller_observation_ref",controllerObservation.wire(),"actual_held_counters",Map.copyOf(counters),"actual_held_effect_usage",effectRows(),"actual_unused_reservation_released",false,"actual_handle_or_effect_reuse_permitted",false));
     }
+    synchronized void registerConsole(HandleKey key,String resourceId,boolean receiving,long deadline)throws IOException{
+        require(!unknown&&!retired&&System.nanoTime()-deadline<0&&Instant.now().isBefore(grant.expiry())&&!resourceId.isBlank(),"Actual Linux console custody closed or expired");
+        int targetFd=consoleTargetFd(resourceId,receiving);ConsoleKey routeKey=new ConsoleKey(key,receiving);ConsoleHandle existing=consoleHandles.get(routeKey);
+        if(existing!=null){require(existing.resourceId().equals(resourceId)&&existing.receiving()==receiving&&existing.targetFd()==targetFd,"Actual console capability was rebound to another stream");verifyConsole(existing);return;}
+        int fd=api.duplicateTargetDescriptor(Math.toIntExact(target.gate().pid()),targetFd);boolean held=false;
+        try{
+            FileIdentity identity=identity(fd);Ref registration=supervisor.retainMetadata("linux-console-handle-registration",Json.obj("kind","ACTUAL_LINUX_CONSOLE_HANDLE_REGISTRATION","identity",effectLease.plan.identity(),"lease_id",effectLease.id,"native_gate_ref",target.gate().proof().evidence().wire(),"native_gate_pid",Long.toString(target.gate().pid()),"owned_handle",keyWire(key),"resource_id",resourceId,"service_direction",receiving?"READ":"WRITE","target_standard_fd",Integer.toString(targetFd),"actual_duplicated_fd",Integer.toString(fd),"actual_file_identity",identity.wire(),"actual_native_registration_started",false));
+            supervisor.verifyControllerNativeProof(registration);ConsoleHandle actual=new ConsoleHandle(key,resourceId,receiving,targetFd,fd,identity,registration);
+            require(consoleHandles.putIfAbsent(routeKey,actual)==null,"Actual console handle identity was already registered");held=true;
+        }finally{if(!held)api.closeKnown(fd);}
+    }
+    private ConsoleHandle console(HandleKey key,boolean receiving){
+        ConsoleHandle actual=consoleHandles.get(new ConsoleKey(key,receiving));require(actual!=null&&actual.key().equals(key)&&actual.receiving()==receiving,"Actual registered console stream is unavailable");return actual;
+    }
+    private static int consoleTargetFd(String resourceId,boolean receiving){
+        int targetFd=switch(resourceId){case "stdin"->0;case "stdout"->1;case "stderr"->2;default->throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual console resource does not identify an inherited standard stream");};
+        require(receiving?targetFd==0:targetFd==1||targetFd==2,"Actual console stream direction differs from its exact resource identity");return targetFd;
+    }
+    private static String consoleOutputCounter(ConsoleHandle handle){
+        require(!handle.receiving()&&(handle.targetFd()==1||handle.targetFd()==2),"Actual console output stream identity differs");
+        return handle.targetFd()==2?"stderr_bytes":"stdout_bytes";
+    }
+    private void verifyConsole(ConsoleHandle actual)throws IOException{
+        supervisor.verifyControllerNativeProof(actual.registration());FileIdentity held=identity(actual.fd());require(actual.identity().sameFile(held),"Actual duplicated console descriptor identity changed");
+        int current=api.duplicateTargetDescriptor(Math.toIntExact(target.gate().pid()),actual.targetFd());try{require(actual.identity().sameFile(identity(current)),"Actual inherited console descriptor was replaced");}finally{api.closeKnown(current);}
+    }
+    private void verifyConsoleBeforeStart(ConsoleHandle actual){try{verifyConsole(actual);}catch(IOException unavailable){throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual inherited console endpoint cannot be independently resolved before start");}}
     synchronized EffectKey countedEffect(HandleKey key,String effectId,String service){
-        require(Set.of("io.stream.read","io.stream.write").contains(service),"Actual counted stream service differs");
-        Handle actual=handle(key,service.equals("io.stream.read"),service.equals("io.stream.write"));var effect=new EffectKey(effectId,service,actual.resourceId());require(effectLease.reservation.effects().containsKey(effect),"Actual held file has no exact counted service reservation");return effect;
+        require(Set.of("io.stream.read","io.stream.write","io.console.read","io.console.write").contains(service),"Actual counted stream service differs");
+        String resource;
+        if(service.startsWith("io.console."))resource=console(key,service.equals("io.console.read")).resourceId();
+        else resource=handle(key,service.equals("io.stream.read"),service.equals("io.stream.write")).resourceId();
+        var effect=new EffectKey(effectId,service,resource);require(effectLease.reservation.effects().containsKey(effect),"Actual held stream has no exact counted service reservation");return effect;
     }
     synchronized CountedAdmission inspectCounted(HandleKey key,EffectKey effect,boolean receiving,long requested,long deadline)throws IOException{
         require(!unknown&&!retired&&System.nanoTime()-deadline<0&&Instant.now().isBefore(grant.expiry()),"Actual Linux counted stream custody closed or expired");
-        require((receiving?"io.stream.read":"io.stream.write").equals(effect.serviceId()),"Actual counted stream effect differs");
+        boolean console=effect.serviceId().startsWith("io.console.");String expected=console?(receiving?"io.console.read":"io.console.write"):(receiving?"io.stream.read":"io.stream.write");
+        require(expected.equals(effect.serviceId()),"Actual counted stream effect differs");
         grant.requireEffect(effect.effectId(),effect.serviceId(),effectLease.plan.operationId(),effect.resourceId());Usage limit=effectLease.reservation.effects().get(effect),used=effects.getOrDefault(effect,new Usage(0,0));
         require(limit!=null&&requested>=0&&(requested==0?used.uses()<=limit.uses():used.uses()<limit.uses())&&requested<=limit.bytes()-used.bytes(),"Actual counted stream effect reservation exhausted or absent");boundedTransfer(requested);
+        if(console){ConsoleHandle actual=console(key,receiving);require(Objects.equals(actual.resourceId(),effect.resourceId()),"Actual counted console resource differs from entry capability");verifyConsole(actual);
+            String slot="console:"+actual.targetFd()+":"+actual.resourceId();Ref proof=supervisor.retainMetadata("linux-console-counted-admission",Json.obj("kind","ACTUAL_LINUX_CONSOLE_COUNTED_ADMISSION","identity",effectLease.plan.identity(),"lease_id",effectLease.id,"effect_id",effect.effectId(),"service_id",effect.serviceId(),"resource_id",effect.resourceId(),"owned_handle",keyWire(key),"target_standard_fd",Integer.toString(actual.targetFd()),"actual_file_identity",actual.identity().wire(),"actual_requested",Long.toString(requested),"actual_receiving",receiving,"actual_dispatch_started",false,"actual_console_registration_ref",actual.registration().wire()));
+            return new CountedAdmission(key,slot,effect,requested,receiving,proof);
+        }
         Handle actual=handle(key,receiving,!receiving);require(Objects.equals(actual.resourceId(),effect.resourceId()),"Actual counted stream resource differs from file issuance");verifyHandle(actual);
         Ref proof=supervisor.retainMetadata("linux-owned-file-counted-admission",Json.obj("kind","ACTUAL_LINUX_OWNED_FILE_COUNTED_ADMISSION","identity",effectLease.plan.identity(),"lease_id",effectLease.id,"effect_id",effect.effectId(),"resource_id",effect.resourceId(),"owned_handle",keyWire(key),"actual_file_slot",actual.allowance().slotId(),"actual_file_identity",identity(actual.fd()).wire(),"actual_requested",Long.toString(requested),"actual_receiving",receiving,"actual_dispatch_started",false));
         return new CountedAdmission(key,actual.allowance().slotId(),effect,requested,receiving,proof);
@@ -452,12 +495,14 @@ final class R8LinuxServiceEffects extends R8NativeServiceEffectBackend {
     synchronized void preflightCountedCounters(CountedAdmission admitted,Map<String,Long> otherCounters,long deadline)throws IOException{
         var current=inspectCounted(admitted.handle(),admitted.effect(),admitted.receiving(),admitted.requested(),deadline);
         require(admitted.fileSlot().equals(current.fileSlot()),"Actual counted stream resource changed before start");
-        room("io_bytes",admitted.requested(),otherCounters);if(!admitted.receiving())room("filesystem_write_bytes",admitted.requested(),otherCounters);
+        room("io_bytes",admitted.requested(),otherCounters);if(!admitted.receiving()){String output=admitted.effect().serviceId().equals("io.console.write")?consoleOutputCounter(console(admitted.handle(),false)):"filesystem_write_bytes";room(output,admitted.requested(),otherCounters);}
     }
     synchronized Result countedResourceRefusal(CountedAdmission admitted,Map<String,Long> otherCounters,long deadline)throws IOException{
         var current=inspectCounted(admitted.handle(),admitted.effect(),admitted.receiving(),admitted.requested(),deadline);
         require(admitted.fileSlot().equals(current.fileSlot()),"Actual counted stream resource changed before start");
-        for(String metric:admitted.receiving()?List.of("io_bytes"):List.of("io_bytes","filesystem_write_bytes")){
+        String outputCounter=admitted.effect().serviceId().equals("io.console.write")?consoleOutputCounter(console(admitted.handle(),false)):"filesystem_write_bytes";
+        List<String> metrics=admitted.receiving()?List.of("io_bytes"):List.of("io_bytes",outputCounter);
+        for(String metric:metrics){
             long bound=effectLease.reservation.managed().bounds().getOrDefault(metric,effectLease.reservation.counters().getOrDefault(metric,0L));long used=Math.addExact(counters.getOrDefault(metric,0L),otherCounters.getOrDefault(metric,0L));
             require(used>=0&&used<=bound,"Actual service counter prior usage exceeds protected bound");if(admitted.requested()<=bound-used)continue;
             var facts=Json.obj("registered_code","RESOURCE.LIMIT","metric",metric,"bound",Long.toString(bound),"already_consumed",Long.toString(used),"requested",Long.toString(admitted.requested()),"actual_dispatch_started",false,"actual_count_known",true,"count","0","actual_counted_admission_ref",current.evidence().wire());
@@ -597,7 +642,7 @@ final class R8LinuxServiceEffects extends R8NativeServiceEffectBackend {
         require(registry.claimDispatch(ticket)==admitted,"Actual service dispatch ticket occurrence changed");Ref started=supervisor.retainMetadata("linux-os-service-dispatch-intent",Json.obj("kind","ACTUAL_LINUX_OS_SERVICE_DISPATCH_INTENT","identity",effectLease.plan.identity(),"lease_id",effectLease.id,"key",admitted.key().wire(),"actual_provider_registration_ref",admitted.providerRegistration().wire(),"actual_ticket_reservation_ref",admitted.actualTicketReservation().wire(),"effect_id",effect.effectId(),"service_id",effect.serviceId(),"resource_id",effect.resourceId(),"actual_operand_scope",request));Usage used=effects.getOrDefault(effect,new Usage(0,0));effects.put(effect,new Usage(Math.addExact(used.uses(),1),used.bytes()));return new Pending(admitted,effect,started);
     }
     private Result execute(Pending started,Action operation){
-        Actual actual;try{actual=operation.run();}catch(NativeFailure failure){boolean ambiguous=Set.of("io.file.open","file.identity.observe","io.file.delete","io.stream.read","io.stream.write","io.stream.seek","io.handle.close","io.stream.flush").contains(started.effect().serviceId());actual=new Actual(ambiguous?R8EffectRuntime.Kind.UNKNOWN:R8EffectRuntime.Kind.KNOWN_ERROR,failure.error,Json.obj("actual_native_errno",Integer.toString(failure.error)),null);}catch(IOException|RuntimeException failure){unknown=true;actual=new Actual(R8EffectRuntime.Kind.UNKNOWN,0,Json.obj("actual_failure_class",failure.getClass().getName(),"actual_started_action_outcome_unresolved",true),null);}
+        Actual actual;try{actual=operation.run();}catch(NativeFailure failure){boolean ambiguous=Set.of("io.file.open","file.identity.observe","io.file.delete","io.stream.read","io.stream.write","io.console.read","io.console.write","io.stream.seek","io.handle.close","io.stream.flush").contains(started.effect().serviceId());actual=new Actual(ambiguous?R8EffectRuntime.Kind.UNKNOWN:R8EffectRuntime.Kind.KNOWN_ERROR,failure.error,Json.obj("actual_native_errno",Integer.toString(failure.error)),null);}catch(IOException|RuntimeException failure){unknown=true;actual=new Actual(R8EffectRuntime.Kind.UNKNOWN,0,Json.obj("actual_failure_class",failure.getClass().getName(),"actual_started_action_outcome_unresolved",true),null);}
         if(actual.kind()==R8EffectRuntime.Kind.UNKNOWN)unknown=true;Map<String,Object> facts=new LinkedHashMap<>(actual.facts());if(actual.returned()!=null){facts.put("actual_returned_bytes",Integer.toString(actual.returned().length));facts.put("actual_returned_sha256",Archive.sha256(actual.returned()));
             if(actual.kind()==R8EffectRuntime.Kind.UNKNOWN&&actual.returned().length>0){
                 try{facts.put("actual_returned_raw_capture_ref",supervisor.retainNativeWitnessBytes("linux-counted-unknown-returned-prefix","application/octet-stream",actual.returned()).wire());}
@@ -656,8 +701,8 @@ final class R8LinuxServiceEffects extends R8NativeServiceEffectBackend {
     synchronized Map<EffectKey,Usage> cumulativeEffects(){return Map.copyOf(effects);}
     synchronized List<Ref> observations(){return List.copyOf(observations);}
     synchronized boolean unknown(){return unknown;}
-    synchronized boolean ownedStreamAvailable(){return !unknown&&!retired&&!handles.isEmpty();}
-    synchronized void retireAfterKnownQuiescence(Ref terminal){supervisor.verifyControllerNativeProof(terminal);var ledger=supervisor.nativeActorAuthority().ledger().snapshot();require(!ledger.nativeDelegated()&&!ledger.unresolved()&&ledger.actors().stream().noneMatch(row->row.actor().admission().intent().domain()==R8ActorLedger.Domain.NATIVE&&row.state()!=R8ActorLedger.State.RETIRED),"Actual service actor history has not retired");require(!unknown&&!retired,"Actual service custody retirement unknown or already attempted");retired=true;try{for(Handle actual:handles.values()){verifyHandleUnchecked(actual);api.closeKnown(actual.fd());}for(Identity actual:identities.values()){require(actual.actual.sameFile(identity(actual.fd)),"Actual held file identity retirement differs");api.closeKnown(actual.fd);}handles.clear();identities.clear();supervisor.retainMetadata("linux-native-service-custody-retirement",Json.obj("kind","ACTUAL_LINUX_NATIVE_SERVICE_CUSTODY_RETIREMENT","identity",effectLease.plan.identity(),"lease_id",effectLease.id,"actual_native_terminal_ref",terminal.wire(),"actual_all_owned_handles_closed",true,"service_observation_refs",observations.stream().map(Ref::wire).toList()));}catch(IOException|RuntimeException failure){unknown=true;throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual native service custody retirement unresolved");}}
+    synchronized boolean ownedStreamAvailable(){return !unknown&&!retired&&(!handles.isEmpty()||!consoleHandles.isEmpty());}
+    synchronized void retireAfterKnownQuiescence(Ref terminal){supervisor.verifyControllerNativeProof(terminal);var ledger=supervisor.nativeActorAuthority().ledger().snapshot();require(!ledger.nativeDelegated()&&!ledger.unresolved()&&ledger.actors().stream().noneMatch(row->row.actor().admission().intent().domain()==R8ActorLedger.Domain.NATIVE&&row.state()!=R8ActorLedger.State.RETIRED),"Actual service actor history has not retired");require(!unknown&&!retired,"Actual service custody retirement unknown or already attempted");retired=true;try{for(Handle actual:handles.values()){verifyHandleUnchecked(actual);api.closeKnown(actual.fd());}for(ConsoleHandle actual:consoleHandles.values()){verifyConsole(actual);api.closeKnown(actual.fd());}for(Identity actual:identities.values()){require(actual.actual.sameFile(identity(actual.fd)),"Actual held file identity retirement differs");api.closeKnown(actual.fd);}handles.clear();consoleHandles.clear();identities.clear();supervisor.retainMetadata("linux-native-service-custody-retirement",Json.obj("kind","ACTUAL_LINUX_NATIVE_SERVICE_CUSTODY_RETIREMENT","identity",effectLease.plan.identity(),"lease_id",effectLease.id,"actual_native_terminal_ref",terminal.wire(),"actual_all_owned_handles_closed",true,"service_observation_refs",observations.stream().map(Ref::wire).toList()));}catch(IOException|RuntimeException failure){unknown=true;throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual native service custody retirement unresolved");}}
     private void verifyHandleUnchecked(Handle handle){try{verifyHandle(handle);}catch(IOException failure){unknown=true;throw new AicException("E_ENFORCEMENT_UNAVAILABLE","Actual native service handle retirement identity unresolved");}}
 
     private static final class NativeFailure extends RuntimeException {final int error;final String endpoint;NativeFailure(int error){this(error,null);}NativeFailure(int error,String endpoint){super("Linux OS service errno "+error);this.error=error;this.endpoint=endpoint;}}
@@ -666,6 +711,8 @@ final class R8LinuxServiceEffects extends R8NativeServiceEffectBackend {
         private final CLinker c=CLinker.getInstance();private final Map<String,MemoryAddress> entryPoints=new LinkedHashMap<>();
         final MethodHandle open=bind("open",int.class,INT,new Class<?>[]{MemoryAddress.class,int.class},PTR,INT);
         final MethodHandle openat2=bind("syscall",long.class,LONG,new Class<?>[]{long.class,int.class,MemoryAddress.class,MemoryAddress.class,long.class},LONG,CLinker.asVarArg(INT),CLinker.asVarArg(PTR),CLinker.asVarArg(PTR),CLinker.asVarArg(LONG));
+        final MethodHandle pidfdOpen=bind("syscall",long.class,LONG,new Class<?>[]{long.class,int.class,int.class},LONG,CLinker.asVarArg(INT),CLinker.asVarArg(INT));
+        final MethodHandle pidfdGetfd=bind("syscall",long.class,LONG,new Class<?>[]{long.class,int.class,int.class,int.class},LONG,CLinker.asVarArg(INT),CLinker.asVarArg(INT),CLinker.asVarArg(INT));
         final MethodHandle read=bind("read",long.class,LONG,new Class<?>[]{int.class,MemoryAddress.class,long.class},INT,PTR,LONG);
         final MethodHandle write=bind("write",long.class,LONG,new Class<?>[]{int.class,MemoryAddress.class,long.class},INT,PTR,LONG);
         final MethodHandle seek=bind("lseek",long.class,LONG,new Class<?>[]{int.class,long.class,int.class},INT,LONG,INT);
@@ -684,6 +731,7 @@ final class R8LinuxServiceEffects extends R8NativeServiceEffectBackend {
         int openAt2(int dir,byte[] relative,int flags,int mode){try(ResourceScope scope=ResourceScope.newConfinedScope()){MemorySegment how=MemorySegment.allocateNative(24,8,scope);MemoryAccess.setLongAtOffset(how,0,flags);MemoryAccess.setLongAtOffset(how,8,mode);MemoryAccess.setLongAtOffset(how,16,RESOLVE_BENEATH_NO_LINKS_NO_XDEV);return Math.toIntExact(check((long)invoke(openat2,SYS_OPENAT2,dir,path(relative,scope).address(),how.address(),24L),"openat2"));}}
         byte[] read(int fd,int n){try(ResourceScope scope=ResourceScope.newConfinedScope()){MemorySegment out=MemorySegment.allocateNative(Math.max(1,n),8,scope);long count=check((long)invoke(read,fd,out.address(),(long)n),"read");require(count<=n,"Actual native read exceeds admitted extent");return out.asSlice(0,count).toByteArray();}}
         long write(int fd,byte[] data){try(ResourceScope scope=ResourceScope.newConfinedScope()){MemorySegment in=MemorySegment.allocateNative(Math.max(1,data.length),8,scope);if(data.length>0)in.asSlice(0,data.length).copyFrom(MemorySegment.ofArray(data));return check((long)invoke(write,fd,in.address(),(long)data.length),"write");}}
+        int duplicateTargetDescriptor(int pid,int targetFd){int pidfd=-1;try{pidfd=Math.toIntExact(check((long)invoke(pidfdOpen,434L,pid,0),"pidfd_open"));return Math.toIntExact(check((long)invoke(pidfdGetfd,438L,pidfd,targetFd,0),"pidfd_getfd"));}finally{if(pidfd>=0)closeKnown(pidfd);}}
         long seek(int fd,long offset,int origin){return check((long)invoke(seek,fd,offset,origin));}
         void truncate(int fd){check((int)invoke(truncate,fd,0L),"ftruncate");}
         void verifyFstatat(int parent,byte[] name,FileIdentity held){try(ResourceScope scope=ResourceScope.newConfinedScope()){MemorySegment stat=MemorySegment.allocateNative(256,8,scope);stat.fill((byte)0);check((int)invoke(fstatat,parent,path(name,scope).address(),stat.address(),AT_SYMLINK_NOFOLLOW));require(MemoryAccess.getLongAtOffset(stat,0)==held.device()&&MemoryAccess.getLongAtOffset(stat,8)==held.inode(),"Actual fstatat device/inode differs from the independently observed held descriptor");}}

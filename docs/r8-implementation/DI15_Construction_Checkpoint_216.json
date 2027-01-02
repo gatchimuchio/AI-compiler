@@ -1,0 +1,77 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_216",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_worktree_state": "DIRTY_LOCAL_CONSTRUCTION",
+  "prior_checkpoint_sha256": "96541fd5fa075d9b816aa84fe76e08ac131151681d9314b9ddc2918c7fd681a1",
+  "source_refs": [
+    {
+      "sha256": "ec209a74d4b6c25291c175c0f45fa195d76abbcd6c1b856cc27e736601f97cc1",
+      "path": "src/main/java/aic/R8NativeStandardEndpointCall.java"
+    },
+    {
+      "sha256": "107f9ea05cb9d4f3c47b8dee64331d7cfe2ec5de125833b83b82b04db449c079",
+      "path": "src/main/java/aic/R8NativeServiceConstruction.java"
+    },
+    {
+      "sha256": "96541fd5fa075d9b816aa84fe76e08ac131151681d9314b9ddc2918c7fd681a1",
+      "bytes": 3219,
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_215.json"
+    },
+    {
+      "sha256": "fb50116f67cb8b887f73d6b264e2dddcb7b2fb475dd93b7f0c5389b72dd22c2b",
+      "path": "docs/r8-design/DP15_FinalStandardServicePlanBindingsEndpoints.jsonl"
+    },
+    {
+      "sha256": "678f8dfd3033e6a14fe6d0846db61628ab01f10bd03ea6a58ad6c9e5991aaa9a",
+      "path": "docs/r8/06_AICompiler_R8_設計指示書.jsonl"
+    },
+    {
+      "sha256": "86f147d208cc0d3089ff29f1bb8b444f0e826c4746e3283635a3209aa9223db5",
+      "bytes": 20756915,
+      "path": "build/aic.jar"
+    }
+  ],
+  "construction": {
+    "quality": "NOT_RUN",
+    "state": "IN_PROGRESS",
+    "summary": "資料上のNATIVE_ENDPOINT段を直接endpoint登録から発呼するconsumerへ接続した。呼出しは既存の物理開始予約、実native return/error observation、endpoint ABI placementを通し、voidまたは単一word returnだけを受け入れる。Windows x64のstack pieceは正確なcaller outgoing-area authorityがなければ登録段で拒否する。",
+    "native_link": "NOT_RUN",
+    "build": {
+      "toolchain": "Microsoft OpenJDK 17.0.20.1",
+      "warning": "jdk.incubator.foreign module warning",
+      "artifact": {
+        "sha256": "86f147d208cc0d3089ff29f1bb8b444f0e826c4746e3283635a3209aa9223db5",
+        "bytes": 20756915,
+        "path": "build/aic.jar"
+      },
+      "exit_code": 0,
+      "command": "bash ./build.sh"
+    },
+    "scope": {
+      "unit": "DI15",
+      "changed_paths": [
+        "src/main/java/aic/R8NativeStandardEndpointCall.java",
+        "src/main/java/aic/R8NativeServiceConstruction.java"
+      ],
+      "consumer": "generic direct NATIVE_ENDPOINT emission"
+    },
+    "adopted_contract": {
+      "unresolved": "direct endpoint provider source/authority population is not installed for target-native console routes",
+      "endpoint": "docs/r8-design/DP15_FinalStandardServicePlanBindingsEndpoints.jsonl",
+      "result": "native return observation",
+      "call": "direct endpoint native ABI",
+      "source": "docs/r8/06_AICompiler_R8_設計指示書.jsonl#DI15"
+    },
+    "product_execution": "NOT_RUN",
+    "remaining": [
+      "Target-native console provider source/authority and actual inherited-handle resolution remain unimplemented.",
+      "Exact Windows x64 outgoing-area proof is not connected to native service frame planning.",
+      "All 14 console rows and remaining 7-target/4-artifact link, loader, runtime services, product execution and quality remain open."
+    ]
+  },
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

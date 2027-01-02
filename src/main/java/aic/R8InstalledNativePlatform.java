@@ -20,6 +20,7 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
     private final R8EvidenceStore store;
     private final Installation installation;
     private final R8SemanticValidation.Accepted accepted;
+    private final R8SemanticDomains domains;
     private final R8LogicalLayout.Layouts layouts;
     private final ContentRef resources;
     private final R8InstalledPrivateFrames frames;
@@ -27,6 +28,8 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
     private final Supplier<String> ids;
     private R8InstalledModuleLifecycle lifecycle;
     private R8NativePlanProducer.Registry registry;
+    private R8NativePlanProducer producer;
+    private R8NativeHelperPlans plans;
     private R8NativeActorLowering actors;
     private R8NativeActorLowering.Catalog catalog;
     private ContentRef retainedSiteCatalog,runtimeStartup;
@@ -38,7 +41,7 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
 
     R8InstalledNativePlatform(R8EvidenceStore store,Installation installation,R8SemanticValidation.Accepted accepted,
                               R8SemanticDomains domains,ContentRef resources,String prefix){
-        this.store=store;this.installation=installation;this.accepted=accepted;this.resources=resources;
+        this.store=store;this.installation=installation;this.accepted=accepted;this.domains=domains;this.resources=resources;
         var local=domains.resolved();var resolved=installation.resolved();
         var module=resolved.resolution().modules().stream().filter(actual->actual.graph()==accepted.graph()).toList();
         require(module.size()==1&&local.resolution().root().graph()==accepted.graph()
@@ -68,7 +71,7 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
     @Override public Sources privateSources(R8LegalIR.Result actual,R8NativeActorLowering actors,R8NativeHelperPlans plans,
             Map<String,FunctionEntry> entries,R8NativePlanProducer.Registry registry,R8NativePlanProducer producer,List<R8NativeExternalIncomingMaterial.Peer> peers){
         require(legal==null&&actual.graph()==accepted.graph()&&registry==this.registry&&actors.catalog()==catalog,"Installed native operation population differs");
-        legal=actual;this.actors=actors;operations=new R8InstalledNativeOperations(actual,actors,registry,layouts,producer.sections());
+        legal=actual;this.actors=actors;this.producer=producer;this.plans=plans;operations=new R8InstalledNativeOperations(actual,actors,registry,layouts,producer.sections());
         lifecycle=new R8InstalledModuleLifecycle(store,installation,frames,producer,plans,ids);
         return sources.privateSources(actual,entries,peers);
     }
@@ -123,6 +126,14 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
             R8WindowsIdentityServiceIssuer actual=new R8WindowsIdentityServiceIssuer(source,installation,actors.catalog().site(source.operation()),ids);
             require(windowsIdentityServices.putIfAbsent(source.helper().ref(),actual)==null,"Repeated Windows identity service occurrence");return actual.inputs();
         }
+        if(R8LinuxStreamServiceIssuer.supportsWindowsFiles(source)){
+            R8LinuxStreamServiceIssuer actual=R8LinuxStreamServiceIssuer.windowsFiles(source,installation,actors.catalog().site(source.operation()),ids);
+            require(streamServices.putIfAbsent(source.helper().ref(),actual)==null,"Repeated Windows file or stream service occurrence");return actual.inputs();
+        }
+        if(R8LinuxStreamServiceIssuer.supportsMacFiles(source)){
+            R8LinuxStreamServiceIssuer actual=R8LinuxStreamServiceIssuer.macFiles(source,installation,actors.catalog().site(source.operation()),ids);
+            require(streamServices.putIfAbsent(source.helper().ref(),actual)==null,"Repeated macOS file or stream service occurrence");return actual.inputs();
+        }
         if(!R8LinuxStreamServiceIssuer.supports(source))throw missing("Installed service endpoint unavailable: "+source.operation().opcode());
         R8LinuxStreamServiceIssuer actual=new R8LinuxStreamServiceIssuer(source,installation,actors.catalog().site(source.operation()),ids);require(streamServices.putIfAbsent(source.helper().ref(),actual)==null,"Repeated native stream service occurrence");return actual.inputs();
     }
@@ -147,8 +158,28 @@ final class R8InstalledNativePlatform implements R8NativeCompilation.Platform, R
     @Override public R8NativeModuleLifecycleLowering.Environment lifecycle(){return lifecycle;}
     @Override public List<R8NativeCompilerPreflight.Outgoing> outgoing(R8LegalIR.Result actual){
         sameLegal(actual);
-        require(actual.operations().stream().noneMatch(op->op.opcode().equals("call.foreign")),"Installed foreign outgoing ABI placement unavailable");
-        return List.of();
+        require(producer!=null&&plans!=null,"Actual native ABI planning sources unavailable");
+        var result=new java.util.ArrayList<R8NativeCompilerPreflight.Outgoing>();
+        for(R8LegalIR.Operation operation:actual.operations()){
+            if(!operation.opcode().equals("call.foreign"))continue;
+            require(operation.node()!=null,"Actual foreign call source node unavailable");
+            var foreign=domains.abi().foreignBinding(accepted,operation.source().function(),operation.node().id());
+            var imports=installation.resolved().resolution().imports().stream()
+                    .filter(item->item.owner()==accepted.graph()&&item.declaration().id().equals(foreign.request().imported().id())).toList();
+            require(imports.size()==1,"Actual foreign call dependency resolution differs");
+            if(imports.get(0).dependency().identityKind().equals("OS_SERVICE"))continue;
+            var placementPlan=domains.foreign().nativePlan(foreign);
+            require(placementPlan.target()==accepted.graph().target(),"Actual foreign ABI placement target differs");
+            require(operation.helpers().size()==1,"Actual foreign adapter helper population differs");
+            var helper=plans.compiled(operation.helpers().get(0));
+            ContentRef placement=producer.nativePlacement(placementPlan);
+            ContentRef binding=store.putBytes(ids.get(),"application/json",Json.canonicalBytes(Json.obj(
+                    "schema","AIC.NativeBodyOutgoingBinding/1","body_id",helper.id(),"operation_id",operation.id(),
+                    "typed_ir_ref",accepted.typedRef().wire(),"actual_native_placement_ref",placement.wire()),
+                    installation.grant().profile().cap("per_file_bytes"),Math.toIntExact(installation.grant().profile().cap("parse_depth")),store::checkpointGuarded));
+            result.add(new R8NativeCompilerPreflight.Outgoing(helper.id(),operation.id(),placementPlan,placement,binding));
+        }
+        return List.copyOf(result);
     }
     private R8InstalledPrivateSources.Site site(){return new R8InstalledPrivateSources.Site(installation.installedReceiptProvider(),resources,installation.resolved().effectPlan(),installation.guard(),null);}
     @Override public R8InstalledPrivateSources.Site local(Expected expected,boolean selectedStartup){

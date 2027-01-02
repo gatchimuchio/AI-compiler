@@ -1,0 +1,139 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_200",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "prior_checkpoint_sha256": "EFEE1AD8E43FD7275F922839358649FE538A3D85D6B15E483D029228A4FEE28A",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8LinuxServiceCallback.java",
+      "sha256": "C92D49C5D18E5FF7405DC5B1EF0CFB9F39D15D167897485BDCAEE3F3C95E2623"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxServiceEffects.java",
+      "sha256": "16531938ACC8D7FB82E0F9789493AD19296E7762DC3B38C68149DD38E8CD3450"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxServiceSourceAuthority.java",
+      "sha256": "BDEEB96E990A82AC4A46E56337E4DDF37FD1C1CD4FFA0006FA9026AF3A57DBFB"
+    },
+    {
+      "path": "src/main/java/aic/R8LinuxServiceTerminalPublisher.java",
+      "sha256": "72D6C0F8994520A637BA17E4332857909AF40BE36E12FF3095805B81C40B71B8"
+    },
+    {
+      "path": "src/main/java/aic/R8MacGuard.java",
+      "sha256": "3A4B951F6524EA9370B2F08555D12FE86B4591E90E94535C3DD9A6306B8F34D2"
+    },
+    {
+      "path": "src/main/java/aic/R8MacInstalledRuntimeTables.java",
+      "sha256": "47842EEA39C15DB5FA8F28448A1993C9A001A01C1B3EE681747A61D73013C278"
+    },
+    {
+      "path": "src/main/java/aic/R8MacNative.java",
+      "sha256": "474927E6BC3E34E1FD59F71F888A6C8BDB1A24F732C0A57D5E7C43E033187226"
+    },
+    {
+      "path": "src/main/java/aic/R8MacServiceEffects.java",
+      "sha256": "C6331FE34CA9D3CD6BCE7653F9B8F6E827B9314890CED99DC10E3B758A8CA3C6"
+    },
+    {
+      "path": "src/main/java/aic/R8MacStartupAnchors.java",
+      "sha256": "5DF715C145C61D898F30E6A74062D05BEC4D9266FEBF98DD8F3EC0F382C24BC2"
+    },
+    {
+      "path": "src/main/java/aic/R8MacStartupCoordinator.java",
+      "sha256": "40CAE6F1FB2620101B75D61DC57138DC994309E32ADE3B644E734C8821E5889B"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeServiceEffectBackend.java",
+      "sha256": "6F76B4FF2D682122CBB7D21F87970DFCBECBE9DFCC8D6E3D6DA24F94F92007E5"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsGuard.java",
+      "sha256": "9C050022B298AEC745AFA9AFC2A593F984ABC9A6B122AB8E3D195E8174984AF9"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsIdentityServiceBackings.java",
+      "sha256": "FC28CB0EFC73CEFB536D3E006E18FD06CC9E707B8C302764EA2A5A68F2D9EC30"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsIdentitySourceAuthority.java",
+      "sha256": "C68B44EDF07F40A7A49E6E462EB64FDBB33B1B663C6B4722F8A6CF5BB5C66C51"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsInstalledNativeAuthority.java",
+      "sha256": "07CD9A52E25844A8DA539E648275AE632BA8F4FC6613D74541BBDD02F283C852"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsInstalledStartupSource.java",
+      "sha256": "1FC52E3E22631B1A12038705B4470666888F6294F281FB1121DE5BC6419212CD"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsProtectedMapping.java",
+      "sha256": "51BAA9DB51B5293339706CF93929707261ECF111419F26C721376D069BB93E16"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsServiceEffects.java",
+      "sha256": "88C5652ECE86E7FD27367E604EEA97C6BC469A5A51D80CF3866836B4E0D9EAB6"
+    },
+    {
+      "path": "src/main/java/aic/R8WindowsServiceSourceAuthority.java",
+      "sha256": "C1C0C23D6B56864154CC3594C7E94AE103A00A546CA1C3E6C6C41549FFD1291F"
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_199.json",
+      "sha256": "EFEE1AD8E43FD7275F922839358649FE538A3D85D6B15E483D029228A4FEE28A"
+    }
+  ],
+  "construction": {
+    "state": "IN_PROGRESS",
+    "scope": {
+      "consumer": "R8NativeServiceEffectBackend, Windows/Darwin service callback gates and terminal publishers",
+      "changed_paths": [
+        "src/main/java/aic/R8LinuxServiceCallback.java",
+        "src/main/java/aic/R8LinuxServiceEffects.java",
+        "src/main/java/aic/R8LinuxServiceSourceAuthority.java",
+        "src/main/java/aic/R8LinuxServiceTerminalPublisher.java",
+        "src/main/java/aic/R8MacGuard.java",
+        "src/main/java/aic/R8MacInstalledRuntimeTables.java",
+        "src/main/java/aic/R8MacNative.java",
+        "src/main/java/aic/R8MacServiceEffects.java",
+        "src/main/java/aic/R8MacStartupAnchors.java",
+        "src/main/java/aic/R8MacStartupCoordinator.java",
+        "src/main/java/aic/R8NativeServiceEffectBackend.java",
+        "src/main/java/aic/R8WindowsGuard.java",
+        "src/main/java/aic/R8WindowsIdentityServiceBackings.java",
+        "src/main/java/aic/R8WindowsIdentitySourceAuthority.java",
+        "src/main/java/aic/R8WindowsInstalledNativeAuthority.java",
+        "src/main/java/aic/R8WindowsInstalledStartupSource.java",
+        "src/main/java/aic/R8WindowsProtectedMapping.java",
+        "src/main/java/aic/R8WindowsServiceEffects.java",
+        "src/main/java/aic/R8WindowsServiceSourceAuthority.java"
+      ],
+      "unit": "DI15"
+    },
+    "summary": "Move native effect/result admission types to the host-neutral boundary and connect Windows and Darwin stopped native callbacks to typed service controllers, protected terminal publication, and target ABI return readback. Both host-specific backends currently implement file.identity.observe. Other file and stream effects remain fail-closed."
+  },
+  "build": {
+    "command": "bash ./build.sh",
+    "exit_code": 0,
+    "toolchain": "OpenJDK 17.0.20.1",
+    "artifact": {
+      "path": "build/aic.jar",
+      "bytes": 20638618,
+      "sha256": "3964C72A0AC4F6FD72E8C263539F7E12104CA24C0246A7BAC839B302C9B9439E"
+    }
+  },
+  "product_execution": "NOT_RUN",
+  "native_link": "NOT_RUN",
+  "quality": "NOT_RUN",
+  "remaining": [
+    "Complete and trace the 4 artifact by 7 target LinkProfile/RuntimeProfile/NativeObservation contracts, link/loader/relocation/ABI behavior, and native consumer connections.",
+    "Complete target-specific linker, loader, runtime initialization, and typical memory/float/exception/thread/effect service paths, with documented authorization, limit, and result handling.",
+    "Windows and Darwin service backends currently implement file.identity.observe only. Complete the remaining required service effects, then verify actual target runtime, callback return, and native consumer paths."
+  ],
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}

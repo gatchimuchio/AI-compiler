@@ -1,0 +1,98 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_226",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "recorded_at_utc": "2027-01-02T16:32:02Z",
+  "basis_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_worktree_state": "DIRTY_LOCAL_CONSTRUCTION",
+  "prior_checkpoint_sha256": "a954580834b149ce6d7faaecf2e33fa389338ca7a360fd0c6a28ae211da7ecab",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8NativeArchive.java",
+      "sha256": "e8fab4183a3b3ae0e84af7cf63a28b5169fb1096802624b7ab39c335d459e00d"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeConsumerSource.java",
+      "sha256": "d4d432711c97b5640bea2cf2af0b3c4c04e0729e59d1984bc42f61b63290ac84"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeLinkBindings.java",
+      "sha256": "82e47041897802dfc286719a041cd2e18938e532ddddde06486591e5cac31a82"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeLinkCommand.java",
+      "sha256": "dadd44c9d76cdb25b4702ca8771b1b3e5bf6e593f58a4efaf5f48322174fbcac"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeLinkCoordinator.java",
+      "sha256": "1eec25e2ec977ed12b6343d30c76354a940786aa98533e7791632ac39120271e"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeLinkPreparation.java",
+      "sha256": "7e5e49dde4238a4ba115174430ff7f12aba287fb187cdc243a89fd48d5853a41"
+    },
+    {
+      "path": "src/main/java/aic/R8CoffShortImport.java",
+      "sha256": "bde93f08f24ff4a81760aa54f10393eb56fcd5976cd5a2f3178b78e12e315885"
+    },
+    {
+      "path": "src/main/java/aic/R8NativeConsumerPeImportLibrary.java",
+      "sha256": "e75b53d72ecb1d4f1f49e233d8d0187196b0067b47654a53a1492e6c8351ee21"
+    }
+  ],
+  "construction": {
+    "quality": "NOT_RUN",
+    "state": "IN_PROGRESS",
+    "summary": "Connected the Windows shared-library native consumer path to the exact same-run PE DLL by deriving a target-specific COFF short-import library from its observed direct function exports, binding it to the original loader image and preserving source/derivation evidence. The native linker input path independently re-reads the import archive and verifies its target, member kinds, DLL basename, full exported function set, import symbols and source artifact identity against the locked DLL. Java 17 construction succeeded. Windows native link/load/call, cross-host consumers and product quality were not performed.",
+    "native_link": "NOT_RUN",
+    "build": {
+      "toolchain": "Microsoft OpenJDK 17.0.20.1",
+      "warning": "jdk.incubator.foreign module warning",
+      "artifact": {
+        "sha256": "63940696d701963d81d3eb0728e7c53e806b88cbf7f71dcd9c819d9b8c873929",
+        "bytes": 20793851,
+        "path": "build/aic.jar"
+      },
+      "command": "bash ./build.sh",
+      "result": "BUILD_ARTIFACT_WRITTEN",
+      "exit_code": 0
+    },
+    "scope": {
+      "unit": "DI15",
+      "changed_paths": [
+        "src/main/java/aic/R8NativeArchive.java",
+        "src/main/java/aic/R8NativeConsumerSource.java",
+        "src/main/java/aic/R8NativeLinkBindings.java",
+        "src/main/java/aic/R8NativeLinkCommand.java",
+        "src/main/java/aic/R8NativeLinkCoordinator.java",
+        "src/main/java/aic/R8NativeLinkPreparation.java",
+        "src/main/java/aic/R8CoffShortImport.java",
+        "src/main/java/aic/R8NativeConsumerPeImportLibrary.java"
+      ],
+      "verified_paths": [
+        "src/main/java/aic/R8NativeArchive.java",
+        "src/main/java/aic/R8NativeConsumerSource.java",
+        "src/main/java/aic/R8NativeLinkBindings.java",
+        "src/main/java/aic/R8NativeLinkCommand.java",
+        "src/main/java/aic/R8NativeLinkCoordinator.java",
+        "src/main/java/aic/R8NativeLinkPreparation.java",
+        "src/main/java/aic/R8CoffShortImport.java",
+        "src/main/java/aic/R8NativeConsumerPeImportLibrary.java"
+      ],
+      "consumer": "PE shared-library consumer link input derived from the exact acquired DLL export table, with the original DLL retained as loader dependency and revalidated at link preparation"
+    }
+  },
+  "adopted_contract": {
+    "source": "docs/r8/06_AICompiler_R8_設計指示書.jsonl#DI15",
+    "runtime": "DP15 D15 shared-library export/loader and independently produced native-consumer contract",
+    "rule": "Preserve the exact original PE DLL and bind every generated import member to its observed named code export and loader identity. Java build evidence does not establish native link/load/call or quality."
+  },
+  "product_execution": "NOT_RUN",
+  "remaining": [
+    "Complete the remaining 4 artifact × 7 target LinkProfile/RuntimeProfile/NativeObservation contracts, link/loader/relocation/ABI behavior and native consumer connections. The Windows PE shared consumer path is constructed but has no native execution evidence.",
+    "Complete target-specific linker, loader, runtime initialization and typical memory/float/exception/thread/effect service paths with documented authorization, limits and result handling.",
+    "Native target execution, cross-host artifact consumers and DI15 quality remain NOT_RUN."
+  ]
+}

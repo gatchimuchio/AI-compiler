@@ -138,6 +138,9 @@ final class R8ProtectedNativeManagedPlan implements R8EffectBroker.ManagedPlan {
     R8NativeManagedLedgerBacking.LinuxTerminal linuxTerminal(Lease actual,Map<String,Object> exit,Map<String,Long> counters,Map<String,Long> files)throws R8ExecutionGuard.GuardFailure{
         require(supportsLinuxStartup()&&attempted.get()&&actual.plan.equals(binding.plan())&&actual.reservation.managed()==this&&actual.reservation.guardIdentity().equals(binding.guardIdentity()),"Actual Linux managed terminal scope differs");return ((R8NativeManagedLedgerBacking)backing).linuxTerminal(leaseIdentity(actual),exit,counters,files);
     }
+    R8NativeManagedLedgerBacking.WindowsTerminal windowsTerminal(Lease actual,Map<String,Object> outcome,Map<String,Long> counters,Map<String,Long> files)throws R8ExecutionGuard.GuardFailure{
+        require(supportsWindowsStartup()&&attempted.get()&&actual.plan.equals(binding.plan())&&actual.reservation.managed()==this&&actual.reservation.guardIdentity().equals(binding.guardIdentity()),"Actual Windows managed terminal scope differs");return ((R8NativeManagedLedgerBacking)backing).windowsTerminal(leaseIdentity(actual),outcome,counters,files);
+    }
     void captureLinuxBeforeExit(Lease actual,R8LinuxRuntimeTransactions.LiveExitReader reader)throws R8ExecutionGuard.GuardFailure{
         require(supportsLinuxStartup()&&attempted.get()&&actual.plan.equals(binding.plan())&&actual.reservation.managed()==this&&actual.reservation.guardIdentity().equals(binding.guardIdentity()),"Actual Linux live terminal receipt capture scope differs");((R8NativeManagedLedgerBacking)backing).captureLinuxBeforeExit(leaseIdentity(actual),reader);
     }

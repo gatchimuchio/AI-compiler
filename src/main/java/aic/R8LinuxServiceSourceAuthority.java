@@ -13,7 +13,7 @@ import aic.R8LinuxServiceCallback.OpenHandle;
 import aic.R8LinuxServiceCallback.CountedBuffer;
 import aic.R8LinuxServiceCallback.FileIdentityObservation;
 import aic.R8LinuxServiceCallback.FileDelete;
-import aic.R8LinuxServiceCallback.DeleteRefusal;
+import aic.R8NativeServiceEffectBackend.DeleteRefusal;
 import aic.R8LinuxServiceCallback.IdentityClaim;
 import aic.R8LinuxServiceCallback.ClaimBytes;
 import java.io.IOException;
@@ -131,10 +131,10 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
 
     @Override public synchronized Source observe(Invocation call,CallbackAccess access)throws IOException{
         require(System.nanoTime()-deadline<0,"Actual service authority deadline reached");
-        var site=target.startupSources().services().get(call.sourceSite());require(site!=null&&Set.of("io.stream.seek","io.file.open","io.file.delete","file.identity.observe","io.handle.close","io.stream.read","io.stream.write","io.stream.flush").contains(site.service()),"Actual retained service site is unavailable");
+        var site=target.startupSources().services().get(call.sourceSite());require(site!=null&&Set.of("io.stream.seek","io.file.open","io.file.delete","file.identity.observe","io.handle.close","io.stream.read","io.stream.write","io.console.read","io.console.write","io.stream.flush").contains(site.service()),"Actual retained service site is unavailable");
         boolean fileOpen=site.service().equals("io.file.open"),observeIdentity=site.service().equals("file.identity.observe"),fileDelete=site.service().equals("io.file.delete");
         boolean close=site.service().equals("io.handle.close"),flush=site.service().equals("io.stream.flush");
-        boolean countedRead=site.service().equals("io.stream.read"),countedWrite=site.service().equals("io.stream.write");
+        boolean countedRead=Set.of("io.stream.read","io.console.read").contains(site.service()),countedWrite=Set.of("io.stream.write","io.console.write").contains(site.service());
         boolean counted=countedRead||countedWrite;
         var module=target.startupSources().modules().stream().filter(m->m.module().equals(site.module())).findFirst().orElseThrow();
         Ref typed=module.inputs().get("typed_ir_ref"),service=site.plan().pinned().get("service_binding_ref");
@@ -257,10 +257,18 @@ final class R8LinuxServiceSourceAuthority implements R8LinuxServiceCallback.Sour
             pathProof=evidence("linux-service-delete-path-readback","ACTUAL_LINUX_SERVICE_DELETE_PATH_READBACK","actual_arguments_ref",argumentProof.wire(),"actual_path_material_ref",pathReadback==null?null:pathReadback.wire(),"actual_expected_identity_claim_ref",claim==null?null:claim.proof().wire(),"actual_identity_observation_ref",key==null?null:key.observation().wire(),"actual_claim_observation_sha256",observationBytes==null?null:Archive.sha256(observationBytes),"actual_claim_root_sha256",rootBytes==null?null:Archive.sha256(rootBytes),"actual_claim_identity_sha256",digestBytes==null?null:HexFormat.of().formatHex(digestBytes),"actual_live_identity_claim_matched",key!=null,"actual_delete_admission_ref",admission==null?null:admission.evidence().wire(),"actual_delete_prestart_refusal_ref",refusal==null?null:refusal.evidence().wire());
             operands=Json.obj("root_descriptor",Long.toString(handleId),"actual_coordinates",coordinates,"path_sha256",path==null?null:Archive.sha256(path.bytes()),"actual_path_ref",pathProof.wire(),"actual_expected_identity_claim_ref",claim==null?null:claim.proof().wire());
         }else{
+            boolean console=countedRead&&site.service().equals("io.console.read")||countedWrite&&site.service().equals("io.console.write");
             String right=close?"CLOSE":flush?"FLUSH":countedRead?"READ":countedWrite?"WRITE":"SEEK";
-            require(rights.rights().contains(right)||countedWrite&&rights.rights().contains("APPEND"),"Actual file capability lacks selected service right");
-            IssuedFile actual=issuedFiles.get(handle.word("payload_ref"));require(actual!=null&&actual.actor()==occurrence.actor()&&actual.type()==handleType&&actual.handle().equals(handleKey)&&actual.scope()==capability.word("scope")&&actual.lifetime()==capability.word("lifetime"),"Actual held seek capability has no retained file issuance");
-            supervisor.verifyControllerNativeProof(actual.evidence());handleOrigin=actual.evidence();require(!retiredHandles.containsKey(actual.payload()),"Actual file handle already retired");
+            require(rights.rights().contains(right)||countedWrite&&rights.rights().contains("APPEND"),console?"Actual console capability lacks selected service right":"Actual file capability lacks selected service right");
+            if(console){
+                require(rights.kind().equals("CONSOLE"),"Actual console service capability kind differs");
+                var actual=entry(handle.word("payload_ref"),"CONSOLE",occurrence,rootOrHandleType,handleType);
+                require(actual.handle()==capability.word("handle")&&actual.handleGeneration()==capability.word("generation")&&actual.resourceScope()==capability.word("scope")&&actual.lifetime()==capability.word("lifetime"),"Actual console entry issuance differs from capability payload");
+                supervisor.verifyControllerNativeProof(actual.proof());handleOrigin=actual.proof();backend.registerConsole(handleKey,actual.resourceId(),countedRead,deadline);
+            }else{
+                IssuedFile actual=issuedFiles.get(handle.word("payload_ref"));require(actual!=null&&actual.actor()==occurrence.actor()&&actual.type()==handleType&&actual.handle().equals(handleKey)&&actual.scope()==capability.word("scope")&&actual.lifetime()==capability.word("lifetime"),"Actual held seek capability has no retained file issuance");
+                supervisor.verifyControllerNativeProof(actual.evidence());handleOrigin=actual.evidence();require(!retiredHandles.containsKey(actual.payload()),"Actual file handle already retired");
+            }
             if(close){effect=backend.closeEffect(handleKey,effectId);handleAdmission=backend.inspectClose(handleKey,effect,deadline).evidence();operands=Json.obj("handle_descriptor",Long.toString(handleId),"handle",capability.word("handle"),"handle_generation",capability.word("generation"));}
             else if(flush){effect=backend.flushEffect(handleKey,effectId);handleAdmission=backend.inspectFlush(handleKey,effect,deadline).evidence();operands=Json.obj("handle_descriptor",Long.toString(handleId),"handle",capability.word("handle"),"handle_generation",capability.word("generation"));}
             else if(counted){

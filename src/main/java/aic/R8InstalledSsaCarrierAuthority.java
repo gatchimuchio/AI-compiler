@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Set;
 import static aic.R8NativeGuardLowering.*;
 
-/** Same-scope SSA custody of the installed ROOT, FILE and effect-token payloads.
+/** Same-scope SSA custody of the installed ROOT, CONSOLE, FILE and effect-token payloads.
  * The reserved issuer scope, LIVE descriptor and exact current admitted semantic
  * occurrence are all observed. No descriptor or payload is generated here. */
 final class R8InstalledSsaCarrierAuthority implements R8NativeSsaCarrier.Authority {
@@ -24,7 +24,7 @@ final class R8InstalledSsaCarrierAuthority implements R8NativeSsaCarrier.Authori
     R8InstalledSsaCarrierAuthority(R8NativeActorLowering actors,R8LegalIR.Operation operation){this.actors=actors;this.operation=operation;}
     static String issuerPrefix(String role){return "linux-protected-carrier/"+role+"/";}
     @Override public boolean supportsCarrier(Type type){
-        return type.kind()==TypeKind.EFFECT_TOKEN||type.kind()==TypeKind.CAPABILITY_HANDLE&&Set.of("ROOT","FILE").contains(type.field("kind_id"));
+        return type.kind()==TypeKind.EFFECT_TOKEN||type.kind()==TypeKind.CAPABILITY_HANDLE&&Set.of("ROOT","CONSOLE","FILE").contains(type.field("kind_id"));
     }
     private Grant admission(R8WordBuilder b,Environment env,Node source,ValueShape value,boolean moving,IdentityCurrent current,Label unknown){
         if(source!=operation.node()||!supportsCarrier(value.type()))throw invalid("Actual installed SSA carrier operation differs");
@@ -49,11 +49,11 @@ final class R8InstalledSsaCarrierAuthority implements R8NativeSsaCarrier.Authori
     }
     @Override public CapabilityGrant capability(R8WordBuilder b,Environment env,Reg directory,Node source,ValueShape value,boolean moving,IdentityCurrent current,Label unavailable,Label denied,Label unknown){
         Grant grant=admission(b,env,source,value,moving,current,unknown);var selected=current(b,env,directory,value,current,"CAPABILITY_PAYLOAD",denied,unknown);
-        String kind=value.type().field("kind_id");Reg proof=identity(b,directory,"SCOPE",issuerPrefix(kind.equals("ROOT")?"entry-root":"service-file"),selected.payloadId(),unavailable,unknown);
+        String kind=value.type().field("kind_id");boolean entryCapability=Set.of("ROOT","CONSOLE").contains(kind);Reg proof=identity(b,directory,"SCOPE",issuerPrefix(kind.equals("ROOT")?"entry-root":kind.equals("CONSOLE")?"entry-console":"service-file"),selected.payloadId(),unavailable,unknown);
         Reg payload=selected.payload(),handle=field(b,payload,CAPABILITY,"handle"),generation=field(b,payload,CAPABILITY,"generation"),owner=field(b,payload,CAPABILITY,"owner_actor"),scope=field(b,payload,CAPABILITY,"scope"),life=field(b,payload,CAPABILITY,"lifetime");
         equal(b,owner,current.actorId(),denied);for(Reg r:List.of(handle,generation,scope,life))nonzero(b,r,unknown);
         Reg scopeProof=proof,lifetimeProof=proof;
-        if(kind.equals("ROOT")){
+        if(entryCapability){
             Reg rootScope=lookup(b,table(b,directory,IDENTITY,unknown),scope,unknown);expectedField(b,rootScope,IDENTITY,"namespace_kind",R8NativeSidecars.enumCode("ENUM_ID_NAMESPACE","SCOPE"),unknown);scopeProof=field(b,rootScope,IDENTITY,"identity_index");
             lifetimeProof=threadLifetime(b,directory,current.actorId(),life,denied,unknown);
         }

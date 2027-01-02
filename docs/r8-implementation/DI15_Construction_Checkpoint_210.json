@@ -1,0 +1,51 @@
+{
+  "schema": "AIC.DI15ConstructionCheckpoint/1",
+  "id": "DI15_Construction_Checkpoint_210",
+  "subject": "AICompiler",
+  "state": "IN_PROGRESS",
+  "basis_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_commit": "3ae1f9a7af785cd301aeb9efed0f6903bcefdd32",
+  "source_worktree_state": "DIRTY_LOCAL_CONSTRUCTION",
+  "prior_checkpoint_sha256": "f4c192b392579e4a0cbaa722d99e604a26e8ac842353eae7b2ff6b552b5e7c0d",
+  "source_refs": [
+    {
+      "path": "src/main/java/aic/R8WindowsGuard.java",
+      "bytes": 261006,
+      "sha256": "01e8bf20b439c768d7f06da9312ce838fea006ce12697660a3ffb5a8dcc10f1d"
+    },
+    {
+      "path": "docs/r8-implementation/DI15_Construction_Checkpoint_209.json",
+      "bytes": 2757,
+      "sha256": "f4c192b392579e4a0cbaa722d99e604a26e8ac842353eae7b2ff6b552b5e7c0d"
+    }
+  ],
+  "construction": {
+    "state": "IN_PROGRESS",
+    "scope": {
+      "unit": "DI15",
+      "consumer": "Windows callback/native process debug-event routing and pre-release admission through the existing guarded process provider",
+      "changed_paths": [
+        "src/main/java/aic/R8WindowsGuard.java"
+      ]
+    },
+    "summary": "Retained Windows callback execution now continues unrelated thread, DLL, first-chance exception, and terminal debug events through their matching Windows event dispositions. Last-chance exception evidence and EXIT_PROCESS_DEBUG_EVENT status are bound to the exact root process generation and image. Windows callback release is admitted only after protected callback installation evidence, exact controller/source/backing populations, effect authority, and retained debugger custody are revalidated. Unrecognized events, RIP_EVENT, exception/status mismatch, incomplete callback setup, and resource allowance exhaustion remain UNKNOWN or fail closed. The Windows no-callback terminal observer from CP209 and the callback event path share the same typed terminal evidence rules.",
+    "build": {
+      "command": "bash ./build.sh",
+      "exit_code": 0,
+      "toolchain": "JDK 17",
+      "artifact": {
+        "path": "build/aic.jar",
+        "bytes": 20754032,
+        "sha256": "4d05c51cc995105eb7ca2e66e23be6d02afae0148bc204d061591f12cbcd56d7"
+      }
+    },
+    "product_execution": "NOT_RUN",
+    "native_link": "NOT_RUN",
+    "quality": "NOT_RUN",
+    "remaining": [
+      "The Windows runtime, callback event behavior, service effects, actual consumer ABI witnesses, and terminal settlement remain unobserved on Windows and are not quality evidence.",
+      "The complete 4 artifact x 7 target link, loader, relocation, runtime-service and consumer population remains unfinished, and both DI15 mandatory ledger requirements remain open."
+    ]
+  },
+  "asset_class": "GIT_IMPLEMENTATION_PENDING_PARENT"
+}
