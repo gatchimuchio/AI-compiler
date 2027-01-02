@@ -112,12 +112,11 @@ final class R8NativeLinkCommand {
         Tool{path(executable);Objects.requireNonNull(identity);Objects.requireNonNull(executableBytes);Objects.requireNonNull(actualQualification);}
     }
     record Export(String name,String targetName,String version,Integer ordinal,boolean noName,ContentRef actualDeclaration,
-                  String nativeArtifactFormat,String providerName,String providerDependencyId,String providerInstallName,String declarationId){
-        Export(String name,String targetName,String version,Integer ordinal,boolean noName,ContentRef actualDeclaration){
-            this(name,targetName,version,ordinal,noName,actualDeclaration,null,null,null,null,null);
-        }
+                  String nativeArtifactFormat,String providerName,String providerDependencyId,String providerInstallName,String declarationId,
+                  String exportKind){
         Export{
             atom(name);atom(targetName);if(version!=null)atom(version);Objects.requireNonNull(actualDeclaration);
+            require(Set.of("CODE","DATA","TLS").contains(exportKind),"Native export lacks its exact code, data, or TLS kind");
             require(ordinal==null||ordinal>0&&ordinal<=65535,"Native exported ordinal outside exact PE range");require(!noName||ordinal!=null,"NONAME export lacks actual ordinal");
             require((nativeArtifactFormat==null)==(providerName==null)&&(providerName==null)==(providerDependencyId==null)
                     &&(providerDependencyId==null)==(providerInstallName==null)&&(providerInstallName==null)==(declarationId==null),
@@ -128,7 +127,7 @@ final class R8NativeLinkCommand {
         boolean nativeArtifactReexport(){return nativeArtifactFormat!=null;}
         boolean peForwarder(){return "PE_FORWARDER".equals(nativeArtifactFormat);}
         boolean machReexport(){return "MACHO_REEXPORT".equals(nativeArtifactFormat);}
-        Map<String,Object> wire(){return Json.obj("name",name,"target_name",targetName,"version",version,"ordinal",ordinal==null?null:Integer.toString(ordinal),"noname",noName,
+        Map<String,Object> wire(){return Json.obj("name",name,"target_name",targetName,"version",version,"ordinal",ordinal==null?null:Integer.toString(ordinal),"noname",noName,"export_kind",exportKind,
                 "declaration_ref",actualDeclaration.wire(),"native_artifact_format",nativeArtifactFormat,"provider_name",providerName,
                 "provider_dependency_id",providerDependencyId,"provider_install_name",providerInstallName,"declared_export_id",declarationId);}
     }
@@ -313,6 +312,7 @@ final class R8NativeLinkCommand {
                     &&declaration.get("provider_resolution_ref")!=null&&declaration.get("provider_dependency_lock_ref")!=null
                     &&declaration.get("provider_native_declaration_ref")!=null&&declaration.get("d10_reexport_declaration_ref")!=null
                     &&Objects.equals(artifact.get("sha256"),declaration.get("provider_sha256"))
+                    &&export.exportKind().equals(declaration.get("export_kind"))
                     &&declaration.get("selected_symbol")!=null&&declaration.get("selected_object_ref")!=null
                     &&declaration.get("selected_object_observation_ref")!=null&&declaration.get("actual_selection_ref")!=null
                     &&actual.size()==1&&Objects.equals(Json.object(actual.get(0)).get("symbol"),declaration.get("selected_symbol"))
@@ -342,13 +342,15 @@ final class R8NativeLinkCommand {
                     &&declaration.get("d10_forwarder_declaration_ref")!=null&&declaration.get("provider_native_declaration_ref")!=null
                     &&Objects.equals(artifact.get("sha256"),declaration.get("provider_sha256"))
                     &&Objects.equals(declaration.get("forwarder_name"),providerExport.get("name"))
-                    &&Set.of("CODE","DATA").contains(providerExport.get("kind")),
+                    &&Set.of("CODE","DATA").contains(providerExport.get("kind"))&&export.exportKind().equals(providerExport.get("kind"))
+                    &&export.exportKind().equals(declaration.get("export_kind")),
                     "Actual PE forwarder export proof does not bind one selected declaration to one locked direct provider export");
             return;
         }
         require("ACTUAL_NATIVE_PUBLIC_EXPORT".equals(declaration.get("kind"))&&"SELECTED".equals(declaration.get("state"))
                 &&declaration.get("selected_symbol")!=null&&declaration.get("selected_object_ref")!=null
                 &&declaration.get("actual_selection_ref")!=null&&!Json.array(declaration.get("actual_declarations")).isEmpty()
+                &&export.exportKind().equals(declaration.get("export_kind"))
                 &&export.name().equals(declaration.get("native_name"))&&export.targetName().equals(declaration.get("actual_symbol_name"))
                 &&Objects.equals(export.version(),declaration.get("version"))&&Objects.equals(export.ordinal()==null?null:Integer.toString(export.ordinal()),declaration.get("ordinal"))
                 &&Boolean.valueOf(export.noName()).equals(declaration.get("noname")),"Actual native export declaration differs from retained public linkage");
@@ -369,7 +371,7 @@ final class R8NativeLinkCommand {
             }
             case T_WX,T_WA->{
                 require(image.matches("[A-Za-z0-9_.-]+"),"Invalid exact PE library image name");result.append("LIBRARY ").append(image).append("\nEXPORTS\n");
-                for(Export export:exports){require(export.version()==null,"PE export cannot substitute ELF symbol version");result.append("  ").append(peName(export.name()));if(!export.name().equals(export.targetName()))result.append('=').append(peName(export.targetName()));if(export.ordinal()!=null)result.append(" @").append(export.ordinal());if(export.noName())result.append(" NONAME");result.append('\n');}
+                for(Export export:exports){require(export.version()==null,"PE export cannot substitute ELF symbol version");require(Set.of("CODE","DATA").contains(export.exportKind()),"PE export cannot represent the selected TLS symbol through a data export");result.append("  ").append(peName(export.name()));if(!export.name().equals(export.targetName()))result.append('=').append(peName(export.targetName()));if(export.ordinal()!=null)result.append(" @").append(export.ordinal());if(export.noName())result.append(" NONAME");if(export.exportKind().equals("DATA"))result.append(" DATA");result.append('\n');}
             }
             case T_MX,T_MA->{for(Export export:exports){require(export.version()==null&&export.ordinal()==null&&!export.noName()
                     &&(export.machReexport()||export.name().equals(export.targetName()))&&!export.name().matches(".*[\\s*?\\[\\]]+.*"),

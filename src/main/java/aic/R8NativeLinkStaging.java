@@ -86,6 +86,7 @@ final class R8NativeLinkStaging {
             var found=object.symbols().stream().filter(s->s.symbol().id().equals(export.symbolId())).toList();
             require(found.size()==1,"Declared native export lacks its exact produced symbol");
             var input=found.get(0);var symbol=input.symbol();Map<String,Object> proof=store.readJson(export.proof());
+            String exportKind=linkExportKind(symbol.kind());
             require("NATIVE_EXPORT_BINDING".equals(proof.get("kind"))&&export.declarationModule().wire().equals(proof.get("declared_module"))&&export.declarationId().equals(proof.get("declared_export_id"))
                     &&input.planRef().wire().equals(proof.get("actual_symbol_plan")),"Declared native export differs from its actual typed symbol plan");
             SymbolId id=new SymbolId(object.id(),symbol.id());
@@ -106,6 +107,7 @@ final class R8NativeLinkStaging {
                         &&export.forwarderDependencyId().equals(route.get("provider_dependency_id")),
                         "Declared PE forwarder source differs from the selected D10 provider");
                 String providerKind=Json.text(route.get("provider_kind"));
+                require(exportKind.equals(providerExportKind(providerKind)),"PE forwarder source and locked provider export kinds differ");
                 PeForwarder forwarder=peForwarder(store,bindings,linkage,export.forwarderProviderName(),symbol.name(),providerKind,check);
                 Staged selectedObject=stagedObjects.get(object.id());
                 require(selectedObject!=null,"Selected PE forwarder import has no actual staged source object");
@@ -114,7 +116,7 @@ final class R8NativeLinkStaging {
                 require(Set.of("DEFAULT","PROTECTED").contains(visibility),"Unrecognized PE re-export visibility");
                 String name=export.nativeName(),targetName=forwarder.targetName();
                 ContentRef publicProof=evidence(store,budget,prefix+"-pe-forwarder-export-"+result.size(),Json.obj(
-                        "kind","ACTUAL_NATIVE_PE_FORWARDER_EXPORT","state","SELECTED","target",target.id,"native_name",name,"actual_symbol_name",targetName,
+                        "kind","ACTUAL_NATIVE_PE_FORWARDER_EXPORT","state","SELECTED","target",target.id,"native_name",name,"actual_symbol_name",targetName,"export_kind",exportKind,
                         "declared_export_id",export.declarationId(),
                         "version",null,"ordinal",null,"noname",false,"selected_symbol",id.wire(),
                         "selected_object_ref",selectedObject.object().wire(),"selected_object_observation_ref",selectedObject.observation().wire(),
@@ -130,7 +132,7 @@ final class R8NativeLinkStaging {
                         "d10_forwarder_declaration_ref",ContentRef.read(proof.get("actual_binding_proof")).wire(),
                         "d10_export_symbol",route.get("d10_export_symbol")),check);
                 result.add(new R8NativeLinkCommand.Export(name,targetName,null,null,false,publicProof,"PE_FORWARDER",
-                        export.forwarderProviderName(),export.forwarderDependencyId(),forwarder.module(),export.declarationId()));
+                        export.forwarderProviderName(),export.forwarderDependencyId(),forwarder.module(),export.declarationId(),exportKind));
                 continue;
             }
             if(export.machReexport()){
@@ -157,7 +159,7 @@ final class R8NativeLinkStaging {
                 require(Set.of("DEFAULT","PROTECTED").contains(visibility),"Unrecognized Mach-O re-export visibility");
                 String name=export.nativeName(),providerName=export.forwarderProviderName();
                 ContentRef publicProof=evidence(store,budget,prefix+"-macho-reexport-export-"+result.size(),Json.obj(
-                        "kind","ACTUAL_NATIVE_MACHO_REEXPORT_EXPORT","state","SELECTED","target",target.id,"native_name",name,"actual_symbol_name",providerName,
+                        "kind","ACTUAL_NATIVE_MACHO_REEXPORT_EXPORT","state","SELECTED","target",target.id,"native_name",name,"actual_symbol_name",providerName,"export_kind",exportKind,
                         "version",null,"ordinal",null,"noname",false,"declared_export_id",export.declarationId(),"selected_symbol",id.wire(),
                         "selected_object_ref",selectedObject.object().wire(),"selected_object_observation_ref",selectedObject.observation().wire(),
                         "actual_selection_ref",staged.selection().wire(),
@@ -169,7 +171,7 @@ final class R8NativeLinkStaging {
                         "d10_reexport_declaration_ref",ContentRef.read(proof.get("actual_binding_proof")).wire(),"d10_export_symbol",route.get("d10_export_symbol"),
                         "visibility",visibility),check);
                 result.add(new R8NativeLinkCommand.Export(name,providerName,null,null,false,publicProof,"MACHO_REEXPORT",
-                        providerName,linkage.dependencyId(),reexport.installName(),export.declarationId()));
+                        providerName,linkage.dependencyId(),reexport.installName(),export.declarationId(),exportKind));
                 continue;
             }
             require(symbol.name().equals(export.nativeName())&&symbol.definition().equals("SECTION")&&Set.of("GLOBAL","WEAK").contains(symbol.binding())
@@ -196,6 +198,7 @@ final class R8NativeLinkStaging {
             var matches=object.plan().symbols().stream().filter(s->s.id().equals(selectedId.symbolId())).toList();
             require(matches.size()==1,"Selected public native symbol is absent from staged object: "+name);
             Symbol symbol=matches.get(0);
+            String exportKind=linkExportKind(symbol.kind());
             require(symbol.definition().equals("SECTION")&&Set.of("GLOBAL","WEAK").contains(symbol.binding())
                     &&name.equals(symbol.name())&&visibility.equals(symbol.visibility()),"Selected native export definition differs: "+name);
             Linkage linkage=bindings.objects().get(winner.objectId()).linkage().get(winner.symbolId());
@@ -204,13 +207,20 @@ final class R8NativeLinkStaging {
             if(Set.of("HIDDEN","INTERNAL").contains(visibility))continue;
             require(Set.of("DEFAULT","PROTECTED").contains(visibility),"Unrecognized native export visibility");
             ContentRef proof=evidence(store,budget,prefix+"-public-export-"+ordinal++,Json.obj(
-                    "kind","ACTUAL_NATIVE_PUBLIC_EXPORT","state","SELECTED","native_name",name,"actual_symbol_name",symbol.name(),
+                    "kind","ACTUAL_NATIVE_PUBLIC_EXPORT","state","SELECTED","native_name",name,"actual_symbol_name",symbol.name(),"export_kind",exportKind,
                     "version",null,"ordinal",null,"noname",false,"visibility",visibility,"selected_symbol",winner.wire(),
                     "selected_object_ref",object.object().wire(),"selected_object_observation_ref",object.observation().wire(),
                     "actual_selection_ref",staged.selection().wire(),"actual_declarations",candidates),check);
-            result.add(new R8NativeLinkCommand.Export(name,symbol.name(),null,null,false,proof));
+            result.add(new R8NativeLinkCommand.Export(name,symbol.name(),null,null,false,proof,null,null,null,null,null,exportKind));
         }
         return List.copyOf(result);
+    }
+
+    private static String linkExportKind(String symbolKind){
+        return switch(symbolKind){case "FUNCTION"->"CODE";case "OBJECT"->"DATA";case "TLS"->"TLS";default->throw new AicException("E_LINK","Declared public symbol has no supported native export kind");};
+    }
+    private static String providerExportKind(String providerKind){
+        return switch(providerKind){case "FUNCTION"->"CODE";case "DATA"->"DATA";default->throw new AicException("E_LINK","PE forwarder provider has no supported native export kind");};
     }
 
     /** Resolve the exact PE module token through a locked import-library member and its locked DLL. */
